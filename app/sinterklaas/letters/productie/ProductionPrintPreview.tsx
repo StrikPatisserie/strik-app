@@ -36,7 +36,7 @@ export function ProductionPrintSheet({ batch }: Readonly<{ batch: ProductionBatc
   const split = batch.split ? productionSplitText(batch.split) : undefined;
   const unknownQuantity = batch.rows.reduce((sum, row) => sum + (productionSourceBreakdown(row).find(source => source.id === "onbekend")?.quantity || 0), 0);
 
-  return <article className={styles.sheet} aria-label="Productielijst voor zwart-wit afdrukken">
+  return <article className={`${styles.sheet} ${styles.productionSheet}`} aria-label="Productielijst voor zwart-wit afdrukken">
     <header className={styles.header}>
       <div className={styles.titleRow}>
         <div>
@@ -82,6 +82,7 @@ export function ProductionPrintSheet({ batch }: Readonly<{ batch: ProductionBatc
           const remaining = productionRemaining([row]);
           const surplus = productionSurplus([row]);
           const variant = productionVariant(row.label);
+          const printLabel = variant.style === "staf" ? "Staf" : variant.style === "krans" ? "Krans" : variant.letter;
           const complete = productionRowIsComplete(row);
           const sources = new Map(productionSourceBreakdown(row).map(source => [source.id, source.quantity]));
           const unknown = sources.get("onbekend") || 0;
@@ -89,7 +90,7 @@ export function ProductionPrintSheet({ batch }: Readonly<{ batch: ProductionBatc
             ? productionSourceBreakdown(row).flatMap(source => productionRecipientsFor(row, source.id))
             : [];
           return <tr key={row.key} className={styles.row} data-special={variant.extras.length > 0 || unknown > 0}>
-            <th scope="row" className={styles.letter}>{variant.letter}</th>
+            <th scope="row" className={styles.letter} data-product-name={printLabel.length > 1} aria-label={variant.letter}>{printLabel}</th>
             {PRINT_CRATES.map(crate => <td key={crate.id} className={`${styles.quantity} ${styles.crateQuantity}`} data-source={crate.id} aria-label={`${crate.label}: ${sources.get(crate.id) || 0}`}>{sources.get(crate.id) || "—"}</td>)}
             <td className={styles.total} aria-label={`Nog te maken: ${remaining}. Totaal: ${total}. Al gemaakt: ${row.produced}.`}>
               <strong>{remaining}</strong>
@@ -134,7 +135,7 @@ export default function ProductionPrintPreviewDialog({ batch, onClose, onPrepare
   const printing = useProductionPrint(batch, onPreparePrint);
   return createPortal(<div className={`${styles.overlay} ${printing.unconfirmed ? styles.unconfirmedPrint : ""}`} role="dialog" aria-modal="true" aria-labelledby="production-print-title">
     <div className={styles.toolbar}>
-      <div><h2 id="production-print-title">Productielijst / printvoorbeeld</h2><p>A4 liggend · zwart-wit · verdeling over 4 kratten</p></div>
+      <div><h2 id="production-print-title">Productielijst / printvoorbeeld</h2><p>A4 staand · compact · zwart-wit · verdeling over 4 kratten</p></div>
       <div className={styles.actions}><button type="button" disabled={printing.busy} onClick={onClose}>Sluiten</button><button type="button" disabled={printing.busy} onClick={printing.print} className={styles.printButton}>{printing.busy ? "Vastzetten…" : printing.unconfirmed ? "Vastzetten en printen" : "Print productielijst"}</button></div>
     </div>
     {printing.error && <p className={styles.toolbar} role="alert">{printing.error}</p>}

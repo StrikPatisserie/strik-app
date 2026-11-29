@@ -91,11 +91,61 @@
 .footer p + p { margin-top: .5mm; }
 
 @page letter-production {
-  size: A4 landscape;
-  margin: 12mm;
+  size: A4 portrait;
+  margin: 8mm 8mm 12mm;
   @bottom-left { content: "Strik Patisserie / Productielijst chocoladeletters"; font: 8pt Arial, sans-serif; color: #111; }
   @bottom-right { content: "Pagina " counter(page) " / " counter(pages); font: 8pt Arial, sans-serif; color: #111; }
 }
+
+/* Keep the production sheet readable at its real portrait print width. */
+.productionSheet { width: 210mm; min-width: 740px; padding: 8mm; font-size: 9pt; line-height: 1.2; }
+.productionSheet .header { margin-bottom: 2mm; }
+.productionSheet .titleRow { gap: 4mm; }
+.productionSheet h2 { margin-top: 1mm; font-size: 15pt; }
+.productionSheet .brand { font-size: 7pt; }
+.productionSheet .date { margin-top: 1mm !important; font-size: 10pt; }
+.productionSheet .version { min-width: 24mm; padding: 1.5mm 2mm; font-size: 7pt; }
+.productionSheet .version strong { font-size: 8pt; }
+.productionSheet .splitSubtitle { font-size: 8pt; line-height: 1.25; }
+.productionSheet .splitSummary { margin: 2mm 0; padding: 1.5mm 2mm; font-size: 8pt; line-height: 1.3; }
+.productionSheet .splitSummary > strong { font-size: 10pt; }
+.productionSheet .summary { margin-top: 2mm; padding: 1.5mm 0; gap: 2mm 4mm; }
+.productionSheet .summary dd { margin-top: .5mm; font-size: 14pt; }
+.productionSheet .summary p { font-size: 7pt; }
+.productionSheet .crateGuide { margin-top: 2mm !important; font-size: 7.5pt; }
+.productionSheet .writeFields { margin-top: 1mm; font-size: 7.5pt; }
+.productionSheet .writeFields span { height: 4mm; }
+.productionSheet .groups { gap: 2mm; }
+.productionSheet .letterCol { width: 10mm; }
+.productionSheet .quantityCol { width: 13mm; }
+.productionSheet .totalCol { width: 21mm; }
+.productionSheet .doneCol { width: 10mm; }
+.productionSheet .deliveryCol { width: 25mm; }
+.productionSheet .splitPageHeading th { padding: 1mm 0; font-size: 7pt; line-height: 1.2; }
+.productionSheet .groupHeading th { padding: 1mm 0; border-top-width: 1.2pt; }
+.productionSheet h3 { font-size: 10pt; }
+.productionSheet .groupHeading h3 > span { font-size: 7pt; }
+.productionSheet .columns th { height: 7mm; padding: .7mm .5mm; font-size: 7pt; }
+.productionSheet .columns th:last-child { padding-left: 2mm; }
+.productionSheet .columns .crateNumber { width: 3.5mm; height: 3.5mm; margin: 0 0 .5mm; font-size: 7pt; }
+.productionSheet .columns .crateLabel { margin-bottom: 0; font-size: 7pt; line-height: 1.1; }
+.productionSheet .row > th, .productionSheet .row > td { height: 6.5mm; padding: .7mm .5mm; }
+.productionSheet .letter { padding-left: 1mm !important; font-size: 13pt; }
+.productionSheet .letter[data-product-name="true"] { padding-left: .5mm !important; font-size: 8pt; overflow-wrap: normal; word-break: normal; }
+.productionSheet .row > .crateQuantity { font-size: 9pt; }
+.productionSheet .total > strong { font-size: 14pt; }
+.productionSheet .total > small { margin-top: .5mm; font-size: 6.5pt; line-height: 1.15; }
+.productionSheet .checkBox { width: 4.5mm; height: 4.5mm; font-size: 11pt; }
+.productionSheet .delivery { font-size: 7pt; }
+.productionSheet .delivery > div { padding: .2mm 0; gap: .5mm; }
+.productionSheet .row .notes { padding-left: 2mm; padding-right: .5mm; }
+.productionSheet .extras { gap: 1mm; padding: 1mm; border-width: .75pt; font-size: 8pt; line-height: 1.2; }
+.productionSheet .attention { padding: .3mm .5mm; font-size: 6pt; }
+.productionSheet .logoRecipients { margin-top: .5mm; font-size: 8pt; line-height: 1.2; }
+.productionSheet .logoRecipients li + li { margin-top: .3mm; }
+.productionSheet .writingLine { height: 3mm; }
+.productionSheet .extras + .writingLine { height: 2mm; }
+.productionSheet .footer { margin-top: 2mm; padding-top: 1.5mm; font-size: 7pt; line-height: 1.25; }
 
 @media print {
   :global(html):has(.overlay), :global(body):has(> .overlay) { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }
