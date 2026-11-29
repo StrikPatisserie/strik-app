@@ -12,6 +12,7 @@ import { LetterOrdersColumns, LetterOrdersHeader } from "../LetterOrdersLayout";
 import styles from "../LetterOrders.module.css";
 import DeleteOnlineLetterOrderButton from "./DeleteOnlineLetterOrderButton";
 import EditOnlineLetterOrder from "./EditOnlineLetterOrder";
+import RetryConfirmationButton from "./RetryConfirmationButton";
 import { filterOnlineOrders, onlineItemLabel, onlineOrderStatuses, onlineOrderTotal, type OnlineLetterOrder } from "./onlineOrders";
 
 const LettershopLogosDialog = dynamic(() => import("./logos/LettershopLogosDialog"), { ssr: false });
@@ -27,7 +28,7 @@ function monthLabel(key: string) {
   return key === "zonder-datum" ? "Zonder datum" : new Intl.DateTimeFormat("nl-NL", { month: "long", year: "numeric" }).format(new Date(`${key}-01T12:00:00`));
 }
 
-export default function OnlineLetterOrdersClient({ orders, photoUrls, receipts, error }: { orders: OnlineLetterOrder[]; photoUrls: Record<string, string>; receipts: LogoReceipt[]; error?: string }) {
+export default function OnlineLetterOrdersClient({ orders, photoUrls, receipts, error, pendingConfirmationIds = [] }: { orders: OnlineLetterOrder[]; photoUrls: Record<string, string>; receipts: LogoReceipt[]; error?: string; pendingConfirmationIds?: string[] }) {
   const [printOpen, setPrintOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
@@ -82,6 +83,7 @@ export default function OnlineLetterOrdersClient({ orders, photoUrls, receipts, 
                 <p>{lettershopShopLabel(order.pickup_location)}</p>
                 <p className={styles.muted}>Besteld via de Lettershop · {order.order_number}</p>
                 {order.edit_block_reason && <p className={styles.muted}>{order.edit_block_reason}</p>}
+                {pendingConfirmationIds.includes(order.id) && <RetryConfirmationButton orderId={order.id} />}
               </div>
             </div>
             {order.fulfillment_status === "NEW" && <div className={styles.detailActions}><DeleteOnlineLetterOrderButton orderId={order.id} orderNumber={order.order_number} className={styles.remove} /></div>}
