@@ -6,6 +6,7 @@ import type { ProductionBatchSeed } from "./ProductionPlanningClient";
 import { productionSections, productionVariant } from "./productionPresentation";
 import { productionDistributionRecipients } from "./productionSources";
 import styles from "./ProductionPrint.module.css";
+import { productionSplitText } from "./productionSplit";
 
 const CRATES = [
   {id:"winkel",number:1,label:"Winkelbestellingen"},
@@ -21,6 +22,7 @@ const date=(value:string)=>new Intl.DateTimeFormat("nl-NL",{day:"numeric",month:
 const logoMark=()=><strong className={styles.inlineLogo}><svg viewBox="0 0 20 20" width="13" height="13" aria-hidden="true"><rect x="2" y="2" width="16" height="16" rx="1" fill="none" stroke="currentColor"/><circle cx="7" cy="7" r="2" fill="none" stroke="currentColor"/><path d="m3 16 5-5 3 3 3-4 4 6" fill="none" stroke="currentColor"/></svg> LOGO!</strong>;
 
 export function ProductionDistributionSheet({batch}:Readonly<{batch:ProductionBatchSeed}>) {
+  const split = batch.split ? productionSplitText(batch.split) : undefined;
   const rows=batch.rows.filter(row=>row.orders+row.stock>0);
   const total=rows.reduce((sum,row)=>sum+row.orders+row.stock,0);
   const crates=CRATES.map(crate=>({...crate,groups:productionSections(rows).flatMap(section=>section.groups.flatMap(group=>group.rows.flatMap(row=>{
@@ -31,6 +33,7 @@ export function ProductionDistributionSheet({batch}:Readonly<{batch:ProductionBa
   const unresolved=crates.flatMap(crate=>crate.groups.flatMap(group=>group.recipients)).filter(item=>item.unresolved).reduce((sum,item)=>sum+item.quantity,0);
   return <article className={`${styles.sheet} ${styles.distributionSheet}`} aria-label="Verdeellijst chocoladeletters per krat en klant">
     <header className={styles.header}>
+      {split && <div className={styles.splitSummary}><strong>{split.title} · {split.total}</strong><p>{batch.split?.subtitle}</p><p>{split.progress}</p><p>{split.parts}</p></div>}
       <div className={styles.titleRow}><div><p className={styles.brand}>Strik Patisserie / Logistiek</p><h2>{batch.supplementName ? `${batch.supplementName} · chocoladeletters` : "Verdeellijst chocoladeletters"}</h2><p className={styles.date}>{date(batch.startDate)}</p></div><span className={styles.version} data-provisional={!batch.checklist?.lockedAt}>{batch.checklist?.lockedAt?<>Vastgezet<strong>Versie {batch.checklist.planRevision}</strong></>:<>Voorlopig<strong>Nog wijzigbaar</strong></>}</span></div>
       <div className={styles.summary}><dl><div><dt>Totaal te verdelen</dt><dd>{total}</dd></div></dl><p>Pak per krat de juiste letter, smaak, het formaat en de uitvoering. Verdeel daarna per klant of vestiging.</p></div>
       {unresolved>0&&<p className={styles.warning}><strong>EERST CONTROLEREN:</strong> bij {unresolved} letters ontbreekt een sluitende klant- of winkelverdeling. Deze aantallen staan apart gemarkeerd; vul geen klantnaam op eigen inschatting in.</p>}

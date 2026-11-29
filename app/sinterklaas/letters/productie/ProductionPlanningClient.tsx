@@ -1,5 +1,6 @@
 "use client";
 import type { ProductionSupplement } from "./productionSupplements";
+import { productionBatchViews, productionSplitText, type ProductionSplitSummary } from "./productionSplit";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { productionDeadlinePassed, productionPlanVersion, productionRemaining, productionSurplus, productionTotals as totalsFor, type ProductionChecklist } from "./productionChecklist";
@@ -48,6 +49,7 @@ export type ProductionBatchSeed = {
   parentBatchId?: string;
   supplementId?: string;
   supplementName?: string;
+  split?: ProductionSplitSummary;
   createdAt?: string;
   createdByName?: string;
   startDate: string;
@@ -267,11 +269,12 @@ function ProductionRound({ batch, complete, keepOpen, actions, children }: Reado
   return <section ref={sectionRef} className={styles.round} data-complete={complete} data-supplement={Boolean(batch.supplementId)}>
     <div className={styles.roundHead}>
       <div className={styles.roundDate}>
-        <p className={styles.roundLabel}>{batch.supplementId ? "Extra productiedag" : "Hoofdproductiedag"}</p>
+        <p className={styles.roundLabel}>{batch.split ? `Productie · ${productionSplitText(batch.split).title}` : batch.supplementId ? "Extra productiedag" : "Hoofdproductiedag"}</p>
         <h2><button ref={toggleRef} type="button" className={styles.roundToggle} aria-expanded={visible} aria-controls={contentId} onClick={() => setExpanded(value => !value)}>
-          {formatCompactProductionDate(batch.startDate)}
+          {formatCompactProductionDate(batch.startDate)}{batch.split ? ` · Deel ${batch.split.number}` : ""}
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d={visible ? "m5 12 5-5 5 5" : "m5 8 5 5 5-5"}/></svg>
         </button></h2>
+        {batch.split && <div className={styles.splitSummary}><p>{batch.split.subtitle}</p><strong>{productionSplitText(batch.split).total}</strong><p>{productionSplitText(batch.split).progress}</p></div>}
       </div>
       <span className={styles.roundState} data-complete={complete} data-planned={Boolean(batch.checklist?.lockedAt) || batchIsPlanned(batch.status)}>{complete ? "Alles afgerond" : batch.checklist?.lockedAt ? "Vastgezet · afvinken mogelijk" : "Open · alvast afvinken"}</span>
       <div className={styles.roundActions}>{actions}</div>
@@ -1561,13 +1564,7 @@ export default function ProductionPlanningClient({
       storeOrders: demoMode ? storeOrdersByBatch[batch.id] || batch.storeOrders || [] : batch.storeOrders,
       rows: [...(rowsByDate.get(batch.date)?.values() || [])].map(row => ({...row, produced: producedRowsByBatch[batch.id]?.find(update => update.key === row.key)?.produced ?? row.produced})).sort(compareProductionRows),
     }));
-    const batchViews = mainViews.flatMap(batch => [batch, ...(batch.checklist?.supplements || []).map(supplement => ({
-      ...batch, id: supplement.id, parentBatchId: batch.id, supplementId: supplement.id,
-      supplementName: supplement.name, startDate: supplement.date, date: supplement.date,
-      createdAt: supplement.createdAt, createdByName: supplement.createdByName,
-      storeOrders: [], rows: [...supplement.rows].sort(compareProductionRows),
-      checklist: { ...batch.checklist!, changes: [], orderChanges: [], pendingOrderChanges: [], supplements: [], lockedAt: supplement.lockedAt || null, planRevision: supplement.planRevision },
-    }))]);
+    const batchViews = productionBatchViews(mainViews);
     const grandRows = aggregateProductionRows(batchViews.flatMap((batch) => batch.rows));
 
     return {

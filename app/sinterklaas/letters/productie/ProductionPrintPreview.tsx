@@ -7,6 +7,7 @@ import { productionRowIsComplete, productionSections, productionVariant } from "
 import { productionRecipientsFor, productionSourceBreakdown, productionDeliveryDates } from "./productionSources";
 import styles from "./ProductionPrint.module.css";
 import { useProductionPrint, type PrepareProductionPrint } from "./useProductionPrint";
+import { productionSplitText } from "./productionSplit";
 
 const PRINT_CRATES = [
   { id: "winkel", number: 1, label: "Winkelbestelling", lines: ["Winkel-", "bestelling"] },
@@ -32,6 +33,7 @@ export function ProductionPrintSheet({ batch }: Readonly<{ batch: ProductionBatc
   const totals = productionTotals(batch.rows);
   const planned = totals.orders + totals.stock;
   const date = printDate(batch.startDate);
+  const split = batch.split ? productionSplitText(batch.split) : undefined;
   const unknownQuantity = batch.rows.reduce((sum, row) => sum + (productionSourceBreakdown(row).find(source => source.id === "onbekend")?.quantity || 0), 0);
 
   return <article className={styles.sheet} aria-label="Productielijst voor zwart-wit afdrukken">
@@ -39,11 +41,13 @@ export function ProductionPrintSheet({ batch }: Readonly<{ batch: ProductionBatc
       <div className={styles.titleRow}>
         <div>
           <p className={styles.brand}>Strik Patisserie / Bakkerij</p>
-          <h2>{batch.supplementName ? `${batch.supplementName} · chocoladeletters` : "Productielijst chocoladeletters"}</h2>
+          <h2>{split ? `Productielijst · ${split.title}` : batch.supplementName ? `${batch.supplementName} · chocoladeletters` : "Productielijst chocoladeletters"}</h2>
           <p className={styles.date}>{date}</p>
+          {batch.split && <p className={styles.splitSubtitle}>{batch.split.subtitle}</p>}
         </div>
         <span className={styles.version} data-provisional={!batch.checklist?.lockedAt}>{batch.checklist?.lockedAt ? <>Vastgezet<strong>Versie {batch.checklist.planRevision}</strong></> : <>Voorlopig<strong>Nog wijzigbaar</strong></>}</span>
       </div>
+      {split && <div className={styles.splitSummary}><strong>{split.total}</strong><p>{split.progress}</p><p>{split.parts}</p><b>Deze lijst is {split.title.toLowerCase()}. Gebruik ook het andere deel.</b></div>}
       <div className={styles.summary}>
         <dl>
           <div><dt>Totaal</dt><dd>{planned}</dd></div>
@@ -65,6 +69,7 @@ export function ProductionPrintSheet({ batch }: Readonly<{ batch: ProductionBatc
         <caption>{section.label} / {group.label}</caption>
         <colgroup><col className={styles.letterCol} />{PRINT_CRATES.map(crate => <col key={crate.id} className={styles.quantityCol} />)}<col className={styles.totalCol} /><col className={styles.doneCol} /><col className={styles.deliveryCol} /><col /></colgroup>
         <thead>
+          {split && <tr className={styles.splitPageHeading}><th colSpan={9}>{split.title} · {date} — {split.total} · {split.progress}</th></tr>}
           <tr className={styles.groupHeading}><th scope="colgroup" colSpan={9}><div><h3><span>{section.label}</span> {group.label}</h3><span>{printQuantity(group.rows.reduce((sum, row) => sum + row.orders + row.stock, 0))}</span></div></th></tr>
           <tr className={styles.columns}>
             <th scope="col">Letter</th>

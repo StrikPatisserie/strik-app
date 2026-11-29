@@ -37,6 +37,8 @@
 .rounds { display: grid; gap: 22px; }
 .roundHead { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 24px; padding: 18px; border-bottom: 1px solid var(--b2b-border); border-top: 3px solid var(--b2b-season-border); border-radius: 12px 12px 0 0; background: #fffefa; }
 .roundDate { margin-right: auto; }
+.splitSummary { margin-top: 8px; font-size: 11px; line-height: 1.5; }
+.splitSummary strong { display: block; margin-top: 4px; }
 .page .roundDate h2 { font-size: 17px; font-weight: 600; text-transform: capitalize; }
 .roundToggle { display: inline-flex; align-items: center; gap: 10px; min-height: 30px; border-radius: 4px; text-align: left; }
 .roundToggle svg { width: 16px; height: 16px; }

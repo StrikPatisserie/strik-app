@@ -15,6 +15,8 @@ type ProductionSupplementRecord = {
   targetBatchId?: string;
   lockedAt?: string;
   lockedBy?: string | null;
+  // A separately printed part of the main assignment, not additional demand.
+  split?: { mainSubtitle: string; subtitle: string };
 };
 
 export type ProductionSupplement = ProductionSupplementRecord & {
@@ -60,7 +62,7 @@ export function mergeProductionSupplementsByDate(supplements: ProductionSuppleme
     return [{ id: item.id, name: item.name, date: item.date, rows: item.rows, createdAt: item.createdAt, createdBy: item.createdBy, createdByName: item.createdByName, planRevision: item.planRevision }];
   };
   for (const item of supplements) {
-    const identity = item.lockedAt ? `printed:${item.id}` : `open:${item.date}:${item.targetBatchId || ""}`;
+    const identity = item.split ? `split:${item.id}` : item.lockedAt ? `printed:${item.id}` : `open:${item.date}:${item.targetBatchId || ""}`;
     const existing = byDate.get(identity);
     byDate.set(identity, existing ? {
       ...existing,

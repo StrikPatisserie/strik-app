@@ -1,4 +1,8 @@
 .overlay { position: fixed; inset: 0; z-index: 95; overflow: auto; padding: 16px 12px max(24px, env(safe-area-inset-bottom)); background: #0009; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.splitSummary { margin: 3mm 0; padding: 2.5mm 3mm; border: 1.5pt solid #111; font: 9pt/1.45 Arial, sans-serif; break-inside: avoid; }
+.splitSummary > strong { display: block; font-size: 12pt; }
+.splitSubtitle { margin-top: 1mm !important; font-size: 10pt; }
+.splitPageHeading th { padding: 1.5mm 0; font-size: 8pt; text-align: left; border-bottom: .6pt solid #111; }
 .toolbar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: 297mm; margin: 0 auto 12px; padding: 14px 16px; border: 1px solid #333; border-radius: 7px; color: #111; background: #fff; box-shadow: 0 3px 16px #0002; }
 .toolbar h2 { margin: 0; font: 700 14px/1.35 Arial, Helvetica, sans-serif; }
 .toolbar p { margin: 4px 0 0; font: 12px/1.4 Arial, Helvetica, sans-serif; }
