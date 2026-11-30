@@ -1,3 +1,13 @@
+## Ontbrekende werkelijke uren invullen — 30 november 2026
+
+Een afgelopen, geautoriseerde roosterdienst met eenduidig ontbrekende werkelijke uren biedt nu **Uren invullen volgens planning** en **Zelf aanpassen**. De beheerder controleert de tijden en expliciete pauzecode en bevestigt dat de uren daadwerkelijk zijn gewerkt. De app voegt één status-3-registratie toe via de bestaande synchrone v2-import, zonder ShiftId van het rooster mee te sturen. Planning, overige diensten en oorspronkelijke opmerkingen blijven behouden.
+
+De bron wordt vóór voorbereiding en opnieuw vóór bevestiging volledig gelezen. Een bestaande of onduidelijk gekoppelde registratie, overlap op een andere afdeling, conceptrooster, onbekende medewerker, toekomstige uren, onvolledige bronnen of gesloten/onbekende dagstatus blokkeren toevoegen. De algemene schrijfschakelaar is vereist; de vrijgave van één testdienst staat geen nieuwe diensten toe. De originele planning, actie, controleur en voorgenomen uren worden in de bestaande onveranderlijke correctiehistorie bewaard; afwezige werkelijke uren worden niet als eerdere gewerkte uren getoond.
+
+De bestaande medewerkerblokkering, eenmalige claim en onafhankelijke teruglezing voorkomen herhaalde app-imports. Een time-out of afwijkende teruglezing blijft onzeker, zonder opnieuw te versturen. Teruglezing moet precies één bijpassende nieuwe werkelijke registratie vinden en ongewijzigde planning en overige diensten bevestigen. Loonperioden ondersteunen ook de laatste dagen van de vorige kalendermaand.
+
+Validatie: 160 gerichte tests, lint op de gewijzigde code en productiebuild slagen. De nieuwe tests dekken toevoegen, dubbel bevestigen, tussentijdse bronwijzigingen, overlap, afgewezen import, time-out zonder herhaling en afwijkende teruglezing. De tests gebruiken fictieve diensten; deze wijziging voert zelf geen echte uren in.
+
 ## 30 november 2026 — overlap oplossen en controle afvinken
 
 Een bestaande overlap is geen zelfstandige blokkade meer. De gecorrigeerde tijden moeten de gekozen oorspronkelijke dienst nog raken én volledig vrij zijn van andere werkelijke registraties. Onvolledige bronnen, gewijzigde buurtdiensten, dagstatus, pauzecodes, bevestiging, onveranderlijke correctiehistorie en onafhankelijke teruglezing blijven verplicht.

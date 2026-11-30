@@ -16,11 +16,13 @@ export async function GET(request: Request) {
   const params=new URL(request.url).searchParams,shift=params.get("shift"),employee=params.get("employee");
   if(employee&&!validUuid(employee))return json({message:"Ongeldige medewerker."},400);
   if (!validUuid(shift)) return json({ message: "Ongeldige dienst." }, 400);
+  const operation = params.get("operation");
+  if (operation && !["update", "create"].includes(operation)) return json({ message: "Ongeldige urenactie." }, 400);
   const [codes, ready, history] = await Promise.allSettled([
     fetchTamigoHoursReviewSource({ kind: "breakcodes" }).then(breakOptions),
     correctionStore.ready(), correctionStore.history(shift.toLowerCase(),employee?.toLowerCase()||undefined),
   ]);
-  return json({ enabled: tamigoHoursWritesEnabled(shift), storageReady: ready.status === "fulfilled" && ready.value,
+  return json({ enabled: tamigoHoursWritesEnabled(operation === "create" ? undefined : shift), storageReady: ready.status === "fulfilled" && ready.value,
     options: codes.status === "fulfilled" ? codes.value : null,
     history: history.status === "fulfilled" ? history.value : [], historyAvailable: history.status === "fulfilled",
     message: codes.status === "rejected" ? "Pauzecodes zijn niet beschikbaar. Er kan niets worden opgeslagen." : "Dagstatus en bronversie worden vóór opslaan opnieuw gecontroleerd.",

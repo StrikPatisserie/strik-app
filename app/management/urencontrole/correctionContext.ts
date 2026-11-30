@@ -43,7 +43,7 @@ export async function readCorrectionContext(reference: CorrectionReadReference):
         const shift = normalizeReviewShift(raw, department.id, rowIndex);
         shift.sourceRevision = correctionRevision(raw);
         if (code === "1") shift.issues.push("Deze planning is een concept; geen geautoriseerde roosterbasis voor correcties.");
-        if (code === "1" || code === "2") dataset.planned.push(shift);
+        if (code === "1" || code === "2") { dataset.planned.push(shift); matchingRaw.push(raw); }
         else {
           dataset.actual.push(shift);
           matchingRaw.push(raw);
@@ -54,9 +54,9 @@ export async function readCorrectionContext(reference: CorrectionReadReference):
   }
   dataset.planned = dedupeReviewShifts(dataset.planned); dataset.actual = dedupeReviewShifts(dataset.actual);
   const candidates=reference.revision==="verify"&&reference.verifyEmployeeId&&reference.verifyAfter?dataset.actual.filter(row=>row.employeeId===reference.verifyEmployeeId&&row.departmentId?.toLowerCase()===reference.departmentId&&row.planStatusCode==="3"&&sameValues(row,reference.verifyAfter!)):[];
-  const before = candidates.length===1?candidates[0]:dataset.actual.find(row => row.id.toLowerCase() === reference.shiftId && row.departmentId?.toLowerCase() === reference.departmentId);
-  const originals=before?matchingRaw.filter(raw=>String(raw.ShiftId).toLowerCase()===before.id.toLowerCase()&&String(raw.DepartmentId).toLowerCase()===reference.departmentId):[];
-  if (!before || !originals.length) throw new CorrectionError("De oorspronkelijke werkelijke dienst is niet teruggevonden. Er is niets gewijzigd.", 409);
+  const before = candidates.length===1?candidates[0]:(reference.operation === "create" ? dataset.planned : dataset.actual).find(row => row.id.toLowerCase() === reference.shiftId && row.departmentId?.toLowerCase() === reference.departmentId);
+  const originals=before?matchingRaw.filter(raw=>String(raw.ShiftId).toLowerCase()===before.id.toLowerCase()&&String(raw.DepartmentId).toLowerCase()===reference.departmentId&&String(raw.PlanStatusCodeId)===before.planStatusCode):[];
+  if (!before || !originals.length) throw new CorrectionError("De oorspronkelijke dienst is niet teruggevonden. Er is niets gewijzigd.", 409);
   if (before.date !== reference.date || (reference.revision !== "verify" && before.sourceRevision !== reference.revision) || before.alternatives?.length) throw new CorrectionError("De dienst is inmiddels gewijzigd of heeft tegenstrijdige bronversies. Haal het overzicht opnieuw op.", 409);
   return { raw: originals[0], before, dataset, options, complete };
 }

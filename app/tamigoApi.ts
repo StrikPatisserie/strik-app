@@ -2216,6 +2216,9 @@ export async function updateTamigoActualShift(payload: import("./management/uren
   if (!tamigoHoursWritesEnabled(payload.ShiftId)) throw new TamigoConfigurationError("Terugschrijven is voor deze dienst nog niet ingeschakeld.");
   if(payload.PlanStatusCode!==3 || payload.PlanStatus!=="actual" || !payload.DepartmentId || !payload.EmployeeId || !payload.ShiftId) throw new TamigoConfigurationError("Alleen een gecontroleerde open werkelijke dienst kan worden geïmporteerd.");
   if (typeof payload.BreakCode !== "string" || !payload.BreakCode.trim() || payload.BreakCodeLength !== undefined) throw new TamigoConfigurationError("Gebruik een gecontroleerde pauzecode: code 0 voor geen pauze, of de bestaande pauzecode om de pauze te behouden. Een lege code of losse pauzelengte is niet toegestaan.");
+  return importTamigoActualShift(payload);
+}
+async function importTamigoActualShift(payload: import("./management/urencontrole/correctionTypes").TamigoActualWrite): Promise<unknown> {
   const response = await fetch(createTamigoUrl("/v2/Shifts/Import",{validateConfiguredWarnings:"true",runInBackground:"false"}), {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json", "x-tamigo-token": await getTamigoAccessToken() },
@@ -2224,4 +2227,14 @@ export async function updateTamigoActualShift(payload: import("./management/uren
   // No automatic retries: a timed-out request may already have changed Tamigo.
   if (!response.ok) throw new TamigoApiError("Tamigo kon de correctie niet bevestigen.", response.status);
   return parseJson(await response.text());
+}
+
+// Explicitly create missing actual hours; never target or change the planned ShiftId.
+export async function createTamigoActualShift(payload: import("./management/urencontrole/correctionTypes").TamigoShiftCreate): Promise<unknown> {
+  if (!tamigoHoursWritesEnabled()) throw new TamigoConfigurationError("Nieuwe uren registreren is nog niet ingeschakeld.");
+  if (Object.hasOwn(payload, "ShiftId") || payload.PlanStatusCode !== 3 || payload.PlanStatus !== "actual" || !payload.DepartmentId || !payload.EmployeeId)
+    throw new TamigoConfigurationError("Alleen ontbrekende werkelijke uren zonder bestaande dienst-ID kunnen worden toegevoegd.");
+  if (typeof payload.BreakCode !== "string" || !payload.BreakCode.trim() || payload.BreakCodeLength !== undefined)
+    throw new TamigoConfigurationError("Gebruik een gecontroleerde pauzecode, inclusief code 0 voor geen pauze.");
+  return importTamigoActualShift(payload);
 }

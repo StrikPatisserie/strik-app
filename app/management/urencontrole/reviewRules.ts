@@ -69,7 +69,7 @@ function reviewOne(actual: ReviewShift | null, planned: ReviewShift | null, cand
     if (!validWork(planned)) { flag("planning_onduidelijk", "Planning is onvolledig, tegenstrijdig of een concept; niet als ontbrekende gewerkte uren beoordeeld."); return row; }
     const plannedGross = durationMinutes(planned.start, planned.end)!;
     if (planned.breakMinutes !== null && planned.breakMinutes >= 0 && planned.breakMinutes < plannedGross) {
-      row.proposal = { start: planned.start.iso!, end: planned.end.iso!, breakMinutes: planned.breakMinutes, netMinutes: plannedGross - planned.breakMinutes, basis: "planning", rules, reasons: ["De oorspronkelijke geplande dienst is ongewijzigd overgenomen: begin, einde en pauze. Dit is een voorstel bij ontbrekende werkelijke uren, geen bevestiging dat deze uren zijn gewerkt. Een ontbrekende dienst kan alleen in Tamigo worden toegevoegd."] };
+      row.proposal = { start: planned.start.iso!, end: planned.end.iso!, breakMinutes: planned.breakMinutes, netMinutes: plannedGross - planned.breakMinutes, basis: "planning", rules, reasons: ["De oorspronkelijke geplande dienst is ongewijzigd overgenomen: begin, einde en pauze. Dit is een voorstel bij ontbrekende werkelijke uren, geen bevestiging dat deze uren zijn gewerkt. Bevestig dat deze uren zijn gewerkt voordat je ze als werkelijke registratie opslaat."] };
     }
     if (planned.end.ms !== null && planned.end.ms > Date.parse(data.generatedAt)) { row.status = "nog_gepland"; return row; }
     if (!planned.sourceDepartments.some(id => data.coverage.actual.includes(id))) flag("toegang", "Werkelijke diensten zijn voor deze afdeling niet volledig beschikbaar. Er kan niet worden vastgesteld of uren ontbreken.");

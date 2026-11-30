@@ -1,7 +1,7 @@
-import { durationMinutes, formatMinutes, localDate, localParts, monthBounds, parseTime } from "./reviewTime";
+import { durationMinutes, formatMinutes, localDate, localParts, monthBounds, reviewPeriodBounds, parseTime } from "./reviewTime";
 import { isRecord, sourceRecords } from "./reviewSource";
 import type { ReviewShift } from "./reviewTypes";
-import type { BreakOption, CorrectionDraft, CorrectionReference, CorrectionValues, TamigoShiftUpdate } from "./correctionTypes";
+import type { BreakOption, CorrectionDraft, CorrectionReference, CorrectionValues, TamigoShiftUpdate, TamigoShiftCreate } from "./correctionTypes";
 
 export class CorrectionError extends Error {
   constructor(message: string, readonly status = 400) { super(message); this.name = "CorrectionError"; }
@@ -13,9 +13,11 @@ export function correctionReference(value: unknown): CorrectionReference {
   if (typeof value.reviewMonth !== "string") throw new CorrectionError("De controlemaand ontbreekt.");
   try {
     const bounds = monthBounds(value.reviewMonth);
-    if (value.date < bounds.fetchFrom || value.date >= bounds.fetchTo) throw new Error();
+    const payroll = reviewPeriodBounds(value.reviewMonth, "payroll");
+    if (value.date < payroll.fetchFrom || value.date >= bounds.fetchTo) throw new Error();
   } catch { throw new CorrectionError("De dienst valt buiten de gekozen controlemaand."); }
-  return { shiftId: value.shiftId.toLowerCase(), departmentId: value.departmentId.toLowerCase(), date: value.date, reviewMonth: value.reviewMonth, revision: value.revision };
+  if (value.operation !== undefined && value.operation !== "create") throw new CorrectionError("Onbekende urenactie.");
+  return { shiftId: value.shiftId.toLowerCase(), departmentId: value.departmentId.toLowerCase(), date: value.date, reviewMonth: value.reviewMonth, revision: value.revision, ...(value.operation === "create" ? { operation: "create" as const } : {}) };
 }
 export function correctionDraft(value: unknown): CorrectionDraft {
   if (!isRecord(value) || typeof value.start !== "string" || typeof value.end !== "string" || value.start.length > 50 || value.end.length > 50 || typeof value.breakCode !== "string" || value.breakCode.length > 80 || typeof value.reason !== "string" || value.reason.trim().length < 3 || value.reason.length > 1000 || !["proposal", "manual"].includes(String(value.mode))) throw new CorrectionError("Vul begin, einde, pauze en een korte reden voor de correctie in.");
@@ -102,4 +104,19 @@ export function overlaps(after: CorrectionValues, shift: ReviewShift, other: Rev
 }
 export function sameValues(shift: ReviewShift, values: CorrectionValues) {
   return shift.start.iso === values.start && shift.end.iso === values.end && (shift.breakCode || "") === values.breakCode && shift.breakMinutes !== null && Math.abs(shift.breakMinutes - values.breakMinutes) < .001 && shift.reportedNetMinutes !== null && Math.abs(shift.reportedNetMinutes - values.netMinutes) < .01;
+}
+
+// Reuse field validation without treating the planning as an actual registration.
+export function creationSourceBlockers(raw: Record<string, unknown>, planned: ReviewShift) {
+  const blockers = sourceWriteBlockers(raw, { ...planned, planStatusCode: "3" });
+  if (planned.planStatusCode !== "2") blockers.push("Alleen een geautoriseerde roosterdienst kan als basis voor ontbrekende uren dienen.");
+  if (raw.IsAvailable !== false || raw.IsExchange !== false) blockers.push("Een aangeboden of geruilde roosterdienst vraagt eerst controle in Tamigo.");
+  return blockers;
+}
+export function createPayload(raw: Record<string, unknown>, planned: ReviewShift, after: CorrectionValues): TamigoShiftCreate {
+  if (creationSourceBlockers(raw, planned).length) throw new CorrectionError("Deze planning ondersteunt geen veilige urenregistratie.", 409);
+  const payload = updatePayload(raw, { ...planned, planStatusCode: "3" }, after);
+  const { ShiftId: _plannedId, ...created } = payload;
+  void _plannedId;
+  return created;
 }

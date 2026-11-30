@@ -424,3 +424,91 @@ test('resolved overlap is rechecked if a neighbouring service changes before con
  others[0]=normalized(rawShift({ShiftId:employee,DepartmentId:actor,EndDateTime:'2026-10-05T12:30:00+02:00'}));
  assert.equal((await f.service.commit(actor,preview.id,true)).state,'rejected');assert.equal(f.attempts.length,0);
 });
+
+function creationFixture(settings={}){
+ const common=fixture(settings), actual=[], attempts=[];
+ let plannedRaw=rawShift({PlanStatusCodeId:2,StartDateTime:'2026-10-27T06:00:00+01:00',EndDateTime:'2026-10-27T12:00:00+01:00',ShiftHours:6,...settings.planned});
+ const getContext=(ref={})=>{
+  const planned=normalized(plannedRaw),matches=ref.revision==='verify'&&ref.verifyAfter?actual.filter(item=>rules.sameValues(normalized(item),ref.verifyAfter)):[];
+  const raw=matches.length===1?matches[0]:plannedRaw,before=normalized(raw);
+  return {raw:structuredClone(raw),before,options:settings.options||options,complete:settings.complete!==false,dataset:{month:'2026-11',generatedAt:clock,sourceVersion:'test',departments:[{id:department,name:'Testwinkel'}],planned:[planned],actual:actual.map(normalized),coverage:{actual:[department],planned:[department]},checks:[]}};
+ };
+ const reference={shiftId,departmentId:department,date:'2026-10-27',reviewMonth:'2026-11',revision:normalized(plannedRaw).sourceRevision,operation:'create'};
+ const newDraft={start:'2026-10-27T06:00',end:'2026-10-27T12:00',breakCode:'0',reason:'Vergeten uren; gewerkte dienst gecontroleerd',mode:'proposal'};
+ const deps={...common.deps,read:async ref=>{if(settings.readFails&&ref.revision==='verify')throw Error('read failed');return getContext(ref);},write:async payload=>{
+  attempts.push(structuredClone(payload));
+  if(settings.timeout)throw Error('timeout');
+  if(settings.rejected)return [{Success:false}];
+  const ms=value=>Number(value.match(/Date\((-?\d+)(?:[+-]\d{4})?\)/)[1]);
+  const pause=options.find(o=>o.code===payload.BreakCode);
+  if(!settings.ignoreWrite)actual.push({...plannedRaw,ShiftId:actor,PlanStatusCodeId:3,StartDateTime:new Date(ms(payload.StartTime)).toISOString(),EndDateTime:new Date(ms(payload.EndTime)).toISOString(),BreakCode:payload.BreakCode,BreakCodeHours:pause.minutes/60,ShiftHours:(ms(payload.EndTime)-ms(payload.StartTime))/3600000-pause.minutes/60,...settings.observed});
+  if(settings.doubleWrite)actual.push({...actual[0],ShiftId:employee});
+  if(settings.changePlanning)plannedRaw.Comments='Extern gewijzigd';
+  if(settings.timeoutAfterWrite)throw Error('timeout after write');
+  return [{Success:true}];
+ }};
+ return {...common,deps,service:createCorrectionService(deps),reference,draft:newDraft,getContext,attempts,actual,setPlanning:extra=>{plannedRaw={...plannedRaw,...extra};}};
+}
+test('missing hours can be prepared from October in the November payroll period, without treating roster as actual',async()=>{
+ const f=creationFixture(),preview=await f.service.prepare(actor,f.reference,f.draft,types.DEFAULT_REVIEW_CONFIG);
+ assert.equal(preview.id,intentId);assert.equal(preview.operation,'create');assert.equal(preview.originalNetMinutes,null);assert.equal(preview.deltaMinutes,null);assert.equal(preview.after.netMinutes,360);
+ const record=f.records.get(intentId);assert.equal(record.before.planStatusCode,'2');assert.equal(record.reference.operation,'create');assert.equal(Object.hasOwn(record.payload,'ShiftId'),false);assert.equal(record.payload.PlanStatus,'actual');assert.equal(record.payload.BreakCode,'0');assert.equal(f.attempts.length,0);
+ assert.throws(()=>rules.correctionReference({...f.reference,date:'2026-10-24'}));assert.throws(()=>rules.correctionReference({...f.reference,operation:'delete'}));
+});
+test('creating missing hours preserves planning and writes once even after double confirmation',async()=>{
+ const f=creationFixture(),planning=JSON.stringify(f.getContext().dataset.planned);
+ await f.service.prepare(actor,f.reference,f.draft,types.DEFAULT_REVIEW_CONFIG);
+ const results=await Promise.all([f.service.commit(actor,intentId,true),f.service.commit(actor,intentId,true)]);
+ assert(results.some(r=>r.state==='applied'));assert.equal(f.attempts.length,1);assert.equal(f.actual.length,1);assert.equal(f.records.get(intentId).observed.id,actor);assert.equal(JSON.stringify(f.getContext().dataset.planned),planning);
+ await f.service.commit(actor,intentId,true);assert.equal(f.attempts.length,1);
+ await assert.rejects(()=>f.service.prepare(actor,f.reference,f.draft,types.DEFAULT_REVIEW_CONFIG),/ontbreken niet eenduidig/);
+});
+test('missing hours creation is blocked for present actuals, draft planning and unsupported source details',async()=>{
+ for(const setting of [{planned:{PlanStatusCodeId:1}},{planned:{Tasks:[{x:1}]}},{planned:{IsAvailable:true}},{planned:{EmployeeId:null}},{complete:false},{dayState:'closed'},{dayState:'unknown'}]){
+  const f=creationFixture(setting);let blocked=false;
+  try{const preview=await f.service.prepare(actor,f.reference,f.draft,types.DEFAULT_REVIEW_CONFIG);blocked=preview.id===null;}catch{blocked=true;}
+  assert.equal(blocked,true,JSON.stringify(setting));assert.equal(f.attempts.length,0);
+ }
+ const f=creationFixture();f.actual.push({...f.getContext().raw,ShiftId:actor,PlanStatusCodeId:3,DepartmentId:'77777777-7777-4777-8777-777777777777'});
+ await assert.rejects(()=>f.service.prepare(actor,f.reference,f.draft,types.DEFAULT_REVIEW_CONFIG));assert.equal(f.attempts.length,0);
+});
+test('creation refuses late actual entries, roster edits and neighbouring changes before confirmation',async()=>{
+ for(const change of ['actual','planning','neighbour']){
+  const f=creationFixture();await f.service.prepare(actor,f.reference,f.draft,types.DEFAULT_REVIEW_CONFIG);
+  if(change==='planning')f.setPlanning({Comments:'Wijziging na controle'});
+  else f.actual.push({...f.getContext().raw,ShiftId:actor,PlanStatusCodeId:3,...(change==='neighbour'?{StartDateTime:'2026-10-27T13:00:00+01:00',EndDateTime:'2026-10-27T14:00:00+01:00',ShiftHours:1}:{})});
+  assert.equal((await f.service.commit(actor,intentId,true)).state,'rejected');assert.equal(f.attempts.length,0);
+ }
+});
+test('creation validates manual times against all actual hours and recomputes claimed proposals',async()=>{
+ const f=creationFixture();f.actual.push({...f.getContext().raw,ShiftId:actor,PlanStatusCodeId:3,StartDateTime:'2026-10-27T13:00:00+01:00',EndDateTime:'2026-10-27T14:00:00+01:00',ShiftHours:1});
+ const blocked=await f.service.prepare(actor,f.reference,{...f.draft,mode:'manual',end:'2026-10-27T13:30'},types.DEFAULT_REVIEW_CONFIG);assert.equal(blocked.id,null);assert(blocked.blockers.some(s=>s.includes('overlapt')));
+ const fresh=creationFixture();await assert.rejects(()=>fresh.service.prepare(actor,fresh.reference,{...fresh.draft,end:'2026-10-27T11:00'},types.DEFAULT_REVIEW_CONFIG),/voorstel/);
+});
+test('only independent exact creation readback permits success; timeout never retries',async()=>{
+ for(const settings of [{ignoreWrite:true},{doubleWrite:true},{readFails:true},{changePlanning:true},{observed:{Comments:'lost'}},{observed:{BreakCode:'2',BreakCodeHours:.5,ShiftHours:5.5}},{observed:{IsApprovedByEmployee:true}}]){
+  const f=creationFixture(settings);await f.service.prepare(actor,f.reference,f.draft,types.DEFAULT_REVIEW_CONFIG);
+  assert.equal((await f.service.commit(actor,intentId,true)).state,'unknown',JSON.stringify(settings));assert.equal(f.attempts.length,1);
+ }
+ const f=creationFixture({timeoutAfterWrite:true});await f.service.prepare(actor,f.reference,f.draft,types.DEFAULT_REVIEW_CONFIG);assert.equal((await f.service.commit(actor,intentId,true)).state,'unknown');assert.equal((await f.service.reconcile(actor,intentId)).state,'applied');assert.equal(f.attempts.length,1);
+ const rejected=creationFixture({rejected:true});await rejected.service.prepare(actor,rejected.reference,rejected.draft,types.DEFAULT_REVIEW_CONFIG);assert.equal((await rejected.service.commit(actor,intentId,true)).state,'rejected');assert.equal(rejected.actual.length,0);
+});
+test('new actual adapter omits planned ID, requires full release and sends no retry',async()=>{
+ const calls=[],env={TAMIGO_API_KEY:'fixture-token',TAMIGO_HOURS_TEST_SHIFT_ID:shiftId};
+ const api=loader({}, {process:{env},fetch:async(url,options)=>{calls.push({url:String(url),...options});return Response.json([{Success:true}]);}})('app/tamigoApi.ts');
+ const f=creationFixture(),ctx=f.getContext(),payload=rules.createPayload(ctx.raw,ctx.before,rules.correctionValues(f.draft,ctx.before,options));
+ await assert.rejects(()=>api.createTamigoActualShift(payload),/ingeschakeld/);assert.equal(calls.length,0);
+ env.TAMIGO_HOURS_WRITE_ENABLED='1';await assert.rejects(()=>api.createTamigoActualShift({...payload,ShiftId:shiftId}),/dienst-ID/);
+ for(const code of ['',null])await assert.rejects(()=>api.createTamigoActualShift({...payload,BreakCode:code}),/pauzecode/);
+ await api.createTamigoActualShift(payload);assert.equal(calls.length,1);const sent=JSON.parse(calls[0].body);assert.equal(sent.length,1);assert.equal(Object.hasOwn(sent[0],'ShiftId'),false);assert.equal(sent[0].PlanStatus,'actual');assert.equal(sent[0].BreakCode,'0');
+});
+test('creation context reads planned source, and verifies a new unique actual without losing planning',async()=>{
+ const raw=rawShift({PlanStatusCodeId:2}),after=rules.correctionValues(draft({breakCode:'0'}),normalized(raw),options);let actual=[];
+ const reader=loader({'../../tamigoApi':{fetchTamigoHoursReviewSource:async input=>input.kind==='departments'?[{DepartmentId:department,Name:'Testwinkel'}]:input.kind==='breakcodes'?rawBreaks:[raw,...actual]}})(base+'correctionContext.ts').readCorrectionContext;
+ const ref={shiftId,departmentId:department,date:'2026-10-05',reviewMonth:'2026-10',revision:normalized(raw).sourceRevision,operation:'create'};
+ const before=await reader(ref);assert.equal(before.before.planStatusCode,'2');assert.equal(before.dataset.actual.length,0);
+ actual=[{...raw,ShiftId:actor,PlanStatusCodeId:3,StartDateTime:after.start,EndDateTime:after.end,BreakCode:'0',ShiftHours:9}];
+ const read=await reader({...ref,revision:'verify',verifyEmployeeId:employee,verifyAfter:after});assert.equal(read.before.id,actor);assert.equal(read.dataset.planned[0].id,shiftId);assert.equal(read.dataset.actual.length,1);assert.equal(read.raw.PlanStatusCodeId,3);
+ actual=[{...actual[0],ShiftId:shiftId}];
+ const shared=await reader({...ref,operation:undefined,revision:normalized(actual[0]).sourceRevision});assert.equal(shared.before.planStatusCode,'3');assert.equal(shared.raw.PlanStatusCodeId,3);
+});

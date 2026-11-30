@@ -46,7 +46,7 @@ export const correctionStore: CorrectionStore = {
     const data=[...(active.data||[]),...(recent.data||[]).filter(row=>!(active.data||[]).some(a=>a.id===row.id))];
     return (data || []).map(value => {
       const row = fromRow(value);
-      return { id: row.id, state: row.state, createdAt: row.createdAt, finishedAt: row.finishedAt, reason: row.reason, before: row.before, after: row.after, message: row.message };
+      return { id: row.id, state: row.state, createdAt: row.createdAt, finishedAt: row.finishedAt, reason: row.reason, before: row.before, after: row.after, message: row.message, operation: row.reference.operation };
     });
   },
 };
@@ -64,7 +64,7 @@ export async function correctionAuditOverview(from:string,to:string):Promise<imp
   if(actorIds.length){const {data:profiles}=await db().from("profiles").select("id,full_name").in("id",actorIds);for(const profile of profiles||[])if(profile.full_name?.trim())actors.set(profile.id,profile.full_name.trim());}
   return {available:true,corrections:data.map(row=>{
    const before=row.before_snapshot as import("./reviewTypes").ReviewShift,after=row.after_values as import("./correctionTypes").CorrectionValues,reference=row.reference as import("./correctionTypes").CorrectionReference,observed=row.observed_snapshot as import("./reviewTypes").ReviewShift|null;
-   return {id:row.id,actorName:actors.get(row.actor_id)||"Onbekende beheerder",shiftId:row.shift_id,observedShiftId:observed?.id||null,employeeId:before.employeeId!,departmentId:before.departmentId!,date:reference.date,state:row.state as "applied"|"applying"|"unknown",createdAt:row.created_at,finishedAt:row.finished_at,reason:row.reason,message:row.result_message||"",before:{start:before.start.iso,end:before.end.iso,breakMinutes:before.breakMinutes,netMinutes:before.reportedNetMinutes},after:{start:after.start,end:after.end,breakMinutes:after.breakMinutes,netMinutes:after.netMinutes}};
+   return {id:row.id,actorName:actors.get(row.actor_id)||"Onbekende beheerder",shiftId:row.shift_id,observedShiftId:observed?.id||null,employeeId:before.employeeId!,departmentId:before.departmentId!,date:reference.date,state:row.state as "applied"|"applying"|"unknown",createdAt:row.created_at,finishedAt:row.finished_at,reason:row.reason,message:row.result_message||"",before:reference.operation === "create" ? {start:null,end:null,breakMinutes:null,netMinutes:null} : {start:before.start.iso,end:before.end.iso,breakMinutes:before.breakMinutes,netMinutes:before.reportedNetMinutes},after:{start:after.start,end:after.end,breakMinutes:after.breakMinutes,netMinutes:after.netMinutes}};
   })};
  }catch{return {available:false,corrections:[]};}
 }
