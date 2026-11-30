@@ -26,6 +26,7 @@ export type Item = {
   productionSteps?: string[];
 };
 export type Task = {
+  b2bDemand?: import("./b2b/planning").B2BDemandAllocation;
   id: string; itemId: string; departmentId: DepartmentId; date: string;
   quantity: number; operation: string; status: TaskStatus; minutes?: number; plannedCrewSize?: number;
   note: string; source: "manual" | "shop" | "order" | "routine";

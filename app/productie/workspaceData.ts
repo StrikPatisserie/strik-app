@@ -96,6 +96,11 @@ export function syncRecipeCatalog(state: PreviewState, data: RecepturenData, rec
   });
   return {...state,items:[...items,...source.items.filter(i=>!known.has(i.id)&&(!i.recipeId||!linkedRecipes.has(i.recipeId)))]};
 }
+function validB2BDemand(value:unknown):value is NonNullable<Task['b2bDemand']> {
+ const v=value as NonNullable<Task['b2bDemand']>;
+ return !!v&&typeof v.operationId==='string'&&/^[0-9a-f-]{36}$/i.test(v.operationId)&&typeof v.componentId==='string'&&!!v.componentId&&typeof v.itemId==='string'&&!!v.itemId&&['gram','kg','stuks'].includes(v.unit)&&Array.isArray(v.allocations)&&v.allocations.length>0&&v.allocations.length<=500&&new Set(v.allocations.map(a=>a?.key)).size===v.allocations.length&&v.allocations.every(a=>a&&typeof a.key==='string'&&!!a.key&&typeof a.orderId==='string'&&!!a.orderId&&Number.isFinite(a.amount)&&a.amount>0&&typeof a.signature==='string'&&a.signature.length<20000);
+}
+
 export function validWorkspace(value: unknown, recipes: DemoRecipe[]): value is PreviewState {
   if (!value || typeof value !== "object") return false;
   const state = value as PreviewState;
@@ -120,6 +125,7 @@ export function validWorkspace(value: unknown, recipes: DemoRecipe[]): value is 
     for (const t of state.tasks) {
       if (!t || !ids.has(t.itemId) || typeof t.id !== "string" || !t.id || tasks.has(t.id) || !Number.isFinite(t.quantity) || t.quantity <= 0 || t.quantity > 1000000 || !["planned","active","done","blocked"].includes(t.status) || !["manual","shop","order","routine"].includes(t.source) || !DEPARTMENTS.some(d => d.id === t.departmentId) || typeof t.operation !== "string" || !t.operation.trim() || typeof t.note !== "string" || t.note.length > 10000 || typeof t.batchId !== "string" || !t.batchId || typeof t.recordsOutput !== "boolean") return false;
       if(t.recipePlan!==undefined && !validRecipePlan(t.recipePlan))return false;
+      if(t.b2bDemand!==undefined && !validB2BDemand(t.b2bDemand))return false;
       if(t.sortOrder!==undefined && (!Number.isSafeInteger(t.sortOrder) || t.sortOrder<0 || t.sortOrder>1000000))return false;
       if(t.completedQuantity!==undefined && (t.status!=="done" || !Number.isFinite(t.completedQuantity) || t.completedQuantity<=0 || t.completedQuantity>1000000))return false;
       if(t.stockFulfillmentId!==undefined){

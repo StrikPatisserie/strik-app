@@ -38,6 +38,7 @@ export function requestPlanningUrl(state:PreviewState,request:ProductionRequest)
 /** Move an unstarted production back without erasing work or another order's batch. */
 export function returnProductionTask(state:PreviewState,recipes:DemoRecipe[],taskId:string,actor:string,now:string,id:string):PreviewState {
  const root=state.tasks.find(task=>task.id===taskId),item=state.items.find(item=>item.id===root?.itemId);
+ if(root?.b2bDemand)throw Error('Verplaats deze B2B-productie in de weekplanning. Na verwijderen kun je opnieuw inplannen via Productie per afdeling.');
  if(!root||!item||item.kind==='activity'||root.weddingCode)throw Error('Kies een geplande productietaak.');
  if(root.generatedFor||root.dependsOn)throw Error('Open het bijbehorende eindproduct om de hele productie terug te zetten.');
  const group=recipeProductionTasks(state.tasks,root.id),groupIds=new Set(group.map(task=>task.id));

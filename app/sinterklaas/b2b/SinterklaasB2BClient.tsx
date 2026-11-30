@@ -2310,6 +2310,7 @@ export default function SinterklaasB2BClient({ season = "sint", canViewProductio
             <button type="button" className={styles.overviewIconButton} aria-label="Excel importeren" title="Excel importeren" disabled={importing} onClick={()=>excelInput.current?.click()}><OverviewIcon kind="upload"/></button>
             <button type="button" className={styles.productionTotalsButton} onClick={() => setWorkOverviewOpen(true)}>Werkoverzicht (PDF)</button>
             <button type="button" className={styles.productionTotalsButton} onClick={() => setDistributionOpen(true)}>Print verdeellijst</button>
+            {canViewProduction && <a className={styles.productionTotalsButton} href={`/bakkerij/productie/feestdagen/onderdelen?year=${year}`}>Productie per afdeling</a>}
             {canViewProduction && <button type="button" className={styles.productionTotalsButton} disabled={loading} onClick={() => setProductionTotalsOpen(true)}>Productie opteller</button>}
             <input ref={excelInput} type="file" accept=".xlsx,.xls" hidden aria-label="Excelbestand kiezen" onChange={event => {void handleExcelFile(event.target.files?.[0]);event.target.value="";}} />
           </div>

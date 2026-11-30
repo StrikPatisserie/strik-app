@@ -303,7 +303,7 @@ export function refreshRecipePlan(state:PreviewState,recipes:DemoRecipe[],id:str
     const old=children.find(t=>t.itemId===task.itemId),nextId=mapped.get(task.id)!;
     const childRecipeId = state.items.find(item => item.id === task.itemId)?.recipeId;
     const choice = childRecipeId ? command.preparation?.choices[childRecipeId] : undefined;
-    return {...task,...(old?{operation:choice?.operation!==undefined?task.operation:old.operation,note:old.note.startsWith("Meegepland voor ")?task.note:old.note,minutes:choice?.minutes!==undefined?task.minutes:old.minutes,batchId:old.batchId}:{}),id:nextId,
+    return {...task,...(task.id===id&&root.b2bDemand?{b2bDemand:root.b2bDemand}:{}),...(old?{operation:choice?.operation!==undefined?task.operation:old.operation,note:old.note.startsWith("Meegepland voor ")?task.note:old.note,minutes:choice?.minutes!==undefined?task.minutes:old.minutes,batchId:old.batchId}:{}),id:nextId,
       ...(task.materialNeeds?{materialNeeds:Object.fromEntries(Object.entries(task.materialNeeds).map(([key,value])=>[mapped.get(key) || key,value]))}:{}),
       ...(task.generatedFor?{generatedFor:id}:{}),...(task.requires?{requires:task.requires.map(required=>mapped.get(required) || required)}:{}),
       ...(!old && task.id!==id?{batchId:`batch:${nextId}`}:{})};

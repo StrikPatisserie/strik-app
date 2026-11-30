@@ -51,6 +51,7 @@ export function assertWorkUnchanged(current:PreviewState,next:PreviewState){
  if(JSON.stringify(current.productionWork)!==JSON.stringify(next.productionWork))throw Error('Productietijden en recepthistorie worden apart opgeslagen. Ververs de planning.');
  if(current.tasks.some(task=>task.stockFulfillmentId&&!next.tasks.some(row=>row.id===task.id)))throw Error('Een uit voorraad afgehandelde taak blijft in de registratie bewaard.');
  for(const task of next.tasks){const before=current.tasks.find(t=>t.id===task.id) || current.removedTasks?.find(row=>row.task.id===task.id)?.task;
+  if(JSON.stringify(task.b2bDemand)!==JSON.stringify(before?.b2bDemand))throw Error('De koppeling met B2B-bestellingen blijft behouden. Plan nieuwe aantallen via Productie per afdeling.');
   if(JSON.stringify(task.productionStage)!==JSON.stringify(before?.productionStage))throw Error("Wijzig de partijverdeling via de productieplanning.");
   if(JSON.stringify(task.materialNeeds)!==JSON.stringify(before?.materialNeeds))throw Error('Bundel of herbereken de materiaalbehoefte via de receptplanning.');
   if(task.completedQuantity!==before?.completedQuantity)throw Error('Bevestig de gemaakte hoeveelheid via de productiecontrole.');
