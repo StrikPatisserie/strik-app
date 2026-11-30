@@ -502,6 +502,9 @@ export function canAccessPath(
   }
 
   if (pathname === "/kerst" || pathname.startsWith("/kerst/")) {
+    // The shared bakery/logistics account handles B2B orders in both seasons.
+    // Keep the separate Christmas/newsletter permission for other pages.
+    if (pathname === "/kerst/b2b" && isBakeryLogisticsAccount(profile)) return true;
     return hasFullAccess(profile) || hasPermission(profile, "kerst.view");
   }
 
