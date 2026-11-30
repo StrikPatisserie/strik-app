@@ -82,7 +82,7 @@ test('metadata survives a recipe-plan refresh and cannot be forged via generic w
  assert.throws(()=>guard.assertWorkUnchanged(next,forged),/koppeling/);
 });
 test('catalog maps an existing filled-speculaas item once so edits keep the same aggregation',()=>{
- const c=m.componentCatalog(state().items);assert.equal(c.find(c=>c.id==='filled-speculaas').itemId,'filled');assert(!c.some(c=>c.id==='item:filled'));
+ const c=m.componentCatalog(state().items);assert.equal(c.find(c=>c.id==='filled-speculaas').itemId,'filled');assert(!c.some(c=>c.id==='item:filled'));assert.equal(m.componentCatalog([{...state().items[0],departmentId:'dessert'}]).find(c=>c.id==='filled-speculaas').itemId,undefined);
  const legacy=order({orderText:'BEDRIJF EN CONTACT\nE-mail: secret@example.com\n\nGEKOZEN SINTERKLAASPRODUCTEN\n6 × Stafwerk pakket · Standaard\n  € 16,95 p.s. excl. btw\n\nPRIJSINDICATIE\n€ 101,70'});assert.equal(build([legacy]).groups.length,3);
 });
 test('API saves compositions with revision checks; planning commits the current document revisions',async()=>{

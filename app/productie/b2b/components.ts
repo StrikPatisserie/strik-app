@@ -32,7 +32,7 @@ export const descriptionKey=(v:string)=>normalize(v.replace(/ · eigen logo/gi,'
 export function componentCatalog(items:Item[]):Component[] {
  const base=BASE_COMPONENTS.map(component=>{
   const aliases=[component.name,...component.aliases||[]].map(normalize);
-  const matches=items.filter(item=>item.kind!=='activity'&&!item.productionBlocked&&aliases.includes(normalize(item.name))&&compatible(component.unit,item.unit));
+  const matches=items.filter(item=>item.kind!=='activity'&&!item.productionBlocked&&item.departmentId===component.departmentId&&aliases.includes(normalize(item.name))&&compatible(component.unit,item.unit));
   return {...component,...(matches.length===1?{itemId:matches[0].id}:{})};
  });
  const linked=new Set(base.flatMap(c=>c.itemId?[c.itemId]:[]));
