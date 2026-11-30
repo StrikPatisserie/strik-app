@@ -1,3 +1,9 @@
+## 30 november 2026 — overlap oplossen en controle afvinken
+
+Een bestaande overlap is geen zelfstandige blokkade meer. De gecorrigeerde tijden moeten de gekozen oorspronkelijke dienst nog raken én volledig vrij zijn van andere werkelijke registraties. Onvolledige bronnen, gewijzigde buurtdiensten, dagstatus, pauzecodes, bevestiging, onveranderlijke correctiehistorie en onafhankelijke teruglezing blijven verplicht.
+
+`Klopt` bewaart alleen een managementcontrole in `tamigo_hours_reviews`, afgeschermd voor browserrollen. Er gaat geen wijziging naar Tamigo en er worden geen uren of dagen goedgekeurd. De markering bevat de beheerder en het tijdstip en geldt uitsluitend voor dezelfde brongegevens, planning, meldingen, eventuele overlap en voorgestelde tijden. Een wijziging of onvolledige herlezing toont de melding opnieuw. `Gecontroleerd` en `Alle medewerkers` houden de dienst bereikbaar; `Opnieuw controleren` trekt de markering in. Voor opslag leest de server de bron opnieuw en vergelijkt deze met de getoonde versie.
+
 # Tamigo-correcties
 
 ## Actuele stand — expliciete pauzecode 0, 26 november 2026

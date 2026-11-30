@@ -399,3 +399,28 @@ test('overview audit is date-scoped, omits internal payloads and reports incompl
  const result=await adapter.correctionAuditOverview('2026-09-26','2026-10-26');assert.equal(result.available,true);assert.equal(result.corrections[0].actorName,'Fictieve beheerder');assert.equal(result.corrections[0].observedShiftId,'replacement');assert(!('update_payload' in result.corrections[0]));assert(!('comments' in result.corrections[0].before));assert(calls.some(c=>c[0]==='gte'&&c[1]==='reference->>date'&&c[2]==='2026-09-26'));assert(calls.some(c=>c[0]==='lt'&&c[2]==='2026-10-26'));
  count=1001;assert.equal((await adapter.correctionAuditOverview('2026-09-26','2026-10-26')).available,false);count=1;error={message:'failure'};assert.equal((await adapter.correctionAuditOverview('2026-09-26','2026-10-26')).available,false);
 });
+
+
+test('location switch can resolve an existing overlap while preserving the other shift and planning',async()=>{
+ const other=normalized(rawShift({ShiftId:employee,DepartmentId:actor,StartDateTime:'2026-10-05T07:45:00+02:00',EndDateTime:'2026-10-05T12:00:00+02:00',ShiftHours:4.25}));
+ const f=fixture({others:[other]}),before=JSON.stringify(f.getContext());
+ const preview=await f.service.prepare(actor,f.reference,draft({start:'2026-10-05T12:15',end:'2026-10-05T17:15',breakCode:'0',reason:'Na locatieoverstap gestart om 12:15'}),types.DEFAULT_REVIEW_CONFIG);
+ assert.equal(preview.blockers.length,0);assert.equal(preview.after.netMinutes,300);
+ assert.equal(await f.service.commit(actor,preview.id,true).then(r=>r.state),'applied');
+ assert.equal(f.attempts.length,1);assert.equal(f.attempts[0].BreakCode,'0');
+ assert.equal(JSON.stringify(f.getContext().dataset.actual[1]),JSON.stringify(JSON.parse(before).dataset.actual[1]));
+ assert.equal(JSON.stringify(f.getContext().dataset.planned),JSON.stringify(JSON.parse(before).dataset.planned));
+});
+test('location switch rejects remaining overlap but allows adjacent services',async()=>{
+ for(const end of ['12:15','12:16']){
+  const other=normalized(rawShift({ShiftId:employee,DepartmentId:actor,StartDateTime:'2026-10-05T07:45:00+02:00',EndDateTime:`2026-10-05T${end}:00+02:00`}));
+  const f=fixture({others:[other]});const preview=await f.service.prepare(actor,f.reference,draft({start:'2026-10-05T12:15',breakCode:'0'}),types.DEFAULT_REVIEW_CONFIG);
+  assert.equal(preview.blockers.some(x=>x.includes('overlapt')),end==='12:16');assert.equal(f.attempts.length,0);
+ }
+});
+test('resolved overlap is rechecked if a neighbouring service changes before confirmation',async()=>{
+ const others=[normalized(rawShift({ShiftId:employee,DepartmentId:actor,StartDateTime:'2026-10-05T07:45:00+02:00',EndDateTime:'2026-10-05T12:00:00+02:00'}))];
+ const f=fixture({others});const preview=await f.service.prepare(actor,f.reference,draft({start:'2026-10-05T12:15',breakCode:'0'}),types.DEFAULT_REVIEW_CONFIG);
+ others[0]=normalized(rawShift({ShiftId:employee,DepartmentId:actor,EndDateTime:'2026-10-05T12:30:00+02:00'}));
+ assert.equal((await f.service.commit(actor,preview.id,true)).state,'rejected');assert.equal(f.attempts.length,0);
+});

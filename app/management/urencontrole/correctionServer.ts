@@ -47,7 +47,8 @@ export function createCorrectionService(deps: Dependencies) {
     if (before.start.iso === after.start && before.end.iso === after.end && (before.breakCode || "") === after.breakCode && before.breakMinutes === after.breakMinutes) blockers.push("Er is niets veranderd aan deze dienst.");
     const others = context.dataset.actual.filter(shift => shift.id !== before.id && shift.employeeId === before.employeeId);
     if (others.some(shift => shift.start.ms === null || shift.end.ms === null || shift.issues.length || shift.alternatives?.length)) blockers.push("Een andere dienst van deze medewerker is onvolledig; controleer eerst de mogelijke overlap.");
-    if(before.start.ms!==null&&before.end.ms!==null&&others.some(shift=>shift.start.ms!==null&&shift.end.ms!==null&&before.start.ms! < shift.end.ms && before.end.ms! > shift.start.ms))blockers.push("De oorspronkelijke dienst overlapt al met een andere werkelijke registratie; controleer deze eerst in Tamigo.");
+    // An existing overlap may be the reason for this correction. The new interval
+    // must overlap the selected original (above) and no other actual shift (below).
     if (others.some(shift => shift.id!==before.id&&shift.start.ms!==null&&shift.end.ms!==null&&Date.parse(after.start)<shift.end.ms&&Date.parse(after.end)>shift.start.ms)) blockers.push("De correctie overlapt met een andere werkelijke dienst van deze medewerker.");
     const dates = new Set([...datesFor(after.start, after.end), ...(before.start.iso && before.end.iso ? datesFor(before.start.iso, before.end.iso) : [before.date])]);
     const statuses = await Promise.all([...dates].map(async date => ({ date, status: await deps.day(reference.departmentId, date) })));

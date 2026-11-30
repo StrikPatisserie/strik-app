@@ -2,6 +2,7 @@ import { getCurrentProfile } from "@/app/lib/auth/session";
 import { hasFullAccess } from "@/app/lib/auth/access";
 import { getTamigoHoursDayStatus, getTamigoHoursReviewMonth } from "@/app/management/urencontrole/reviewServer";
 import { correctionAuditOverview } from "@/app/management/urencontrole/correctionStorage";
+import { acknowledgementOverview } from "@/app/management/urencontrole/acknowledgementStorage";
 import { monthBounds,reviewPeriodBounds } from "@/app/management/urencontrole/reviewTime";
 
 export const runtime = "nodejs";
@@ -22,8 +23,8 @@ export async function GET(request: Request) {
     if (period !== "calendar" && period !== "payroll") return Response.json({ message: "Kies kalendermaand of loonperiode." }, { status: 400, headers });
     try { monthBounds(month); } catch { return Response.json({ message: "Kies een geldige maand." }, { status: 400, headers }); }
     const bounds=reviewPeriodBounds(month,period);
-    const [dataset,correctionAudit]=await Promise.all([getTamigoHoursReviewMonth(month,period),correctionAuditOverview(bounds.from,bounds.to)]);
-    return Response.json({...dataset,correctionAudit}, { headers });
+    const [dataset,correctionAudit,acknowledgements]=await Promise.all([getTamigoHoursReviewMonth(month,period),correctionAuditOverview(bounds.from,bounds.to),acknowledgementOverview(bounds.from,bounds.to)]);
+    return Response.json({...dataset,correctionAudit,acknowledgements}, { headers });
   } catch {
     return Response.json({ message: "De urencontrole kon niet geladen worden. Er zijn geen registraties gewijzigd." }, { status: 502, headers });
   }

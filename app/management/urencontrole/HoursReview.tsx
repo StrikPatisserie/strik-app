@@ -7,6 +7,8 @@ import { DEFAULT_REVIEW_VIEW, focusFlags, missingReviewEmployee, selectReviewRow
 import { reviewAccessSummary } from "./reviewAccess";
 import { createHoursReviewDemo } from "./demo";
 import CorrectionEditor from "./CorrectionEditor";
+import ReviewCheck from "./ReviewCheck";
+import { acknowledgementForRow, canAcknowledgeRow, type ReviewAcknowledgement } from "./reviewAcknowledgements";
 import {correctionAuditForShift,correctionChangeText,type CorrectionAuditOverview} from "./correctionAudit";
 import { formatMinutes, formatStamp, formatTime, localDate, reviewPeriodBounds, reviewPeriodLabel } from "./reviewTime";
 import { DEFAULT_REVIEW_CONFIG, FLAG_LABELS, TIME_ZONE, type DayStatus, type FlagType, type ReviewConfig, type ReviewDataset, type ReviewRow, type ReviewShift, type ReviewThresholds } from "./reviewTypes";
@@ -121,7 +123,7 @@ function CompactShiftRange({shift}:{shift:ReviewShift|null}){
  const nextDay=shift.start.ms!==null&&shift.end.ms!==null&&localDate(shift.start.ms)!==localDate(shift.end.ms);
  return <span title={`${formatStamp(shift.start.iso)} — ${formatStamp(shift.end.iso)}`}>{originalTime(shift.start)} – {originalTime(shift.end)}{nextDay?" (+1 dag)":""}</span>;
 }
-function ReviewCard({ row, demo, expanded, onToggle, config, reviewMonth, onChanged, onCompare, correctionAudit }: { correctionAudit?:CorrectionAuditOverview; row: ReviewRow; demo: boolean; expanded: boolean; onToggle: () => void; config: ReviewConfig; reviewMonth: string; onChanged: () => void; onCompare: (current: ReviewShift, other: ReviewShift) => void }) {
+function ReviewCard({ row, demo, expanded, onToggle, config, reviewMonth, onChanged, onCompare, correctionAudit, acknowledgement, dataset, onReviewed }: { acknowledgement: ReviewAcknowledgement | null; dataset: ReviewDataset; onReviewed: (record: ReviewAcknowledgement | null) => void; correctionAudit?:CorrectionAuditOverview; row: ReviewRow; demo: boolean; expanded: boolean; onToggle: () => void; config: ReviewConfig; reviewMonth: string; onChanged: () => void; onCompare: (current: ReviewShift, other: ReviewShift) => void }) {
   const source = row.actual || row.planned!;
   const unassigned = missingReviewEmployee(source);
   const employeeLabel = unassigned ? (!source.employeeId || source.employeeId === "00000000-0000-0000-0000-000000000000" ? "Open dienst · niet ingevuld" : "Naam medewerker onbekend") : source.employeeName;
@@ -132,7 +134,7 @@ function ReviewCard({ row, demo, expanded, onToggle, config, reviewMonth, onChan
   const proposalTimes = row.proposal ? <strong title={`${formatStamp(row.proposal.start)} — ${formatStamp(row.proposal.end)}`}>{formatTime(row.proposal.start)} – {formatTime(row.proposal.end)}{localDate(Date.parse(row.proposal.start)) !== localDate(Date.parse(row.proposal.end)) ? " (+1 dag)" : ""}</strong> : <strong>Te beoordelen</strong>;
   return <article className={`${styles.reviewRow} ${unassigned ? styles.unassignedRow : row.flags.length ? styles.hasFlags : ""}`} data-review-row={row.id}>
     <button type="button" className={`${styles.rowSummary} ${styles.rowGrid}`} aria-expanded={expanded} aria-controls={detailId} aria-label={`${expanded ? "Sluit" : "Bekijk"} dienst ${employeeLabel}, ${row.date || "datum onbekend"}`} onClick={onToggle}>
-      <span className={styles.identity}><strong>{employeeLabel}{audit?<span className={`${styles.auditBadge} ${audit.status!=="corrected"?styles.auditNeedsReview:""}`} title={audit.status==="corrected"?"Via Strik gecorrigeerd; de actuele registratie komt overeen":audit.status==="uncertain"?"Er is een correctie waarvan de uitkomst nog gecontroleerd moet worden":"Er is eerder gecorrigeerd, maar de actuele registratie wijkt daarvan af"}>{audit.status==="corrected"?"✓ Gecorrigeerd":audit.status==="uncertain"?"Correctie controleren":"Eerder gecorrigeerd"}</span>:null}</strong><span>{row.date ? new Intl.DateTimeFormat("nl-NL", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(new Date(`${row.date}T12:00:00Z`)) : "Datum onbekend"} · {source.departmentName}</span></span>
+      <span className={styles.identity}><strong>{employeeLabel}{acknowledgement ? <span className={styles.auditBadge}>✓ Klopt</span> : null}{audit?<span className={`${styles.auditBadge} ${audit.status!=="corrected"?styles.auditNeedsReview:""}`} title={audit.status==="corrected"?"Via Strik gecorrigeerd; de actuele registratie komt overeen":audit.status==="uncertain"?"Er is een correctie waarvan de uitkomst nog gecontroleerd moet worden":"Er is eerder gecorrigeerd, maar de actuele registratie wijkt daarvan af"}>{audit.status==="corrected"?"✓ Gecorrigeerd":audit.status==="uncertain"?"Correctie controleren":"Eerder gecorrigeerd"}</span>:null}</strong><span>{row.date ? new Intl.DateTimeFormat("nl-NL", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(new Date(`${row.date}T12:00:00Z`)) : "Datum onbekend"} · {source.departmentName}</span></span>
       <span className={`${styles.timeCell} ${styles.planSummary}`}><small className={styles.mobileLabel}>Gepland</small><SourceTimes shift={row.planned} /></span>
       <span className={styles.timeCell}><small className={styles.mobileLabel}>Geregistreerd</small>{row.actual ? <><strong title={`${formatStamp(row.actual.start.iso)} — ${formatStamp(row.actual.end.iso)}`}>{originalTime(row.actual.start)} – {originalTime(row.actual.end)}{row.actual.start.ms !== null && row.actual.end.ms !== null && localDate(row.actual.start.ms) !== localDate(row.actual.end.ms) ? " (+1 dag)" : ""}</strong><span>{formatMinutes(row.originalNetMinutes)} netto · {pauseText(row.actual.breakMinutes)}</span></> : <strong>Ontbreekt</strong>}</span>
       <span className={`${styles.timeCell} ${styles.proposed}`}><small className={styles.mobileLabel}>Voorstel</small>{proposalTimes}{row.proposal ? <><span>{formatMinutes(row.proposal.netMinutes)} netto · {pauseText(row.proposal.breakMinutes)}</span>{row.proposal.basis === "planning" ? <span>Volgens planning</span> : null}</> : <span>Geen volledig voorstel</span>}</span>
@@ -146,7 +148,8 @@ function ReviewCard({ row, demo, expanded, onToggle, config, reviewMonth, onChan
       <button type="button" onClick={() => onCompare(row.actual!, overlap.shift)} aria-label={`Vergelijk met dienst bij ${overlap.shift.departmentName} vanaf ${formatStamp(overlap.shift.start.iso)}`}>Vergelijk dienst</button>
     </div>)}</div> : null}
     {audit?<section className={styles.auditPanel} aria-label="Wijzigingen aan deze dienst"><h3>Wijzigingen</h3><ul>{audit.records.map(item=><li key={item.id}><strong>{item.actorName||"Onbekende beheerder"}</strong><time dateTime={item.finishedAt||item.createdAt}>{new Intl.DateTimeFormat("nl-NL",{timeZone:TIME_ZONE,day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(item.finishedAt||item.createdAt))}</time><span>{correctionChangeText(item)}</span>{item.state!=="applied"?<em>Nog niet bevestigd</em>:null}</li>)}</ul>{audit.status==="changed"?<small>Actuele registratie wijkt af van de laatste correctie.</small>:null}</section>:null}
-    <div className={styles.detailHeading}><strong>{STATUS_LABELS[row.status]}</strong></div>
+    <ReviewCheck row={row} record={acknowledgement} dataset={dataset} config={config} demo={demo} onSaved={onReviewed} />
+    <div className={styles.detailHeading}><strong>{acknowledgement ? "Gecontroleerd · klopt" : STATUS_LABELS[row.status]}</strong></div>
     <div className={styles.detailComparison}><table><caption className="sr-only">Planning, registratie en voorstel vergelijken</caption><thead><tr><th scope="col">Dienst</th><th scope="col">Tijden</th><th scope="col">Pauze</th><th scope="col">Netto</th></tr></thead><tbody>
       <tr><th scope="row">Gepland</th><td><CompactShiftRange shift={row.planned}/></td><td>{row.planned?formatMinutes(row.planned.breakMinutes):"—"}</td><td>{row.planned?formatMinutes(row.planned.reportedNetMinutes):"—"}</td></tr>
       <tr><th scope="row">Tamigo</th><td><CompactShiftRange shift={row.actual}/></td><td>{row.actual?formatMinutes(row.actual.breakMinutes):"—"}</td><td>{formatMinutes(row.originalNetMinutes)}</td></tr>
@@ -207,7 +210,17 @@ export default function HoursReview({ demo = false }: { demo?: boolean }) {
     }
     return [...people.entries()].sort((a, b) => a[1].localeCompare(b[1], "nl"));
   }, [rows, department]);
-  const { rows: filtered, counts } = selectReviewRows(rows, { department, employee, flagType, showNonWork, view, sort });
+  const acknowledged = useMemo(() => new Map(rows.flatMap(row => {
+    const record = dataset && canAcknowledgeRow(row, dataset) ? acknowledgementForRow(row, dataset.acknowledgements) : null;
+    return record ? [[row.id, record] as const] : [];
+  })), [rows, dataset]);
+  const { rows: filtered, counts } = selectReviewRows(rows, { department, employee, flagType, showNonWork, view, sort, reviewedIds: new Set(acknowledged.keys()) });
+  function reviewed(rowId: string, record: ReviewAcknowledgement | null) {
+    setDataset(current => current ? { ...current, acknowledgements: { available: true, records: [
+      ...(current.acknowledgements?.records || []).filter(item => item.rowId !== rowId), ...(record ? [record] : []),
+    ] } } : current);
+    setExpandedId(null);
+  }
   const pages = Math.max(1, Math.ceil(filtered.length / 25)), currentPage = Math.min(page, pages);
   const shown = filtered.slice((currentPage - 1) * 25, currentPage * 25);
   const { incompleteSources, dayBlocked, notice } = reviewAccessSummary(dataset?.checks || []);
@@ -225,6 +238,7 @@ export default function HoursReview({ demo = false }: { demo?: boolean }) {
         <label>Meldingstype<select value={flagType} onChange={event => { setFlagType(event.target.value); if (event.target.value && view !== "unassigned") setView("attention"); setPage(1); setExpandedId(null); }}><option value="">Alle meldingen</option>{Object.entries(FLAG_LABELS).map(([id, label]) => <option key={id} value={id as FlagType}>{label}</option>)}</select></label>
       </div>
       {dataset?.correctionAudit?.available===false?<p className={styles.warning}>De correctiehistorie kon niet volledig worden geladen. Ontbrekende correctiemarkeringen betekenen niet dat een dienst nooit is aangepast.</p>:null}
+      {dataset?.acknowledgements?.available === false ? <p className={styles.warning}>Opgeslagen controles zijn niet beschikbaar. Alle meldingen blijven zichtbaar; probeer Vernieuwen.</p> : null}
       <div className={styles.tools}>
       <label className={styles.check}><input type="checkbox" checked={showNonWork} onChange={event => { setShowNonWork(event.target.checked); setPage(1); }} />Verlof / andere activiteiten ({rows.filter(row => row.status === "niet_werk").length})</label>
     <RulesEditor config={config} departments={departments} onChange={next => { setConfig(next); setPage(1); }} />
@@ -239,13 +253,13 @@ export default function HoursReview({ demo = false }: { demo?: boolean }) {
     {error ? <p role="alert" className={styles.error}>{error}</p> : null}
     {loading ? <p role="status" className={styles.panel}>Rooster en werkelijke registraties alleen-lezen ophalen…</p> : dataset ? <>
       <div className={styles.resultHeader}>
-        <div className={styles.views} role="group" aria-label="Diensten selecteren">{([["attention", "Te controleren"], ["no_flags", "Zonder melding"], ["all", "Alle medewerkers"], ["unassigned", "Zonder medewerker"]] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={view === key} onClick={() => { setView(key); setFlagType(""); setPage(1); setExpandedId(null); }}>{label}<b>{counts[key]}</b></button>)}</div>
+        <div className={styles.views} role="group" aria-label="Diensten selecteren">{([["attention", "Te controleren"], ["reviewed", "Gecontroleerd"], ["no_flags", "Zonder melding"], ["all", "Alle medewerkers"], ["unassigned", "Zonder medewerker"]] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={view === key} onClick={() => { setView(key); setFlagType(""); setPage(1); setExpandedId(null); }}>{label}<b>{counts[key]}</b></button>)}</div>
         <label className={styles.sortControl}>Sorteren op<select value={sort} onChange={event => { setSort(event.target.value as ReviewSort); setPage(1); setExpandedId(null); }}><option value="priority">Controlepunten eerst</option><option value="employee">Medewerker · A–Z</option><option value="date">Datum · oud naar nieuw</option></select></label>
       </div>
       {view === "unassigned" ? <p className={styles.muted}>Diensten zonder medewerker of zonder beschikbare naam staan apart. Zonder medewerker-ID gaat het waarschijnlijk om een open dienst; een ontbrekende naam alleen bewijst dat niet.</p> : null}
       {shown.length ? <div className={styles.rows}>
         <div className={`${styles.listHeader} ${styles.rowGrid}`} aria-hidden="true"><span>Medewerker / dienst</span><span>Gepland</span><span>Geregistreerd</span><span>Voorstel</span><span>Verschil</span><span>Controlepunt</span><span /></div>
-        {shown.map(row => <ReviewCard key={`${dataset.generatedAt}:${row.id}`} row={row} correctionAudit={dataset.correctionAudit} demo={demo} expanded={expandedId === row.id} onToggle={() => setExpandedId(expandedId === row.id ? null : row.id)} config={config} reviewMonth={row.actual?.date.slice(0, 7) || month} onCompare={(current, other) => setComparison([current, other])} onChanged={() => { setExpandedId(null); setRefresh(value => value + 1); }} />)}
+        {shown.map(row => <ReviewCard key={`${dataset.generatedAt}:${row.id}`} row={row} dataset={dataset} acknowledgement={acknowledged.get(row.id) || null} onReviewed={record => reviewed(row.id, record)} correctionAudit={dataset.correctionAudit} demo={demo} expanded={expandedId === row.id} onToggle={() => setExpandedId(expandedId === row.id ? null : row.id)} config={config} reviewMonth={row.actual?.date.slice(0, 7) || month} onCompare={(current, other) => setComparison([current, other])} onChanged={() => { setExpandedId(null); setRefresh(value => value + 1); }} />)}
       </div> : <p className={styles.panel}>{incompleteSources.length ? "Geen passende registraties getoond. Er ontbreken brongegevens; dit betekent niet dat er geen diensten of afwijkingen zijn." : "Geen diensten voor deze selectie. Pas de filters aan."}</p>}
       <div className={styles.footer}><p className={styles.muted}>Geen melding is geen goedkeuring. Voorstellen vragen altijd beoordeling; een melding is geen bewijs van een fout.</p><span className={styles.muted}>{filtered.length} {filtered.length === 1 ? "dienst" : "diensten"}{flagType ? ` · ${FLAG_LABELS[flagType as FlagType]}` : ""} · {sort === "employee" ? "medewerker A–Z, daarna datum" : sort === "date" ? "datum en begintijd oplopend" : "belangrijkste controlepunten eerst"}</span></div>
       {pages > 1 ? <nav className={styles.pagination} aria-label="Pagina's van het urenoverzicht"><button type="button" disabled={currentPage <= 1} onClick={() => { setPage(currentPage - 1); setExpandedId(null); }}>Vorige</button><span>Pagina {currentPage} van {pages} · 25 diensten per pagina</span><button type="button" disabled={currentPage >= pages} onClick={() => { setPage(currentPage + 1); setExpandedId(null); }}>Volgende</button></nav> : null}

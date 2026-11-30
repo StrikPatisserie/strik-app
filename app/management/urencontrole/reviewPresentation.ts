@@ -1,6 +1,6 @@
 import type { FlagType, ReviewRow, ReviewShift } from "./reviewTypes";
 
-export type ReviewView = "attention" | "no_flags" | "all" | "unassigned";
+export type ReviewView = "attention" | "no_flags" | "all" | "unassigned" | "reviewed";
 export type ReviewSort = "priority" | "employee" | "date";
 export const DEFAULT_REVIEW_VIEW: ReviewView = "attention";
 
@@ -23,7 +23,7 @@ export function focusFlags(row: ReviewRow) {
   return [...row.flags].sort((a, b) => PRIORITY.indexOf(a.type) - PRIORITY.indexOf(b.type));
 }
 export function selectReviewRows(rows: ReviewRow[], options: {
-  department?: string; employee?: string; flagType?: string; showNonWork?: boolean; view?: ReviewView; sort?: ReviewSort;
+  department?: string; employee?: string; flagType?: string; showNonWork?: boolean; view?: ReviewView; sort?: ReviewSort; reviewedIds?: ReadonlySet<string>;
 } = {}) {
   const scoped = rows.filter(row => {
     const source = row.actual || row.planned!;
@@ -34,9 +34,10 @@ export function selectReviewRows(rows: ReviewRow[], options: {
   });
   const assigned = scoped.filter(row => !missingReviewEmployee(row.actual || row.planned!));
   const unassigned = scoped.filter(row => missingReviewEmployee(row.actual || row.planned!));
-  const counts = { attention: assigned.filter(row => row.flags.length > 0).length, no_flags: assigned.filter(row => !row.flags.length).length, all: assigned.length, unassigned: unassigned.length };
+  const reviewed = (row: ReviewRow) => options.reviewedIds?.has(row.id) || false;
+  const counts = { attention: assigned.filter(row => row.flags.length > 0 && !reviewed(row)).length, reviewed: assigned.filter(reviewed).length, no_flags: assigned.filter(row => !row.flags.length).length, all: assigned.length, unassigned: unassigned.length };
   const view = options.view || DEFAULT_REVIEW_VIEW;
-  const selected = (view === "unassigned" ? unassigned : assigned).filter(row => (view === "unassigned" || view === "all" || (view === "attention" ? row.flags.length > 0 : !row.flags.length))
+  const selected = (view === "unassigned" ? unassigned : assigned).filter(row => (view === "unassigned" || view === "all" || (view === "reviewed" ? reviewed(row) : view === "attention" ? row.flags.length > 0 && !reviewed(row) : !row.flags.length))
     && (!options.flagType || row.flags.some(flag => flag.type === options.flagType)));
   const priority = (row: ReviewRow) => row.flags.length ? PRIORITY.indexOf(focusFlags(row)[0].type) : PRIORITY.length;
   const source = (row: ReviewRow) => row.actual || row.planned!;

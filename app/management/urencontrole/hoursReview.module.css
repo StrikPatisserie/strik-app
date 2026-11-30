@@ -249,3 +249,9 @@
 .rowDetail > .sourceDetails > summary { font-size:.65rem; min-height:32px; }
 @media (hover:none) { .root .rowDetail > .correctionActions button { min-height:44px; } .explanation > summary { min-height:40px; align-content:center; } }
 @media (max-width:500px) { .rowDetail { padding:9px; } .detailComparison { padding-left:6px; } .detailComparison :is(th,td) { padding-right:8px; } }
+
+.reviewCheck { margin: 0 0 16px; padding: 12px; border: 1px solid #c3d3bc; border-radius: 8px; background: color-mix(in srgb, #c3d3bc 25%, white); }
+.reviewCheck > div { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.reviewCheck button { padding: 8px 16px; border: 1px solid #537257; border-radius: 6px; background: white; color: #294c32; font-weight: 700; cursor: pointer; }
+.reviewCheck button:disabled { opacity: .5; cursor: wait; }
+.reviewCheck span { font-size: 13px; color: #526051; }
