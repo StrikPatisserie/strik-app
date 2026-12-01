@@ -11,7 +11,7 @@ function load(file, imports = {}, globals = {}, expose = '') {
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
-  vm.runInNewContext(code + '\n' + expose, { exports, require: name => name === './photoPrintEditor' ? load('app/bakkerij/logistiek/photoPrintEditor.ts') : name === '../../lib/photoBackgroundColor' ? load('app/lib/photoBackgroundColor.ts') : name.endsWith('.module.css') ? {default:{}} : name === 'next/dynamic' ? {default:()=>()=>null} : name === './useRoadRouteTimes' ? {} : ['./roadRouting','./routeSaveQueue','./sinterklaasAcquisitionCampaign','./routeHistory'].includes(name) ? load('app/bakkerij/logistiek/'+name.slice(2)+'.ts') : imports[name] || (name === 'server-only' ? {} : require(name)), URL, Date, console, ...globals });
+  vm.runInNewContext(code + '\n' + expose, { exports, require: name => name === './photoPrintStudioStyles' ? load('app/bakkerij/logistiek/photoPrintStudioStyles.ts') : name === './PetitFourPrintDesigner' ? { PetitFourPrintDesigner: () => null } : name === './photoPrintEditor' ? load('app/bakkerij/logistiek/photoPrintEditor.ts') : name === '../../lib/photoBackgroundColor' ? load('app/lib/photoBackgroundColor.ts') : name.endsWith('.module.css') ? {default:{}} : name === 'next/dynamic' ? {default:()=>()=>null} : name === './useRoadRouteTimes' ? {} : ['./roadRouting','./routeSaveQueue','./sinterklaasAcquisitionCampaign','./routeHistory'].includes(name) ? load('app/bakkerij/logistiek/'+name.slice(2)+'.ts') : imports[name] || (name === 'server-only' ? {} : require(name)), URL, Date, console, ...globals });
   return exports;
 }
 const tracking = load('app/bakkerij/logistiek/photoPrintTracking.ts');
@@ -382,4 +382,40 @@ test('a missing source photo is visible as an error and printing enables only af
  context.marzipanImageStateChanged();assert.equal(nodes['print-sheet'].disabled,true);assert.match(nodes['print-registration-note'].textContent,/1 foto/);
  images[0]={complete:false,naturalWidth:0};context.marzipanImageStateChanged();assert.equal(nodes['print-sheet'].disabled,true);assert.match(nodes['print-registration-note'].textContent,/laden/);
  images[0]={complete:true,naturalWidth:100};context.marzipanImageStateChanged();assert.equal(nodes['print-sheet'].disabled,false);
+});
+
+
+test('extra paper copies have unique layout identities and only complete the original order pieces', () => {
+  const items = copies(100);
+  const group = tracking.buildPhotoPrintGroups(items, new Set())[0];
+  const selected = tracking.selectPhotoPrintItems(items, new Set(), [{groupId: group.id, count: 30, copies: 2}], 'print');
+  assert.equal(selected.length, 60);
+  assert.equal(new Set(selected.map(item => item.id)).size, 60);
+  assert.equal(new Set(selected.map(item => item.printKey)).size, 30);
+  assert.equal(items.length, 100);
+  const history = tracking.historyFromPhotoPrintJobs([job('extra-copies', selected.map(item => item.printKey))]);
+  assert.equal(tracking.buildPhotoPrintGroups(items, new Set(history.printedKeys))[0].newItemCount, 70);
+  const reprint = tracking.selectPhotoPrintItems(items, new Set(history.printedKeys), [{groupId: group.id, count: 5, copies: 3}], 'reprint');
+  assert.equal(reprint.length, 15);
+  const after = tracking.historyFromPhotoPrintJobs([job('extra-copies', history.printedKeys), job('again', reprint.map(item => item.printKey), 'reprint')]);
+  assert.equal(tracking.buildPhotoPrintGroups(items, new Set(after.printedKeys))[0].newItemCount, 70);
+});
+
+test('invalid copy quantities cannot create an excessive or fractional print run', () => {
+  const items = copies(150);
+  const groupId = tracking.buildPhotoPrintGroups(items, new Set())[0].id;
+  for (const repeat of [0, -1, 1.5, 21, NaN, Infinity]) assert.equal(tracking.selectPhotoPrintItems(items, new Set(), [{groupId, count: 1, copies: repeat}], 'print').length, 0);
+  assert.equal(tracking.selectPhotoPrintItems(items, new Set(), [{groupId, count: 101, copies: 20}], 'print').length, 0);
+  assert.equal(tracking.selectPhotoPrintItems(items, new Set(), [{groupId, count: 100, copies: 20}], 'print').length, 2000);
+});
+
+test('two extra cake copies retain physical dimensions and receive distinct diagonal positions', () => {
+  const items = copies(1, {shape:'round',sizeCm:18,minimumSizeCm:18,customerLastName:'Voorbeeld'});
+  const groupId = tracking.buildPhotoPrintGroups(items, new Set())[0].id;
+  const selected = tracking.selectPhotoPrintItems(items, new Set(), [{groupId,count:1,copies:2}], 'print');
+  const html = dashboard.sheet({items:selected,plan:{date:'2026-12-01'}});
+  assert.equal((html.match(/--item-size:18cm/g) || []).length, 2);
+  assert.equal((html.match(/<img /g) || []).length, 2);
+  assert.equal(new Set(selected.map(item => item.id)).size, 2);
+  assert.match(html, /Foto passend maken/);
 });

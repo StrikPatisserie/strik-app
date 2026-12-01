@@ -12,6 +12,7 @@ import { StrikPageHeader, StrikShell, strikIcons } from "../../StrikUI";
 import { getRoutePrintBlockedReason, openRoutePrintWindow } from "./routePrintWindow";
 import { routePrintPaginationScript } from "./routePrintPagination";
 import { photoPrintEditorScript } from "./photoPrintEditor";
+import { photoPrintStudioStyles } from "./photoPrintStudioStyles";
 import { isInternalShopCustomer, normalizeReceiptDelivery } from "./receiptDelivery";
 import BusinessDeliveries from "./BusinessDeliveries";
 import styles from "./Dagstart.module.css";
@@ -3701,19 +3702,20 @@ function createMarzipanPhotoPrintHtml(input: {
             : ""
         }
         ${item.shape === "round" && !preserveRectangle ? `<div class="photo-fit-control">
-          <label>Uitsnede voor ${escapeHtml(item.customerLastName || item.customerName)}
+          <div class="editor-heading"><h2>Foto passend maken</h2><span>${escapeHtml(marzipanPrintSizeLabel(item, printSizeCm))}</span></div>
+          <label>Uitsnede
             <select data-control="mode" onchange="setMarzipanPhotoFit(this)"><option value="cover">Origineel rond uitsnijden</option><option value="extend">Uitbreiden en achtergrond aanvullen</option></select>
           </label>
-          <p class="crop-warning">Controleer of hoofden en tekst binnen de cirkel blijven. Verschuif of vergroot de foto hieronder.</p>
+          <p class="crop-warning">Houd gezichten en tekst binnen de cirkel. Met de schuifjes maak je de foto passend.</p>
           <div class="fill-controls">
-            <p><strong>Achtergrond aangevuld.</strong> De originele foto blijft behouden; de ruimte eromheen krijgt een egale kleur. Geen AI-bewerking. Bij een drukke achtergrond kan de overgang zichtbaar blijven.</p>
+            <p><strong>Achtergrond aangevuld.</strong> De ruimte rond de originele foto krijgt een egale kleur. Controleer of de overgang mooi aansluit.</p>
             <label>Achtergrondkleur <input type="color" data-control="color" value="#ffffff" oninput="adjustMarzipanPhoto(this)"></label>
             <button type="button" data-control="suggest" onclick="suggestMarzipanColor(this)">Kleur uit foto</button>
             <small class="color-status" role="status"></small>
           </div>
-          <label>Grootte <output data-control="zoom-value">100%</output><input data-control="zoom" type="range" min="100" max="200" value="100" oninput="adjustMarzipanPhoto(this)"></label>
-          <label>Links / rechts<input data-control="x" type="range" min="-100" max="100" value="0" oninput="adjustMarzipanPhoto(this)"></label>
-          <label>Omhoog / omlaag<input data-control="y" type="range" min="-100" max="100" value="0" oninput="adjustMarzipanPhoto(this)"></label>
+          <label>Inzoomen <output data-control="zoom-value">100%</output><input data-control="zoom" type="range" min="100" max="200" value="100" oninput="adjustMarzipanPhoto(this)"></label>
+          <label>← Naar links of rechts →<input data-control="x" type="range" min="-100" max="100" value="0" oninput="adjustMarzipanPhoto(this)"></label>
+          <label>↑ Omhoog of omlaag ↓<input data-control="y" type="range" min="-100" max="100" value="0" oninput="adjustMarzipanPhoto(this)"></label>
           <button type="button" onclick="resetMarzipanPhoto(this)">Uitsnede herstellen</button>
         </div>` : ""}
       </article>
@@ -3770,6 +3772,7 @@ function createMarzipanPhotoPrintHtml(input: {
 <html lang="nl">
   <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${escapeHtml(title)}</title>
     <style>
       @page { margin: 10mm 5mm 8mm; size: A4 portrait; }
@@ -4079,6 +4082,7 @@ function createMarzipanPhotoPrintHtml(input: {
           width: 35mm !important;
         }
       }
+      ${photoPrintStudioStyles}
     </style>
     <script>
       ${photoPrintEditorScript}
@@ -11771,10 +11775,7 @@ export default function BakkerijLogistiekDashboard() {
               <MarzipanPhotoPrintButton
                 count={newMarzipanPrintItems.length + arendNumberPrintCount}
                 allPrinted={incompletePhotoImports.length === 0 && !photoPrintHistoryLoading && marzipanPrintItems.length > 0 && newMarzipanPrintItems.length === 0 && arendNumberPrintCount === 0}
-                disabled={
-                  marzipanPrintItems.length === 0 &&
-                  arendNumberPrintOrders.length === 0
-                }
+                disabled={false}
                 onClick={openMarzipanPrintMenu}
               />
               <WrittenTextPrintButton
@@ -15007,8 +15008,8 @@ function MarzipanPhotoPrintButton({
   return (
     <button
       type="button"
-      aria-label="Marsepeinfoto's controleren"
-      title={allPrinted ? "Alle foto’s geprint · klik voor herdrukken" : `${count} nog te printen · foto’s controleren`}
+      aria-label="Fotoprint en cijferprints"
+      title={allPrinted ? "Printstudio · foto’s herdrukken of cijferprint maken" : `Printstudio · ${count} foto’s nog te printen · cijfer & tekst ontwerpen`}
       disabled={disabled}
       onClick={onClick}
       className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#e8e4de] bg-white text-[#1a1815] shadow-sm transition hover:bg-[#faf8f5] disabled:cursor-not-allowed disabled:opacity-40"

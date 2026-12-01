@@ -5,9 +5,12 @@ export type PhotoPrintJob = PhotoPrintHistory & {
   date: string;
   mode: PhotoPrintMode;
 };
-export type PhotoPrintSelection = { groupId: string; count: number };
+export type PhotoPrintSelection = { groupId: string; count: number; copies?: number };
+export const MAX_PHOTO_COPIES = 20;
+export const MAX_PHOTO_PRINT_ITEMS = 2000;
 
 type PhotoPrintItem = {
+  id: string;
   printKey: string;
   imageId: string;
   customerName: string;
@@ -52,14 +55,23 @@ export function buildPhotoPrintGroups(items: PhotoPrintItem[], printedKeys: Set<
 // A herdruk never consumes outstanding copies: failed paper may need replacing
 // even when the earlier print was already confirmed.
 export function selectPhotoPrintItems<T extends PhotoPrintItem>(items: T[], printedKeys: Set<string>, selection: PhotoPrintSelection[], mode: PhotoPrintMode): T[] {
-  const counts = new Map(selection.filter(s => Number.isSafeInteger(s.count) && s.count > 0).map(s => [s.groupId, s.count]));
+  const valid = selection.filter(s => Number.isSafeInteger(s.count) && s.count > 0
+    && Number.isSafeInteger(s.copies ?? 1) && (s.copies ?? 1) >= 1 && (s.copies ?? 1) <= MAX_PHOTO_COPIES);
+  if (valid.reduce((sum, s) => sum + s.count * (s.copies ?? 1), 0) > MAX_PHOTO_PRINT_ITEMS) return [];
+  const counts = new Map(valid.map(s => [s.groupId, s.count]));
+  const repeatByGroup = new Map(valid.map(s => [s.groupId, s.copies ?? 1]));
   const selected: T[] = [];
   for (const item of items) {
     if (mode === "print" && printedKeys.has(item.printKey)) continue;
     const id = photoPrintGroupId(item);
     const remaining = counts.get(id) || 0;
     if (remaining <= 0) continue;
-    selected.push(item);
+    // Extra paper copies share the original printKey: one order piece is still
+    // one completed piece. Layout IDs must differ, including in diagonal layouts.
+    const repeat = repeatByGroup.get(id) || 1;
+    for (let copy = 0; copy < repeat; copy++) {
+      selected.push(copy === 0 ? item : { ...item, id: `${item.id}:extra-copy:${copy}` });
+    }
     counts.set(id, remaining - 1);
   }
   return selected;
