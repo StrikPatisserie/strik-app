@@ -1,3 +1,4 @@
+import { businessProductLabel } from "../../lib/businessProductLabels";
 import { BUSINESS_PICKUP_LOCATIONS } from "../../lib/businessPickupLocations";
 import { b2bLetterInPackage, b2bLetterHasLogo, b2bLetterLineLabel } from "../b2bLetterLines";
 import type { B2BLetterLine, SinterklaasB2BOrder } from "../types";
@@ -122,7 +123,7 @@ export function buildB2BOrderPrintData(order: SinterklaasB2BOrder, parsed: Parse
     reference: order.id,
     delivery: parsed.delivery,
     location: orderLocation(order),
-    lines: entries.map(entry => ({ ...entry.row, instructions: [...new Set(entry.row.instructions || [])] })),
-    notes: [...new Set(notes)],
+    lines: entries.map(entry => ({ ...entry.row, description: businessProductLabel(entry.row.description), instructions: [...new Set(entry.row.instructions || [])] })),
+    notes: [...new Set(notes.map(businessProductLabel))],
   };
 }

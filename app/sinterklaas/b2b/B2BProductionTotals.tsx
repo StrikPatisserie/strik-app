@@ -1,4 +1,5 @@
 "use client";
+import { businessProductLabel } from "../../lib/businessProductLabels";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { businessSeasonColors, seasonLabel, type BusinessSeason } from "../../lib/businessSeasons";
@@ -40,7 +41,7 @@ export default function B2BProductionTotals({ totals, season, year, loading = fa
   }
   const copyText = productionTotalsText(totals) + (registrations.ready ? "\n\nBake-it:\n" + totals.products.map(group => {
     const progress = bakeItProgress(group, registrations.state);
-    return [`${group.product}: ${progress.planned} ingepland · ${progress.remaining} nog toevoegen`, ...progress.registrations.map(row => `  ${row.quantity} ${row.unit} ingepland op ${productionTotalDate({ date: row.date, end: "" })}`)].join("\n");
+    return [`${businessProductLabel(group.product)}: ${progress.planned} ingepland · ${progress.remaining} nog toevoegen`, ...progress.registrations.map(row => `  ${row.quantity} ${row.unit} ingepland op ${productionTotalDate({ date: row.date, end: "" })}`)].join("\n");
   }).join("\n\n") : "");
   async function copy() {
     try { await navigator.clipboard.writeText(copyText); setCopied(true); }
@@ -56,10 +57,10 @@ export default function B2BProductionTotals({ totals, season, year, loading = fa
         {totals.products.map((group, index) => {
           const progress = bakeItProgress(group, registrations.state);
           return <details key={group.key} className={styles.productionTotal} open={index === 0}>
-            <summary><span>{group.product}{registrations.ready && <small className={styles.bakeItProgress}>{progress.planned} in Bake-it <b data-pending={progress.remaining > 0}>{progress.remaining ? `${progress.remaining} nog toevoegen` : "Alles ingepland"}</b></small>}</span><strong>{group.quantity} <small>{group.unit}</small></strong><span aria-hidden="true">⌄</span></summary>
+            <summary><span>{businessProductLabel(group.product)}{registrations.ready && <small className={styles.bakeItProgress}>{progress.planned} in Bake-it <b data-pending={progress.remaining > 0}>{progress.remaining ? `${progress.remaining} nog toevoegen` : "Alles ingepland"}</b></small>}</span><strong>{group.quantity} <small>{group.unit}</small></strong><span aria-hidden="true">⌄</span></summary>
             <ul>{group.allocations.map(item => <li key={item.orderId}><strong>{item.quantity}×</strong><span>{productionTotalDate(item)}</span><span>{item.customer}</span></li>)}</ul>
             <div className={styles.bakeItRecords}>
-              {progress.registrations.map(row => <div key={row.id} className={styles.bakeItRecord}><span><strong>{row.quantity} {row.unit}</strong> ingepland in Bake-it op {productionTotalDate({ date: row.date, end: "" })}{(progress.rowPlanned.get(row.id) || 0) < row.quantity && <small> · {progress.rowPlanned.get(row.id) || 0} voor open orders</small>}</span><button type="button" disabled={saving || !registrations.ready || !!registrations.error} onClick={() => edit(group, row)} aria-label={`Bake-it-registratie van ${row.quantity} ${group.product} wijzigen`}>Wijzig</button></div>)}
+              {progress.registrations.map(row => <div key={row.id} className={styles.bakeItRecord}><span><strong>{row.quantity} {row.unit}</strong> ingepland in Bake-it op {productionTotalDate({ date: row.date, end: "" })}{(progress.rowPlanned.get(row.id) || 0) < row.quantity && <small> · {progress.rowPlanned.get(row.id) || 0} voor open orders</small>}</span><button type="button" disabled={saving || !registrations.ready || !!registrations.error} onClick={() => edit(group, row)} aria-label={`Bake-it-registratie van ${row.quantity} ${businessProductLabel(group.product)} wijzigen`}>Wijzig</button></div>)}
               {progress.remaining > 0 && <button type="button" className={styles.bakeItAdd} disabled={saving || !registrations.ready || !!registrations.error} onClick={() => edit(group)}>+ In Bake-it gezet</button>}
               {editor?.group.key === group.key && <form className={styles.bakeItForm} onSubmit={event => { event.preventDefault(); const fields = new FormData(event.currentTarget); void save(false, { quantity: Number(fields.get("quantity")), date: String(fields.get("productionDate") || "") }); }}>
                 <p>{editor.row ? "Bake-it-registratie wijzigen" : "Al in Bake-it ingevoerd? Registreer voor de eerstvolgende bestellingen."}</p>

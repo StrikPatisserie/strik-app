@@ -1158,6 +1158,16 @@ function strik_business_quote_delivery_label($line) {
     }
     return preg_match('/^\d{4}-\d{2}-\d{2}$/', $line) ? strik_business_quote_date_label($line) : $line;
 }
+// Display-only names. Keep stored descriptions and mail-version comparisons
+// canonical so a clearer label cannot change production, prices or send mail.
+function strik_business_product_label($text) {
+    $text = preg_replace_callback('/Amandelletter & gevulde staven\s*·\s*(Gevulde speculaasstaaf|Gevulde amandelstaaf|Amandelletter)(?![\p{L}\p{N}])/iu', function($m) { return ucfirst(strtolower($m[1])); }, $text);
+    $text = preg_replace_callback('/Speculaasplak \(met gedicht\)\s*·\s*(Zonder|Met) amandel(\s*·\s*met gedicht(?:\s*\(\+\s*€\s*2\))?)?(?![\p{L}\p{N}])/iu', function($m) { return 'Speculaasplak ' . strtolower($m[1]) . ' amandel · ' . (!empty($m[2]) ? strtolower(preg_replace('/^\s*·\s*/u', '', $m[2])) : 'zonder gedicht'); }, $text);
+    $text = preg_replace_callback('/Speculaasbrok met letter\s*·\s*Speculaasbrok (zonder|met) amandel\s*·\s*(kleine|grote) spuitletter(?![\p{L}\p{N}])/iu', function($m) { return 'Speculaasbrok ' . strtolower($m[1]) . ' amandel + ' . strtolower($m[2]) . ' spuitletter'; }, $text);
+    $text = preg_replace_callback('/Klein Sintpakket\s*·\s*(Zonder|Met) amandel(?![\p{L}\p{N}])/iu', function($m) { return 'Klein Sintpakket · speculaaspop ' . strtolower($m[1]) . ' amandel'; }, $text);
+    $text = preg_replace('/Kerstkrans\s*·\s*Gevuld met amandelspijs(?![\p{L}\p{N}])/iu', 'Amandelkerstkrans', $text);
+    return preg_replace('/Kerststaaf\s*·\s*Gevuld met amandelspijs(?![\p{L}\p{N}])/iu', 'Amandelkerststaaf', $text);
+}
 function strik_business_quote_product_label($line) {
     if (preg_match('/^(\d+ × )Chocolade spuitletters · spuitletter ([A-Z]) (klein|groot) · (melk|puur|wit)(.*)$/u', $line, $parts)) return $parts[1] . 'Spuitletter ' . $parts[2] . ' · ' . $parts[4] . ' · ' . $parts[3] . $parts[5];
     if (preg_match('/^(\d+ × )Chocolade vormletter S · vormletter S groot · (melk|puur|wit)(.*)$/u', $line, $parts)) return $parts[1] . 'Vormletter S · ' . $parts[2] . ' · groot' . $parts[3];
@@ -1182,6 +1192,7 @@ function strik_business_quote_details_html($text, $compact = false) {
     foreach ($sections as $section) {
         $heading = $section['heading'];
         $lines = $section['lines'];
+        if ($heading === '' || in_array($heading, array('GEKOZEN SINTERKLAASPRODUCTEN', 'LOSSE KERSTCADEAUS', 'KERSTPAKKET OP MAAT'), true)) $lines = array_map('strik_business_product_label', $lines);
         if ($compact) {
             $company = '';
             foreach ($lines as $line) if (strpos($line, 'Bedrijf: ') === 0) $company = trim(substr($line, 9));
@@ -1663,14 +1674,15 @@ function strik_business_b2b_entry_help($order) {
     if (preg_match('/factuurkorting/i', $order['priceAgreement'].' '.$order['invoiceInfo'].' '.$order['importantNotes'])) $warnings[] = 'Er is een factuurkorting afgesproken. Controleer de invoerprijs en het bedrag na factuurkorting hieronder; voorkom dubbele korting.';
     if (!empty($order['cancelled'])) $warnings[] = 'Deze bestelling is geannuleerd.';
     elseif ($order['status'] !== 'akkoord') $warnings[] = 'Dit is nog geen definitieve bestelling.';
+    $visible_rows = array_map(function($row) { $row['description'] = strik_business_product_label($row['description']); return $row; }, $entry['rows']);
     return array('entry'=>array(
         'id'=>$order['id'], 'customerName'=>$order['customerName'],
         'delivery'=>strik_business_b2b_full_moment($order),
-        'rows'=>$entry['rows'], 'notes'=>$entry['notes'],
+        'rows'=>$visible_rows, 'notes'=>strik_business_product_label($entry['notes']),
         'subtotal'=>$known ? $subtotal : null, 'total'=>$agreed, 'difference'=>$difference,
         'priceAgreement'=>$order['priceAgreement'], 'invoiceInfo'=>$order['invoiceInfo'],
         'importantNotes'=>$order['importantNotes'], 'paidInStore'=>!empty($order['paidInStore']),
-        'warnings'=>array_values(array_unique($warnings))
+        'warnings'=>array_values(array_unique(array_map('strik_business_product_label', $warnings)))
     ));
 }
 function strik_business_b2b_entry_table($entry, $internal) {
@@ -1683,7 +1695,7 @@ function strik_business_b2b_entry_table($entry, $internal) {
         $description = preg_replace('/(Bezorgkosten · postcode [^·]+) · (automatisch|handmatig) · €[^·]+ incl\. btw/u', '$1', $row['description']);
         $html.='<tr style="vertical-align:top;border-bottom:1px solid #dce3dc' . ($subtext ? ';background:#f4f6f1' : '') . '">';
         if ($internal) $html.='<td style="padding:12px 7px;font-weight:bold">'.esc_html($subtext ? '' : ($row['article']!==''?$row['article']:'—')).'</td>';
-        $html.='<td style="padding:12px 7px">'.$row['quantity'].'×</td><td style="padding:12px 7px">'.($subtext ? '<span style="font-size:11px;color:#59675d">' . ($internal ? 'Subtekst' : 'Toeslag') . '</span><br>' : '') . esc_html($description).'</td><td style="padding:12px 7px;min-width:72px">'.esc_html(strik_business_b2b_money($row['unit'])).'</td><td style="padding:12px 7px;min-width:76px">'.esc_html(strik_business_b2b_money($row['total'])).'</td></tr>';
+        $html.='<td style="padding:12px 7px">'.$row['quantity'].'×</td><td style="padding:12px 7px">'.($subtext ? '<span style="font-size:11px;color:#59675d">' . ($internal ? 'Subtekst' : 'Toeslag') . '</span><br>' : '') . esc_html(strik_business_product_label($description)).'</td><td style="padding:12px 7px;min-width:72px">'.esc_html(strik_business_b2b_money($row['unit'])).'</td><td style="padding:12px 7px;min-width:76px">'.esc_html(strik_business_b2b_money($row['total'])).'</td></tr>';
     }
     return $html.'</tbody></table><p style="font-size:12px;color:#59675d">Stuksprijzen en bedragen zijn exclusief btw.'.($internal?' De stuksprijs is inclusief logo waar vermeld. Inpakpapier staat als subtekst, zonder artikelnummer. Een streepje bij een product betekent: artikelnummer nog te koppelen.':'').'</p>';
 }
@@ -1723,7 +1735,7 @@ function strik_business_b2b_confirmation_html($order, $internal = false, $update
         if ($data['products'] !== '') $html .= strik_business_quote_details_html($data['products']);
     } else {
         $html .= strik_business_b2b_entry_table($entry, $internal);
-        if ($entry['notes'] !== '') $html .= '<p><strong>Aanvullende orderafspraken</strong><br>' . $paragraph($entry['notes']) . '</p>';
+        if ($entry['notes'] !== '') $html .= '<p><strong>Aanvullende orderafspraken</strong><br>' . $paragraph(strik_business_product_label($entry['notes'])) . '</p>';
         $known = count($entry['rows']) > 0 && !preg_match('/^\d+\s*×/mu', $entry['notes']);
         $subtotal = 0;
         foreach ($entry['rows'] as $row) { if ($row['total'] === null) $known = false; else $subtotal += $row['total']; }

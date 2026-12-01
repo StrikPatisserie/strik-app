@@ -1,3 +1,4 @@
+import { businessProductLabel } from "../../lib/businessProductLabels";
 import { editableFolderOrderText } from "../../lib/businessFolderOrderText";
 import { businessDeliveryWindow } from "../../lib/businessOrderDeliveries";
 import { orderBelongsToSeason, type BusinessSeason } from "../../lib/businessSeasons";
@@ -70,5 +71,5 @@ export function buildProductionTotals(orders: SinterklaasB2BOrder[], season: Bus
 }
 
 export function productionTotalsText(totals: ProductionTotals) {
-  return [...totals.products.map(group => [`${group.quantity} ${group.unit} ${group.product}`, ...group.allocations.map(item => `  ${item.quantity} · ${productionTotalDate(item)} · ${item.customer}`)].join("\n")), ...(totals.issues.length ? [`Nog controleren:\n${totals.issues.map(issue => `${issue.customer}: ${issue.message}`).join("\n")}`] : [])].join("\n\n");
+  return [...totals.products.map(group => [`${group.quantity} ${group.unit} ${businessProductLabel(group.product)}`, ...group.allocations.map(item => `  ${item.quantity} · ${productionTotalDate(item)} · ${item.customer}`)].join("\n")), ...(totals.issues.length ? [`Nog controleren:\n${totals.issues.map(issue => `${issue.customer}: ${issue.message}`).join("\n")}`] : [])].join("\n\n");
 }

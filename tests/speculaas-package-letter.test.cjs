@@ -59,7 +59,7 @@ test('older requests keep their original selection and default S, including a Si
 test('new package letters are never overwritten with S in product presentation', () => {
   for (const letter of ['A', 'M', 'S', 'Z']) {
     const text = `60 × ${product.name} · ${catalog.productChoiceWithLetter(product, product.variants[0].label, letter)}`;
-    assert.equal(businessProductTextParts(text).map(part => part.text).join(''), text);
+    assert.equal(businessProductTextParts(text).map(part => part.text).join(''), `60 × Speculaasbrok zonder amandel + kleine spuitletter · letter ${letter}`);
   }
 });
 test('product hints identify known Sint and Christmas products, leaving unrelated text intact', () => {
