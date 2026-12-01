@@ -1323,7 +1323,7 @@ function strik_business_folder_quote($request) {
         $order['folderQuote']['mailState'] = 'sending';
         update_option($receipt_key, $order, false);
         if (get_option($receipt_key, null) !== $order) return strik_business_quote_response($order);
-        $sent = wp_mail('info@strik-patisserie.nl', 'OFFERTAANVRAAG ' . strtoupper($order['season']) . ' - ' . $order['customerName'] . ' - ' . $order['folderQuote']['reference'], strik_business_quote_html($order), array('Content-Type: text/html; charset=UTF-8', 'From: Strik Patisserie <info@strik-patisserie.nl>', 'Reply-To: ' . $order['customerEmail']));
+        $sent = wp_mail('info@strik-patisserie.nl', 'Offerteaanvraag ' . ($order['season'] === 'kerst' ? 'Kerst' : 'Sinterklaas') . ' - ' . $order['customerName'] . ' - ' . $order['folderQuote']['reference'], strik_business_quote_html($order), array('Content-Type: text/html; charset=UTF-8', 'From: Strik Patisserie <info@strik-patisserie.nl>', 'Reply-To: ' . $order['customerEmail']));
         $order['folderQuote']['mailState'] = $sent ? 'sent' : 'failed';
         $order['folderQuote']['mailSentAt'] = $sent ? wp_date(DATE_ATOM) : '';
         $order['folderQuote']['mailError'] = $sent ? '' : 'Aanvraag opgeslagen; interne e-mailmelding nog niet verstuurd.';
@@ -1340,6 +1340,14 @@ function strik_business_folder_quote($request) {
 if (!function_exists('strik_sinterklaas_b2b_get')) {
 function strik_sinterklaas_b2b_get($request) {
     $orders = strik_sinterklaas_get_orders(STRIK_SINTERKLAAS_B2B_OPTION_NAME);
+    // Read-only entry aid. Opening it never saves an order or sends a mail.
+    $entry_id = $request->get_param('entryId');
+    if ($entry_id !== null) {
+        if (!is_string($entry_id) || !preg_match('/^[a-z0-9_-]{1,120}$/i', $entry_id)) return new WP_Error('invalid_entry_id', 'Controleer het ordernummer.', array('status'=>400));
+        $key = strik_sinterklaas_order_key($entry_id);
+        if (!isset($orders[$key])) return new WP_Error('entry_not_found', 'Deze bestelling bestaat niet meer. Vernieuw de lijst.', array('status'=>404));
+        return rest_ensure_response(strik_business_b2b_entry_help($orders[$key]));
+    }
     $filtered = strik_sinterklaas_filter_orders($orders, $request, 'deliveryDate');
 
     return rest_ensure_response(array(
@@ -1637,6 +1645,34 @@ function strik_business_b2b_entry_rows($order) {
     unset($item);
     return array('rows'=>$result, 'notes'=>implode("\n", $notes));
 }
+function strik_business_b2b_entry_help($order) {
+    $entry = strik_business_b2b_entry_rows($order);
+    $known = count($entry['rows']) > 0 && !preg_match('/^\d+\s*[×x]/mu', $entry['notes']);
+    $subtotal = 0; $warnings = array();
+    foreach ($entry['rows'] as $row) {
+        if ($row['unit'] === null || $row['total'] === null) $known = false;
+        else $subtotal += $row['total'];
+        if ($row['unit'] !== null && $row['total'] !== null && $row['unit'] * $row['quantity'] !== $row['total']) $warnings[] = 'Bij ' . $row['description'] . ' wijkt aantal × stuksprijs af van het opgeslagen regelbedrag. Controleer de afronding of prijsafspraak.';
+        if ($row['article'] === '' && empty($row['subtext'])) $warnings[] = 'Artikelnummer nog invullen voor ' . $row['description'] . '.';
+    }
+    $agreed = strik_business_b2b_amount($order['totalExVat']);
+    $difference = $known && $agreed !== null ? $agreed - $subtotal : null;
+    if (!$known) $warnings[] = 'Niet alle stuksprijzen zijn apart vastgelegd. Controleer de orderafspraken; vul ontbrekende bedragen niet automatisch met de huidige folderprijs.';
+    if ($agreed === null) $warnings[] = 'De afgesproken totaalbonwaarde ontbreekt.';
+    if ($difference !== null && $difference !== 0) $warnings[] = 'De regels wijken af van de afgesproken bonwaarde. Controleer de prijsafspraak of factuurkorting; verwerk het verschil niet nogmaals in de stuksprijs.';
+    if (preg_match('/factuurkorting/i', $order['priceAgreement'].' '.$order['invoiceInfo'].' '.$order['importantNotes'])) $warnings[] = 'Er is een factuurkorting afgesproken. Controleer de invoerprijs en het bedrag na factuurkorting hieronder; voorkom dubbele korting.';
+    if (!empty($order['cancelled'])) $warnings[] = 'Deze bestelling is geannuleerd.';
+    elseif ($order['status'] !== 'akkoord') $warnings[] = 'Dit is nog geen definitieve bestelling.';
+    return array('entry'=>array(
+        'id'=>$order['id'], 'customerName'=>$order['customerName'],
+        'delivery'=>strik_business_b2b_full_moment($order),
+        'rows'=>$entry['rows'], 'notes'=>$entry['notes'],
+        'subtotal'=>$known ? $subtotal : null, 'total'=>$agreed, 'difference'=>$difference,
+        'priceAgreement'=>$order['priceAgreement'], 'invoiceInfo'=>$order['invoiceInfo'],
+        'importantNotes'=>$order['importantNotes'], 'paidInStore'=>!empty($order['paidInStore']),
+        'warnings'=>array_values(array_unique($warnings))
+    ));
+}
 function strik_business_b2b_entry_table($entry, $internal) {
     if (empty($entry['rows'])) return '';
     $html = '<table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:13px"><thead><tr style="background:#244b37;color:#fff">';
@@ -1747,6 +1783,7 @@ function strik_business_b2b_send_confirmation($order, $audience, $updated = fals
             $season = $order['season'] === 'kerst' ? 'Kerst' : ($order['season'] === 'sint-kerst' ? 'Sint & Kerst' : 'Sinterklaas');
             $headers = array('Content-Type: text/html; charset=UTF-8', $audience === 'backup' && is_email($order['customerEmail']) ? 'Reply-To: ' . $order['customerEmail'] : 'Reply-To: Strik Patisserie <info@strik-patisserie.nl>');
             $subject = ($audience === 'customer' ? ($updated ? 'Gewijzigde bestelbevestiging' : 'Definitieve bestelbevestiging') : ($updated ? 'GEWIJZIGDE DEFINITIEVE B2B-BESTELLING' : 'DEFINITIEVE B2B-BESTELLING')) . ' ' . $season . ' - ' . $order['customerName'] . ' - ' . $order['deliveryDate'];
+            $subject = function_exists('mb_strtoupper') ? mb_strtoupper($subject, 'UTF-8') : strtoupper($subject);
             $sent = wp_mail($email, $subject, strik_business_b2b_confirmation_html($order, $audience === 'backup', $updated), $headers);
             $receipt['state'] = $sent ? 'sent' : 'failed';
             $receipt['sentAt'] = $sent ? wp_date(DATE_ATOM) : '';

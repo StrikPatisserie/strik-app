@@ -113,7 +113,7 @@
 .sent { color: #52725c; }
 .amount { text-align: right; white-space: nowrap; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .amount small { display: block; margin-top: 3px; color: var(--b2b-muted); font-size: 10px; font-weight: 400; }
-.rowActions { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+.rowActions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
 .approveLink { display: block; margin-top: 8px; padding: 3px 0; border: 0; background: transparent; color: var(--b2b-accent); font-size: 11px; font-weight: 600; text-align: left; }
 .approveLink:hover { text-decoration: underline; text-underline-offset: 3px; }
 .mailLink { display: block; margin-top: 8px; padding: 3px 0; background: transparent; color: #31543d; font-size: 11px; font-weight: 600; text-align: left; }
