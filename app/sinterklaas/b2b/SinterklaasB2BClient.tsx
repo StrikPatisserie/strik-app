@@ -2298,30 +2298,34 @@ export default function SinterklaasB2BClient({ season = "sint", canViewProductio
       {(error || syncError) && <p role="alert" className={styles.error}>{error || syncError}</p>}
       {formOpen ? <B2BOrderEditor order={editingOrder} season={season} seasonYear={year} onClose={closeOrderDialog} onSaved={handleSavedOrder} /> : <>
         <div className={styles.overviewToolbar}>
-          <div className={styles.overviewControls}>
-            <input aria-label="Zoek klant of product" placeholder="Zoek klant, datum of product" value={search} onChange={event => setSearch(event.target.value)} className={styles.search} />
-            <select aria-label="Filter status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
-              <option value="">Alle statussen</option><option value="aanvraag">Aanvraag</option><option value="offerte">Offerte</option><option value="akkoord">Definitief</option><option value="nog-invoeren">Nog invoeren</option><option value="op-factuur">Op factuur</option><option value="betaald-in-winkel">Betaald in winkel</option><option value="afgewezen">Niet doorgegaan</option>
-            </select>
-            <select aria-label="Besteljaar" value={year} onChange={event => setYear(event.target.value)}>
-              {Array.from({ length: Math.max(Number(currentYear()), Number(initialYear) || 0) - 2018 }, (_, index) => String(Math.max(Number(currentYear()), Number(initialYear) || 0) - index)).map(optionYear => <option key={optionYear} value={optionYear}>{optionYear}</option>)}
-            </select>
-            <button type="button" className={styles.overviewIconButton} aria-label="Bestellingen verversen" title="Verversen" data-loading={loading||undefined} disabled={loading} onClick={() => void loadOrders(year)}><OverviewIcon kind="refresh"/></button>
-            <button type="button" className={styles.overviewIconButton} aria-label="Excel importeren" title="Excel importeren" disabled={importing} onClick={()=>excelInput.current?.click()}><OverviewIcon kind="upload"/></button>
+          <div className={styles.overviewFilterRow}>
+            <div className={styles.overviewControls}>
+              <input aria-label="Zoek klant of product" placeholder="Zoek klant, datum of product" value={search} onChange={event => setSearch(event.target.value)} className={styles.search} />
+              <select aria-label="Filter status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
+                <option value="">Alle statussen</option><option value="aanvraag">Aanvraag</option><option value="offerte">Offerte</option><option value="akkoord">Definitief</option><option value="nog-invoeren">Nog invoeren</option><option value="op-factuur">Op factuur</option><option value="betaald-in-winkel">Betaald in winkel</option><option value="afgewezen">Niet doorgegaan</option>
+              </select>
+              <select aria-label="Besteljaar" value={year} onChange={event => setYear(event.target.value)}>
+                {Array.from({ length: Math.max(Number(currentYear()), Number(initialYear) || 0) - 2018 }, (_, index) => String(Math.max(Number(currentYear()), Number(initialYear) || 0) - index)).map(optionYear => <option key={optionYear} value={optionYear}>{optionYear}</option>)}
+              </select>
+              <button type="button" className={styles.overviewIconButton} aria-label="Bestellingen verversen" title="Verversen" data-loading={loading||undefined} disabled={loading} onClick={() => void loadOrders(year)}><OverviewIcon kind="refresh"/></button>
+              <button type="button" className={styles.overviewIconButton} aria-label="Excel importeren" title="Excel importeren" disabled={importing} onClick={()=>excelInput.current?.click()}><OverviewIcon kind="upload"/></button>
+              <input ref={excelInput} type="file" accept=".xlsx,.xls" hidden aria-label="Excelbestand kiezen" onChange={event => {void handleExcelFile(event.target.files?.[0]);event.target.value="";}} />
+            </div>
+            <div className={styles.overviewStats} aria-label="Besteloverzicht">
+              <span title="Verwachte omzet excl. btw">Verwacht <b>{money(expectedRevenue)}</b></span>
+              {requestCount>0&&<span><b>{requestCount}</b> {requestCount===1?"aanvraag":"aanvragen"}</span>}
+              {quoteCount>0&&<span><b>{quoteCount}</b> {quoteCount===1?"offerte":"offertes"}</span>}
+              <div className={styles.finalOverview} aria-label="Definitief en nog invoeren">
+                <button type="button" aria-pressed={statusFilter==="akkoord"} title="Toon definitieve bestellingen" onClick={()=>setStatusFilter(current=>current==="akkoord"?"":"akkoord")}><b>{finalCount}</b> definitief</button>
+                <button type="button" className={styles.pendingEntry} data-pending={pendingEntryCount>0||undefined} aria-pressed={statusFilter==="nog-invoeren"} disabled={!pendingEntryCount} title="Toon bestellingen die nog ingevoerd moeten worden" onClick={()=>setStatusFilter(current=>current==="nog-invoeren"?"":"nog-invoeren")}><b>{pendingEntryCount}</b> nog invoeren</button>
+              </div>
+            </div>
+          </div>
+          <div className={styles.overviewActions} role="group" aria-label="Printen en productie">
             <button type="button" className={styles.productionTotalsButton} onClick={() => setWorkOverviewOpen(true)}>Werkoverzicht (PDF)</button>
             <button type="button" className={styles.productionTotalsButton} onClick={() => setDistributionOpen(true)}>Print verdeellijst</button>
             {canViewProduction && <a className={styles.productionTotalsButton} href={`/bakkerij/productie/feestdagen/onderdelen?year=${year}`}>Productie per afdeling</a>}
             {canViewProduction && <button type="button" className={styles.productionTotalsButton} disabled={loading} onClick={() => setProductionTotalsOpen(true)}>Productie opteller</button>}
-            <input ref={excelInput} type="file" accept=".xlsx,.xls" hidden aria-label="Excelbestand kiezen" onChange={event => {void handleExcelFile(event.target.files?.[0]);event.target.value="";}} />
-          </div>
-          <div className={styles.overviewStats} aria-label="Besteloverzicht">
-            <span title="Verwachte omzet excl. btw">Verwacht <b>{money(expectedRevenue)}</b></span>
-            {requestCount>0&&<span><b>{requestCount}</b> {requestCount===1?"aanvraag":"aanvragen"}</span>}
-            {quoteCount>0&&<span><b>{quoteCount}</b> {quoteCount===1?"offerte":"offertes"}</span>}
-            <div className={styles.finalOverview} aria-label="Definitief en nog invoeren">
-              <button type="button" aria-pressed={statusFilter==="akkoord"} title="Toon definitieve bestellingen" onClick={()=>setStatusFilter(current=>current==="akkoord"?"":"akkoord")}><b>{finalCount}</b> definitief</button>
-              <button type="button" className={styles.pendingEntry} data-pending={pendingEntryCount>0||undefined} aria-pressed={statusFilter==="nog-invoeren"} disabled={!pendingEntryCount} title="Toon bestellingen die nog ingevoerd moeten worden" onClick={()=>setStatusFilter(current=>current==="nog-invoeren"?"":"nog-invoeren")}><b>{pendingEntryCount}</b> nog invoeren</button>
-            </div>
           </div>
         </div>
         {importPreview.length > 0 && <section className={styles.import}>
