@@ -1,4 +1,4 @@
-import { LOGO_PRINT_MARGINS, validateLogoPrintItems, type PrintLogo } from "./model";
+import { LOGO_PRINT_MARGINS, logoPrintCopies, validateLogoPrintItems, type PrintLogo } from "./model";
 
 type LogoCell = { id: string; page: number; x: number; y: number; width: number; height: number };
 export const LOGO_CUT_PADDING_CM = 0.1;
@@ -8,7 +8,7 @@ const headerGap = 0.15;
 const groupGap = 0.65;
 const top = 0.5;
 
-export function packedLogoPrintLayout(items: PrintLogo[]) {
+export function packedLogoPrintLayout(items: PrintLogo[], reserves: ReadonlyMap<string, number> = new Map()) {
   validateLogoPrintItems(items);
   const cells: LogoCell[] = [];
   const headers: LogoCell[] = [];
@@ -21,7 +21,7 @@ export function packedLogoPrintLayout(items: PrintLogo[]) {
     const frameWidth = item.width_cm + 2 * LOGO_CUT_PADDING_CM;
     const frameHeight = item.height_cm + 2 * LOGO_CUT_PADDING_CM;
     const columns = Math.floor((width + gap + 0.000001) / (frameWidth + gap));
-    let remaining = item.quantity;
+    let remaining = logoPrintCopies(item, reserves);
     while (remaining > 0) {
       if (y + headerHeight + headerGap + frameHeight > bottom + 0.000001) {
         page++;

@@ -210,3 +210,76 @@ test('grouping keeps distinct orders, unknown order identities and sizes separat
   assert.equal(frames.filter(frame => Math.abs(frame.width - 4.2 * 72 / 2.54) < .000001).length, 1);
   await assert.rejects(renderer.createLogoPrint([choice(0), choice(0)], files, 'Lettershop', { packGroups: true }), /Controleer/);
 });
+
+test('reserve thresholds start in season 2027, independently of the current date', () => {
+  for (const [quantity, reserve] of [[0, 0], [1, 0], [9, 0], [10, 1], [49, 1], [50, 2], [51, 2], [2000, 2]]) {
+    assert.equal(model.logoReserveQuantity(quantity, 2026), 0);
+    assert.equal(model.logoReserveQuantity(quantity, 2027), reserve);
+    assert.equal(model.logoReserveQuantity(quantity, 2028), reserve);
+  }
+  for (const season of [undefined, NaN, 0, 2027.5]) assert.equal(model.logoReserveQuantity(50, season), 0);
+});
+
+test('both print layouts add reserves once without changing original quantities or accumulating on reprint', () => {
+  const { renderer } = inspectRenderer();
+  for (const quantity of [9, 10, 49, 50, 2000]) {
+    const items = [choice(0, quantity)];
+    const files = fixtures([quantity]).map(file => ({ ...file, season: 2027, orderId: id(100) }));
+    const before = JSON.stringify({ items, files });
+    for (const packed of [false, true]) {
+      for (let reprint = 0; reprint < 2; reprint++) {
+        const plan = renderer.prepareLogoPrint(items, files, packed);
+        assert.equal(plan.layout.length, quantity + (quantity >= 50 ? 2 : quantity >= 10 ? 1 : 0));
+        assert.equal(plan.printItems[0].quantity, quantity);
+        assert(plan.layout.every(cell => cell.width === 3 && cell.height === 3 && cell.y + cell.height <= 24.700001));
+      }
+      assert.equal(renderer.prepareLogoPrint(items, files.map(file => ({ ...file, season: 2026 })), packed).layout.length, quantity);
+    }
+    assert.equal(JSON.stringify({ items, files }), before);
+  }
+});
+
+test('reserve is per distinct artwork and size within each order, after combining identical product lines', () => {
+  const { renderer } = inspectRenderer();
+  const items = [choice(0, 7), choice(1, 3), choice(2, 1), choice(3, 9), choice(4, 0)];
+  const files = fixtures(items.map(item => item.quantity)).map((file, index) => ({
+    ...file, season: 2027, orderId: id(index < 3 || index === 4 ? 100 : 101), customer: 'Zelfde klantnaam',
+  }));
+  files[1].bytes_base64 = files[0].bytes_base64;
+  files[3].bytes_base64 = files[0].bytes_base64;
+  for (const packed of [false, true]) {
+    const plan = renderer.prepareLogoPrint(items, files, packed);
+    assert.equal(plan.printItems.length, 3);
+    assert.equal(plan.layout.filter(cell => cell.id === id(0)).length, 11, '10 matching logos receive one reserve, not one per source line');
+    assert.equal(plan.layout.filter(cell => cell.id === id(2)).length, 2, 'the second artwork receives its own reserve based on the 11-logo order');
+    assert.equal(plan.layout.filter(cell => cell.id === id(3)).length, 9, 'same customer and image on another small order do not qualify');
+    assert(!plan.layout.some(cell => cell.id === id(4)), 'zero means skip, including reserves');
+  }
+  assert.equal(renderer.prepareLogoPrint([choice(0, 10), choice(4, 0)], [files[0]], false).layout.length, 11, 'unselected files do not need to be fetched');
+  const partial = renderer.prepareLogoPrint([choice(0, 3)], [{ ...files[0], orderLogoQuantity: 50 }], true);
+  assert.equal(partial.layout.length, 5, 'remaining webshop lines use the full authoritative order quantity');
+  const sizes = renderer.prepareLogoPrint([choice(0, 7), choice(1, 3, 4, 4)], files.slice(0, 2), true);
+  assert.equal(sizes.layout.filter(cell => cell.width === 3).length, 8);
+  assert.equal(sizes.layout.filter(cell => cell.width === 4).length, 4);
+});
+
+test('real PDFs contain ordered plus reserve copies and readable reserve totals in each customer header', async () => {
+  for (const packGroups of [true, false]) {
+    const { renderer, drawn, titleText } = inspectRenderer();
+    const items = [choice(0, 10), choice(1, 50)];
+    const files = fixtures([10, 50]).map((file, index) => ({ ...file, season: 2027, orderId: id(100 + index) }));
+    files[1].customer = 'Samenwerkingsverband voor bedrijfsgezondheidszorg en tandartspraktijken regio Nijmegen en omgeving';
+    const bytes = await renderer.createLogoPrint(items, files, 'B2B reservevoorbeeld', { packGroups });
+    const pdf = await pdfLib.PDFDocument.load(bytes);
+    assert.equal(drawn.filter(rect => Math.abs(rect.height - 3 * 72 / 2.54) < .000001).length, 63);
+    if (packGroups) {
+      assert(titleText.includes('10 besteld + 1 reserve = 11 prints'));
+      assert(titleText.includes('50 besteld + 2 reserve = 52 prints'));
+    }
+    assert.equal(pdf.catalog.getOrCreateViewerPreferences().getPrintScaling(), 'None');
+    if (process.env.STRIK_LOGO_TEST_PDF_DIR) {
+      fs.mkdirSync(process.env.STRIK_LOGO_TEST_PDF_DIR, { recursive: true });
+      fs.writeFileSync(path.join(process.env.STRIK_LOGO_TEST_PDF_DIR, `reserve-${packGroups ? 'lettershop' : 'b2b'}.pdf`), bytes);
+    }
+  }
+});

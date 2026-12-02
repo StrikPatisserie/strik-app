@@ -191,3 +191,17 @@ test('access checks enforce the existing management role and same-origin confirm
   assert.equal(opened, 0);
   assert.equal((await access.logoAccess(request({}), true)).profile.id, actor);
 });
+
+test('2027 reserve metadata comes from the order while confirmation snapshots keep ordered quantities', async () => {
+  const db = repository();
+  db.order.requested_date = '2027-12-01';
+  db.order.letter_order_items[0].quantity = 10;
+  db.order.letter_order_items.push({ ...db.order.letter_order_items[0], id: second, quantity: 40 });
+  const response = await printRoute(db).POST(request({ ...selection(), itemIds: [id, second], season: 2026, orderLogoQuantity: 999 }));
+  assert.equal(response.status, 200);
+  assert(db.files.every(file => file.season === 2027 && file.orderLogoQuantity === 50));
+  assert.equal(db.choices.reduce((sum, item) => sum + item.quantity, 0), 50);
+  assert.equal(db.jobs[0].items.reduce((sum, item) => sum + item.quantity, 0), 50);
+  assert.equal(db.receipts.length, 0, 'generating reserved copies never marks an order printed');
+  assert.equal(db.order.letter_order_items.reduce((sum, item) => sum + item.quantity, 0), 50);
+});

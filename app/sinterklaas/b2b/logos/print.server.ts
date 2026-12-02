@@ -4,10 +4,10 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { PDFDocument, PrintScaling, rgb, type PDFImage, type PDFEmbeddedPage } from "pdf-lib";
 import { createCanvas, GlobalFonts, loadImage, DOMMatrix, ImageData, Path2D, type SKRSContext2D } from "@napi-rs/canvas";
-import { logoPrintLayout, validateLogoPrintItems, type PrintLogo } from "./model";
+import { logoPrintLayout, logoReserveQuantity, validateLogoPrintItems, type PrintLogo } from "./model";
 import { LOGO_CUT_PADDING_CM, packedLogoPrintLayout } from "./packedLayout";
 
-type FileLogo = { id: string; orderId?: string; name?: string; customer?: string; summary?: string; content_type: string; bytes_base64: string };
+type FileLogo = { id: string; orderId?: string; season?: number; orderLogoQuantity?: number; name?: string; customer?: string; summary?: string; content_type: string; bytes_base64: string };
 const cm = 72 / 2.54;
 let fontsReady = false;
 
@@ -56,7 +56,7 @@ async function logoThumbnail(file: FileLogo, bytes: Buffer) {
   return canvas.toBuffer("image/png");
 }
 
-async function printHeader(customer: string, file: FileLogo, thumbnail: Buffer) {
+async function printHeader(customer: string, file: FileLogo, thumbnail: Buffer, quantity: number, reserveQuantity: number) {
   const canvas = createCanvas(1600, 120);
   const context = canvas.getContext("2d");
   context.fillStyle = "#fff";
@@ -72,7 +72,8 @@ async function printHeader(customer: string, file: FileLogo, thumbnail: Buffer) 
   } while (size > 14);
   context.fillText(title, 125, 52);
   context.font = "22px StrikLogoRegular";
-  const subtitle = file.summary || file.name || "Logo";
+  const detail = file.summary || file.name || "Logo";
+  const subtitle = reserveQuantity ? `${quantity} besteld + ${reserveQuantity} reserve = ${quantity + reserveQuantity} prints · ${detail}` : detail;
   const words = subtitle.split(/\s+/);
   let line = "";
   let baseline = 82;
@@ -108,7 +109,7 @@ function headerLines(context: SKRSContext2D, text: string, width: number) {
   return lines;
 }
 
-async function packedPrintHeader(customer: string, file: FileLogo, quantity: number, thumbnail: Buffer, widthCm: number, heightCm: number) {
+async function packedPrintHeader(customer: string, file: FileLogo, quantity: number, thumbnail: Buffer, widthCm: number, heightCm: number, reserveQuantity: number) {
   const pixelsPerCm = 120;
   const canvas = createCanvas(Math.round(widthCm * pixelsPerCm), Math.round(heightCm * pixelsPerCm));
   const context = canvas.getContext("2d");
@@ -118,7 +119,8 @@ async function packedPrintHeader(customer: string, file: FileLogo, quantity: num
   context.drawImage(await loadImage(thumbnail), 0, 5, thumbnailSize, thumbnailSize);
   const textX = thumbnailSize + 10;
   const textWidth = canvas.width - textX - 4;
-  const title = `${(file.customer || customer).replace(/\s+/g, " ").trim()}, ${quantity}× logo`;
+  const name = (file.customer || customer).replace(/\s+/g, " ").trim();
+  const title = reserveQuantity ? name : `${name}, ${quantity}× logo`;
   let titleSize = 52;
   let titleLines: string[];
   do {
@@ -132,6 +134,10 @@ async function packedPrintHeader(customer: string, file: FileLogo, quantity: num
   for (const line of titleLines.slice(0, 2)) {
     context.fillText(line, textX, baseline, textWidth);
     baseline += titleSize + 2;
+  }
+  if (reserveQuantity) {
+    context.font = "38px StrikLogoRegular";
+    context.fillText(`${quantity} besteld + ${reserveQuantity} reserve = ${quantity + reserveQuantity} prints`, textX, canvas.height - 12, textWidth);
   }
   context.fillStyle = "#aaa";
   context.fillRect(0, canvas.height - 3, canvas.width, 1);
@@ -147,7 +153,7 @@ function groupCustomerLogos(items: PrintLogo[], files: FileLogo[]) {
     if (!file) throw Error("Een gekozen logo is niet meer beschikbaar. Vernieuw de lijst.");
     const digest = createHash("sha256").update(Buffer.from(file.bytes_base64, "base64")).digest("hex");
     // Keep different orders and print sizes separate, even when their logo matches.
-    const key = JSON.stringify([file.orderId || file.id, file.customer, digest, item.width_cm, item.height_cm]);
+    const key = JSON.stringify([file.orderId || file.id, file.customer, file.season, digest, item.width_cm, item.height_cm]);
     const group = groups.get(key);
     if (group) group.quantity += item.quantity;
     else groups.set(key, { ...item });
@@ -155,12 +161,32 @@ function groupCustomerLogos(items: PrintLogo[], files: FileLogo[]) {
   return [...groups.values()];
 }
 
+// Keep reserve copies in the print plan only. Original quantities still identify
+// order lines and print receipts, including when a PDF is regenerated.
+export function prepareLogoPrint(items: PrintLogo[], files: FileLogo[], packGroups = false) {
+  validateLogoPrintItems(items);
+  const orderTotals = new Map<string, number>();
+  for (const item of items) {
+    if (item.quantity === 0) continue;
+    const file = files.find(file => file.id === item.id);
+    if (!file) throw Error("Een gekozen logo is niet meer beschikbaar. Vernieuw de lijst.");
+    const orderId = file.orderId || file.id;
+    orderTotals.set(orderId, (orderTotals.get(orderId) || 0) + item.quantity);
+  }
+  // Webshop selections can contain only the remaining, unprinted lines. The
+  // threshold is based on the complete order loaded by the server.
+  const reserveFor = (file: FileLogo) => logoReserveQuantity(
+    Math.max(orderTotals.get(file.orderId || file.id) || 0, file.orderLogoQuantity || 0), file.season || 0);
+  const printItems = packGroups || files.some(file => reserveFor(file) > 0) ? groupCustomerLogos(items, files) : items;
+  const reserves = new Map(printItems.map(item => [item.id, item.quantity > 0 ? reserveFor(files.find(file => file.id === item.id)!) : 0]));
+  const packed = packGroups ? packedLogoPrintLayout(printItems, reserves) : null;
+  return { printItems, reserves, packed, layout: packed?.cells || logoPrintLayout(printItems, reserves) };
+}
+
 export async function createLogoPrint(items: PrintLogo[], files: FileLogo[], customer: string, options: { packGroups?: boolean } = {}) {
   if (!customer?.trim()) throw Error("De klantnaam kon niet worden geladen. Vernieuw de bestelling.");
   registerPrintFonts();
-  const printItems = options.packGroups ? groupCustomerLogos(items, files) : items;
-  const packed = options.packGroups ? packedLogoPrintLayout(printItems) : null;
-  const layout = packed?.cells || logoPrintLayout(items);
+  const { printItems, reserves, packed, layout } = prepareLogoPrint(items, files, options.packGroups);
   const pdf = await PDFDocument.create();
   const images = new Map<string, PDFImage | PDFEmbeddedPage>();
   const headers = new Map<string, PDFImage>();
@@ -172,7 +198,7 @@ export async function createLogoPrint(items: PrintLogo[], files: FileLogo[], cus
     try {
       const thumbnail = await logoThumbnail(file, bytes);
       if (packed) thumbnails.set(id, thumbnail);
-      else headers.set(id, await pdf.embedPng(await printHeader(customer, file, thumbnail)));
+      else headers.set(id, await pdf.embedPng(await printHeader(customer, file, thumbnail, printItems.find(item => item.id === id)!.quantity, reserves.get(id) || 0)));
       if (file.content_type === "application/pdf") {
         const source = await PDFDocument.load(bytes);
         if (!source.getPageCount()) throw Error("Lege PDF.");
@@ -221,7 +247,7 @@ export async function createLogoPrint(items: PrintLogo[], files: FileLogo[], cus
     let image = headers.get(key);
     if (!image) {
       const file = files.find(file => file.id === header.id)!;
-      image = await pdf.embedPng(await packedPrintHeader(customer, file, printItems.find(item => item.id === header.id)!.quantity, thumbnails.get(header.id)!, header.width, header.height));
+      image = await pdf.embedPng(await packedPrintHeader(customer, file, printItems.find(item => item.id === header.id)!.quantity, thumbnails.get(header.id)!, header.width, header.height, reserves.get(header.id) || 0));
       headers.set(key, image);
     }
     pdf.getPage(header.page).drawImage(image, { x: header.x * cm, y: (29.7 - header.y - header.height) * cm,

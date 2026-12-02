@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { formatPickupDate } from "@/app/lettershop/formatPickupDate";
 import { onlineItemLabel } from "../onlineOrders";
 import { orderLogosPrinted, pendingLogoItems, type LogoPrintOrder } from "./model";
+import { LOGO_RESERVE_START_SEASON, LOGO_RESERVE_HINT } from "@/app/sinterklaas/b2b/logos/model";
 import styles from "./Logos.module.css";
 
 type Props = { onClose: () => void };
@@ -127,6 +128,7 @@ export default function LettershopLogosDialog({ onClose }: Props) {
           <option value="pending">Nog te printen</option><option value="all">Alle logo’s / herdrukken</option></select>
           <label>Breedte <input aria-label="Logobreedte in centimeter" inputMode="decimal" value={width} onChange={event => setWidth(event.target.value)} /> cm</label>
           <label>Hoogte <input aria-label="Logohoogte in centimeter" inputMode="decimal" value={height} onChange={event => setHeight(event.target.value)} /> cm</label></div>
+        {visible.some(order => Number(order.requested_date.slice(0, 4)) >= LOGO_RESERVE_START_SEASON) && <p className={styles.hint}>{LOGO_RESERVE_HINT}</p>}
         {!visible.length && !error && <p>Alle logo’s zijn geprint.</p>}
         {visible.length > 0 && <label className={styles.selectAll}><input type="checkbox"
           checked={visible.some(order => pendingLogoItems(order, showPrinted).every(item => item.logo_storage_path)) && visible.filter(order => pendingLogoItems(order, showPrinted).every(item => item.logo_storage_path)).every(order => selected.includes(order.id))}

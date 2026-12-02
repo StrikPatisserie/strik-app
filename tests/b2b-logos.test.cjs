@@ -182,3 +182,15 @@ test('print customer name comes from the verified order, ignoring a supplied cus
  const response=await api.POST(request('POST',{logos:[choice({quantity:1})],customer:'Forged'}));
  assert.equal(response.status,200);assert.equal(actualCustomer,'Verified customer');
 });
+
+test('B2B reserve printing uses the verified order season and never saves reserve quantities', async () => {
+ const db=repository([{...row(),season:2027}]);let printed;
+ const api=load('app/api/b2b-logos/print/route.ts',{
+  '@/app/sinterklaas/b2b/logos/access.server':{logoHeaders:{},logoContext:async()=>({db,orderId:'one',year:2027,customer:'Test'})},
+  '@/app/sinterklaas/b2b/logos/model':model,
+  '@/app/sinterklaas/b2b/logos/print.server':{createLogoPrint:async(items,files)=>{printed={items,files};return Buffer.from('%PDF-test');}},
+ });
+ const response=await api.POST(request('POST',{logos:[choice({quantity:50})],season:2026,reserveQuantity:999}));
+ assert.equal(response.status,200);assert.equal(printed.items[0].quantity,50);
+ assert.equal(printed.files[0].season,2027);assert.equal(printed.files[0].orderId,'one');assert.equal(db.writes,0);
+});

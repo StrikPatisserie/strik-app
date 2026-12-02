@@ -33,6 +33,7 @@ export async function POST(request: Request) {
     const files = [];
     const choices = [];
     for (const order of orders) {
+      const orderLogoQuantity = logoItems(order).reduce((total, item) => total + item.quantity, 0);
       if (!input.orders.some((expected: { id: string; revision: number }) => expected.id === order.id && expected.revision === order.revision)) {
         throw new Error("Een bestelling is intussen gewijzigd. Open de lijst opnieuw.");
       }
@@ -43,6 +44,7 @@ export async function POST(request: Request) {
           product_id: item.product_id, logo_storage_path: item.logo_storage_path });
         choices.push({ id: item.id, quantity: item.quantity, width_cm: input.widthCm, height_cm: input.heightCm });
         files.push({ id: item.id, orderId: order.id, customer: order.customer_name,
+          season: Number(order.requested_date.slice(0, 4)), orderLogoQuantity,
           content_type: "", bytes_base64: "", path: item.logo_storage_path });
       }
     }

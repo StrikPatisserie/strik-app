@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element */
 import {useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
-import {type OrderLogo,logoPrintLayout,logoPrintedFor,logosPrintComplete,LOGO_MAX_PRINT_HEIGHT} from "./model";
+import {type OrderLogo,logoPrintLayout,logoPrintedFor,logosPrintComplete,LOGO_MAX_PRINT_HEIGHT,LOGO_RESERVE_START_SEASON,LOGO_RESERVE_HINT} from "./model";
 import s from "./Logos.module.css";
 function BlobPreview({logo,url}:{logo:OrderLogo;url:string}) {
  return logo.content_type==="application/pdf"?<a href={url} target="_blank" rel="noreferrer" className={s.preview} style={{display:"grid",placeItems:"center"}}>PDF bekijken</a>:<a href={url} target="_blank" rel="noreferrer"><img src={url} loading="lazy" decoding="async" alt={logo.name} className={s.preview}/></a>;
@@ -58,6 +58,7 @@ export default function OrderLogosDialog({orderId,year,customer,startPrint,onCou
  return createPortal(<dialog ref={dialog} onClose={onClose} onCancel={event=>{if(busy)event.preventDefault();}} aria-labelledby="b2b-logos-title" className={s.dialog}>
   <header className={s.header}><h2 id="b2b-logos-title">Logo’s · {customer}</h2><button type="button" className={s.icon} onClick={onClose} disabled={busy} aria-label="Logo’s sluiten">×</button></header>
   <p className={s.sub}>Meerdere logo’s per bestelling · JPG, PNG, WebP of PDF · maximaal 4 MB per bestand.</p>
+  {Number(year)>=LOGO_RESERVE_START_SEASON&&<p className={s.small}>{LOGO_RESERVE_HINT}</p>}
   <div className={s.actions}><button type="button" className={`${s.button} ${s.primary}`} disabled={loading||busy} onClick={()=>upload.current?.click()}>+ Logo’s uploaden</button><button type="button" className={s.button} disabled={loading||busy||!logos.length} onClick={()=>void makePrint()}>Printvel maken</button></div>
   <input ref={upload} hidden type="file" multiple accept="image/png,image/jpeg,image/webp,application/pdf" onChange={event=>{void sendFiles(Array.from(event.target.files||[]));event.target.value="";}}/>
   <input ref={replaceInput} hidden type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={event=>{const file=event.target.files?.[0];if(file)void sendFiles([file],replaceTarget.current);event.target.value="";}}/>
