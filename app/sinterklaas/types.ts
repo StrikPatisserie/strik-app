@@ -103,6 +103,7 @@ export type SinterklaasB2BOrder = {
   status: "aanvraag" | "offerte" | "akkoord" | "afgewezen";
   entered: boolean;
   paidInStore: boolean;
+  fromWebshop?: boolean;
   productionScheduled: boolean;
   logoChecked: boolean;
   packagingChecked: boolean;

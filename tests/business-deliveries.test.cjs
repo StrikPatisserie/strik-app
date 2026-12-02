@@ -217,3 +217,10 @@ test('local readonly B2B preview is returned only when no profile is present', a
   assert.equal((await api({ active: true }).GET(request)).status, 403);
   assert.equal(previewReads, 1);
 });
+
+test('webshop deliveries remain visible without a duplicate manual entry warning',()=>{
+ const result=model.businessDeliveriesForWeek([order({fromWebshop:true,entered:false})],'2026-11-23').orders;
+ assert.equal(result.length,1);
+ assert.equal(result[0].fromWebshop,true);
+ assert.equal(result[0].entered,false);
+});

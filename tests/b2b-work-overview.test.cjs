@@ -106,6 +106,22 @@ test('payment selection defaults to invoice and prints the no-invoice warning fo
  for(const paidInStore of [undefined,false,true]){
   const current=order({paidInStore});
   assert.equal(current.paidInStore,paidInStore===true);
-  assert.equal(work.compactWorkRow(rows([current])[0],options).payment,paidInStore?'Betaald in winkel · geen factuur':'Op factuur');
+  assert.equal(work.compactWorkRow(rows([current])[0],options).payment,paidInStore?'Al betaald · geen factuur':'Op factuur');
  }
+});
+
+test('webshop source and payment remain independent in filters and printed work status',()=>{
+ const handling=load('app/sinterklaas/b2b/handling.ts');
+ for (const fromWebshop of [false,true]) for (const paidInStore of [false,true]) for (const entered of [false,true]) {
+  const o=order({fromWebshop,paidInStore,entered});
+  assert.equal(o.fromWebshop,fromWebshop);
+  assert.equal(handling.b2bNeedsEntry(o),!fromWebshop&&!entered);
+  assert.equal(handling.b2bNeedsInvoice(o),!fromWebshop&&!paidInStore);
+  assert.equal(handling.b2bPaymentLabel(o),paidInStore?'Al betaald':fromWebshop?'Nog betalen in winkel':'Op factuur');
+  const compact=work.compactWorkRow(rows([o])[0],options);
+  assert.equal(compact.states[0].done,fromWebshop||entered);
+  assert.equal(compact.states[0].label,fromWebshop?'Via webshop':'Bake-it');
+  assert(JSON.stringify(compact).includes(handling.b2bPaymentLabel(o)));
+ }
+ assert.equal(order().fromWebshop,false);
 });

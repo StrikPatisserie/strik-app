@@ -28,3 +28,27 @@ foreach (array('sint', 'kerst', 'sint-kerst') as $season) {
     check($saved['paidInStore'] === false, 'Existing orders without a selection default to invoice.');
 }
 echo "PASS payment defaults, both directions, durable persistence, legacy orders, unrelated edits and silent mail\n";
+
+foreach (array('sint', 'kerst', 'sint-kerst') as $season) {
+    $saved = b2b_save(array_merge(final_fixture('webshop-' . $season, $season), array('status'=>'akkoord', 'deliveryDate'=>'2026-12-03')));
+    check($saved['fromWebshop'] === false, 'Legacy and new orders default to no webshop origin.');
+    $saved = mail_final($saved); $versions = $saved['confirmationMail']; reset_mails();
+    foreach (array(false, true) as $paid) {
+        $saved = b2b_save(array('id'=>$saved['id'], 'entered'=>false, 'paidInStore'=>$paid, 'fromWebshop'=>true));
+        check($saved['fromWebshop'] === true && $saved['paidInStore'] === $paid && $saved['entered'] === false, 'Webshop source preserves payment and manual entry states.');
+        $stored = get_option(STRIK_SINTERKLAAS_B2B_OPTION_NAME)[strik_sinterklaas_order_key($saved['id'])];
+        check($stored['fromWebshop'] === true, 'Webshop source is durably stored.');
+        check(strik_business_b2b_attention($saved, '2026-12-02') === null, 'Webshop orders do not need an entry reminder.');
+        check($saved['confirmationMail'] === $versions && count($mail_calls) === 0, 'Webshop and payment changes leave sent mail intact and send nothing.');
+        $html = strik_business_b2b_confirmation_html($saved, true);
+        check(strpos($html, 'niet opnieuw invoeren') !== false, 'Internal copies prevent duplicate entry.');
+        check(strpos($html, $paid ? 'Al betaald: geen factuur sturen.' : 'Nog betalen in winkel: geen aparte B2B-factuur sturen.') !== false, 'Internal copies show the correct payment state.');
+        $saved = b2b_save(array('id'=>$saved['id'], 'importantNotes'=>'Administratie gecontroleerd'));
+        check($saved['fromWebshop'] === true, 'Unrelated edits preserve webshop source.');
+        $saved = b2b_save(array('id'=>$saved['id'], 'fromWebshop'=>false));
+        check(strik_business_b2b_attention($saved, '2026-12-02') !== null, 'Removing webshop source restores the pending entry reminder.');
+    }
+    foreach (array('false', 'true', 1, array()) as $invalid) check(is_wp_error(b2b_save(array('id'=>$saved['id'], 'fromWebshop'=>$invalid))), 'Malformed source values are rejected.');
+    check(count($mail_calls) === 0, 'Administrative changes do not send mail.');
+}
+echo "PASS webshop persistence, independent payment, reminder exclusion and silent updates\n";

@@ -12,6 +12,7 @@ import GroupedLetterBreakdown from "./GroupedLetterBreakdown";
 import { parseLetterGroup, groupLetterSummary, groupLetterTotals, letterGroupMatchesOrder, letterGroupOrderFields, validateLetterGroup, type LetterOrderGroup } from "./groupedLetterOrders";
 import B2BProductText from "./B2BProductText";
 import B2BEntryHelp from "./B2BEntryHelp";
+import { b2bNeedsEntry, b2bNeedsInvoice, b2bPaymentLabel, b2bPaymentHint } from "./handling";
 import B2BConfirmationDialog, { canMailQuotation, customerConfirmationSent, customerConfirmationNeedsUpdate, customerQuotationSent, shouldOfferCustomerConfirmation } from "./B2BConfirmationDialog";
 import B2BApprovalDialog from "./B2BApprovalDialog";
 import B2BProductionTotals from "./B2BProductionTotals";
@@ -64,7 +65,7 @@ import {
   type Product,
 } from "../../sint-voor-bedrijven/sintProducts";
 
-type B2BProgressField = "entered" | "productionDone" | "delivered" | "paidInStore";
+type B2BProgressField = "entered" | "productionDone" | "delivered" | "paidInStore" | "fromWebshop";
 
 const CUSTOM_PRODUCT_ID = "anders";
 const PRODUCT_SECTION_HEADING = "PRODUCTEN EN PRIJS";
@@ -1906,13 +1907,13 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
         {order.productionChecklistReady && !made && !order.cancelled && <span className={styles.status} style={{background:"#dcebd8",color:"#24551d"}}>✓ Letters klaar</span>}
         <span className={styles.status} data-status={order.cancelled ? "geannuleerd" : order.status}>{statusLabel}</span>
         {!archived && !order.cancelled && (order.status === "aanvraag" || order.status === "offerte") && <button type="button" className={styles.approveLink} aria-label={`Aanvraag goedkeuren van ${order.customerName}`} onClick={() => onApprove(order)}>Goedkeuren →</button>}
-        {order.status === "akkoord" && !order.cancelled && <p className={styles.next} style={order.entered ? { color: "#52725c" } : undefined}>{order.entered ? "✓ Ingevoerd" : "! Nog invoeren"}</p>}
+        {order.status === "akkoord" && !order.cancelled && <p className={styles.next} style={!b2bNeedsEntry(order) ? { color: "#52725c" } : undefined}>{order.fromWebshop ? "✓ Via webshop · niet invoeren" : order.entered ? "✓ Ingevoerd" : "! Nog invoeren"}</p>}
         {order.confirmationMail?.customer?.sentAt && <p className={`${styles.next} ${customerConfirmationSent(order) ? styles.sent : ""}`}>{customerConfirmationSent(order) ? "✓ Klant gemaild" : "Klant heeft vorige versie"}</p>}
         {customerConfirmationNeedsUpdate(order) && <button type="button" className={styles.mailLink} onClick={() => onCustomerConfirmation(order)}>Wijziging mailen…</button>}
         {canMailQuotation(order) && <button type="button" className={styles.mailLink} onClick={() => onQuotation(order)}>{customerQuotationSent(order) ? "✓ Klantmail bekijken" : `${order.status === "offerte" ? "Offerte" : "Aanvraag"} mailen…`}</button>}
       </div>
       <div className={styles.amount}>{order.totalExVat.trim() || priceBreakdowns.length > 0 ? <>{money(orderTotal)}<small>excl. btw</small></> : "—"}
-        {!archived && order.status === "akkoord" && !order.cancelled && <span className={styles.paymentStatus} data-paid={order.paidInStore || undefined}>{order.paidInStore ? "✓ Betaald in winkel" : "Op factuur"}</span>}
+        {!archived && order.status === "akkoord" && !order.cancelled && <span className={styles.paymentStatus} data-paid={order.paidInStore || undefined}>{`${order.paidInStore ? "✓ " : ""}${b2bPaymentLabel(order)}`}</span>}
       </div>
       <div className={styles.rowActions}>
         {!archived && <button type="button" className={styles.rowButton} onClick={() => onEntryHelp(order)} aria-label={`Invoerhulpje voor ${order.customerName}`}>Invoerhulpje</button>}
@@ -1960,18 +1961,20 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
           {order.invoiceInfo && <details><summary>Factuurgegevens</summary><div><p>{order.invoiceInfo}</p></div></details>}
           {archived ? <p className={styles.contact}>Archief · alleen lezen</p> : order.status === "akkoord" && <div className={styles.checks}>
             {([
-              ["entered", "In Bake-it ingevoerd"],
+              ["fromWebshop", "Komt via webshop"],
+              ...(!order.fromWebshop ? [["entered", "In Bake-it ingevoerd"] as const] : []),
               ["productionDone", "Gemaakt"],
               ["delivered", "Geleverd"],
             ] as const).map(([key, label]) => <label key={key}><input type="checkbox" checked={key === "productionDone" ? made : order[key]} disabled={updatingId.startsWith(`${order.id}-`)} onChange={() => onToggle(order, key)} />{label}</label>)}
           </div>}
+          {!archived && order.fromWebshop && <p className={styles.contact}>Al via de webshop besteld · niet opnieuw invoeren in Bake-it.</p>}
           {!archived && order.status === "akkoord" && !order.cancelled && <fieldset className={styles.paymentChoice} disabled={updatingId.startsWith(`${order.id}-`)}>
             <legend>Betaling</legend>
             <div>
-              <label><input type="checkbox" checked={!order.paidInStore} onChange={() => onToggle(order, "paidInStore")} />Op factuur</label>
-              <label><input type="checkbox" checked={order.paidInStore} onChange={() => onToggle(order, "paidInStore")} />Betaald in winkel</label>
+              <label><input type="checkbox" checked={!order.paidInStore} onChange={() => onToggle(order, "paidInStore")} />{order.fromWebshop ? "Nog betalen in winkel" : "Op factuur"}</label>
+              <label><input type="checkbox" checked={order.paidInStore} onChange={() => onToggle(order, "paidInStore")} />Al betaald</label>
             </div>
-            <small>{order.paidInStore ? "Geen factuur sturen · al afgerekend in de winkel." : "Deze bestelling op factuur afhandelen."}</small>
+            <small>{b2bPaymentHint(order)}</small>
           </fieldset>}
         </section>
       </div>
@@ -2071,9 +2074,9 @@ export default function SinterklaasB2BClient({ season = "sint", canViewProductio
   const visibleOrders = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("nl-NL");
     return orders.filter((order) =>
-      (!statusFilter || (statusFilter === "op-factuur" || statusFilter === "betaald-in-winkel"
-        ? order.status === "akkoord" && !order.cancelled && !order.id.startsWith("historie-") && Boolean(order.paidInStore) === (statusFilter === "betaald-in-winkel")
-        : statusFilter === "nog-invoeren" ? order.status === "akkoord" && !order.entered && !order.cancelled : order.status === statusFilter && !order.cancelled)) && (!term || [
+      (!statusFilter || (statusFilter === "op-factuur" || statusFilter === "al-betaald" || statusFilter === "webshop" || statusFilter === "nog-betalen-in-winkel"
+        ? order.status === "akkoord" && !order.cancelled && !order.id.startsWith("historie-") && (statusFilter === "op-factuur" ? b2bNeedsInvoice(order) : statusFilter === "al-betaald" ? Boolean(order.paidInStore) : statusFilter === "webshop" ? Boolean(order.fromWebshop) : Boolean(order.fromWebshop) && !order.paidInStore)
+        : statusFilter === "nog-invoeren" ? order.status === "akkoord" && b2bNeedsEntry(order) && !order.cancelled : order.status === statusFilter && !order.cancelled)) && (!term || [
         order.customerName,
         order.orderText,
         order.letterOrderText,
@@ -2131,7 +2134,7 @@ export default function SinterklaasB2BClient({ season = "sint", canViewProductio
         // Reopening an older packed order must also restore its production demand.
         ...(key === "productionDone" && !value && order.packed ? { packed: false, packedAt: "" } : {}),
       });
-      if (key === "paidInStore" && saved.paidInStore !== value) throw new Error("De betaalwijze is niet opgeslagen. Ververs de lijst en probeer het opnieuw.");
+      if ((key === "paidInStore" || key === "fromWebshop") && Boolean(saved[key]) !== value) throw new Error("De afhandeling is niet opgeslagen. Ververs de lijst en probeer het opnieuw.");
       setOrders((current) => updateOrderList(current, saved));
     } catch (updateError) {
       setError(
@@ -2286,7 +2289,7 @@ export default function SinterklaasB2BClient({ season = "sint", canViewProductio
   const finalCount = forecastOrders.filter(order => order.status === "akkoord").length;
   const requestCount = forecastOrders.filter(order => order.status === "aanvraag").length;
   const quoteCount = forecastOrders.filter(order => order.status === "offerte").length;
-  const pendingEntryCount = forecastOrders.filter(order => order.status === "akkoord" && !order.entered).length;
+  const pendingEntryCount = forecastOrders.filter(order => order.status === "akkoord" && b2bNeedsEntry(order)).length;
   const productionTotals = useMemo(() => buildProductionTotals(orders, season, year), [orders, season, year]);
 
   return (
@@ -2306,7 +2309,7 @@ export default function SinterklaasB2BClient({ season = "sint", canViewProductio
             <div className={styles.overviewControls}>
               <input aria-label="Zoek klant of product" placeholder="Zoek klant, datum of product" value={search} onChange={event => setSearch(event.target.value)} className={styles.search} />
               <select aria-label="Filter status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
-                <option value="">Alle statussen</option><option value="aanvraag">Aanvraag</option><option value="offerte">Offerte</option><option value="akkoord">Definitief</option><option value="nog-invoeren">Nog invoeren</option><option value="op-factuur">Op factuur</option><option value="betaald-in-winkel">Betaald in winkel</option><option value="afgewezen">Niet doorgegaan</option>
+                <option value="">Alle statussen</option><option value="aanvraag">Aanvraag</option><option value="offerte">Offerte</option><option value="akkoord">Definitief</option><option value="nog-invoeren">Nog invoeren</option><option value="op-factuur">Op factuur</option><option value="al-betaald">Al betaald</option><option value="webshop">Via webshop</option><option value="nog-betalen-in-winkel">Nog betalen in winkel</option><option value="afgewezen">Niet doorgegaan</option>
               </select>
               <select aria-label="Besteljaar" value={year} onChange={event => setYear(event.target.value)}>
                 {Array.from({ length: Math.max(Number(currentYear()), Number(initialYear) || 0) - 2018 }, (_, index) => String(Math.max(Number(currentYear()), Number(initialYear) || 0) - index)).map(optionYear => <option key={optionYear} value={optionYear}>{optionYear}</option>)}

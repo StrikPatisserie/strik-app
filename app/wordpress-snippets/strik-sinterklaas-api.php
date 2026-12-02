@@ -876,7 +876,11 @@ function strik_sinterklaas_sanitize_b2b_order($order, $existing = array(), &$val
         return null;
     }
     if (array_key_exists('paidInStore', $order) && !is_bool($order['paidInStore'])) {
-        $validation_error = 'Kies Op factuur of Betaald in winkel.';
+        $validation_error = 'Kies Op factuur of Al betaald.';
+        return null;
+    }
+    if (array_key_exists('fromWebshop', $order) && !is_bool($order['fromWebshop'])) {
+        $validation_error = 'Controleer Komt via webshop.';
         return null;
     }
     $validation_error = null;
@@ -911,6 +915,7 @@ function strik_sinterklaas_sanitize_b2b_order($order, $existing = array(), &$val
         'status' => $status,
         'entered' => !empty($order['entered']),
         'paidInStore' => !empty($order['paidInStore']),
+        'fromWebshop' => !empty($order['fromWebshop']),
         'productionScheduled' => !empty($order['productionScheduled']),
         'logoChecked' => !empty($order['logoChecked']),
         'packagingChecked' => !empty($order['packagingChecked']),
@@ -1681,7 +1686,7 @@ function strik_business_b2b_entry_help($order) {
         'rows'=>$visible_rows, 'notes'=>strik_business_product_label($entry['notes']),
         'subtotal'=>$known ? $subtotal : null, 'total'=>$agreed, 'difference'=>$difference,
         'priceAgreement'=>$order['priceAgreement'], 'invoiceInfo'=>$order['invoiceInfo'],
-        'importantNotes'=>$order['importantNotes'], 'paidInStore'=>!empty($order['paidInStore']),
+        'importantNotes'=>$order['importantNotes'], 'paidInStore'=>!empty($order['paidInStore']), 'fromWebshop'=>!empty($order['fromWebshop']),
         'warnings'=>array_values(array_unique(array_map('strik_business_product_label', $warnings)))
     ));
 }
@@ -1718,9 +1723,14 @@ function strik_business_b2b_confirmation_html($order, $internal = false, $update
     }
     $html = '<!doctype html><html lang="nl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#edf3ed;font-family:Arial,sans-serif;color:#293e30"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:780px;background:#fffdf8;border-radius:8px;overflow:hidden">'
         . '<tr><td style="background:#244b37;padding:32px 28px;color:#ffffff"><div style="color:#e9cc89;font-size:12px;font-weight:bold;letter-spacing:3px">STRIK PATISSERIE</div><p style="font-size:12px;letter-spacing:1px;color:#e9cc89">' . esc_html($season) . ($quotation ? ' · ' . esc_html(strtoupper($kind)) : ($internal ? ' · BAKE-IT · INTERNE BACK-UP' : ' · DEFINITIEVE BESTELBEVESTIGING')) . '</p><h1 style="font-size:28px;line-height:1.2;margin:16px 0">' . esc_html($heading) . '</h1><span style="font-size:13px">Referentie: ' . esc_html($reference) . '</span></td></tr><tr><td style="padding:28px;font-size:15px;line-height:1.55;word-break:break-word">';
-    $html .= $internal ? '<p><strong>' . esc_html($data['company']) . '</strong><br>Deze bestelling staat op definitief in de Strik Team app. Hieronder staan de gegevens voor invoer in Bake-it.</p>' : '<p>Beste ' . esc_html($data['contact'] !== '' ? $data['contact'] : $data['company']) . ',</p>' . ($quotation ? '<p>' . ($order['status'] === 'offerte' ? 'Hierbij ontvangt u onze offerte op basis van uw wensen.' : 'Hieronder vindt u het overzicht van uw aanvraag, zoals met ons besproken.') . '</p>' : '<p>Bedankt voor uw bestelling bij Strik Patisserie. Hieronder vindt u de definitieve afspraken. Wij maken er met zorg iets feestelijks van.</p>');
+    $html .= $internal ? '<p><strong>' . esc_html($data['company']) . '</strong><br>Deze bestelling staat op definitief in de Strik Team app. ' . (!empty($order['fromWebshop']) ? 'Deze bestelling is al via de webshop ingevoerd.' : 'Hieronder staan de gegevens voor invoer in Bake-it.') . '</p>' : '<p>Beste ' . esc_html($data['contact'] !== '' ? $data['contact'] : $data['company']) . ',</p>' . ($quotation ? '<p>' . ($order['status'] === 'offerte' ? 'Hierbij ontvangt u onze offerte op basis van uw wensen.' : 'Hieronder vindt u het overzicht van uw aanvraag, zoals met ons besproken.') . '</p>' : '<p>Bedankt voor uw bestelling bij Strik Patisserie. Hieronder vindt u de definitieve afspraken. Wij maken er met zorg iets feestelijks van.</p>');
     if ($internal) {
         $html .= '<h2 style="font-size:18px;margin:24px 0 10px">Klant en factuurgegevens</h2><p><strong>' . esc_html($data['company']) . '</strong>' . ($data['contact'] !== '' ? '<br>Contactpersoon: ' . esc_html($data['contact']) : '') . '<br>E-mailadres: ' . esc_html($data['email'] !== '' ? $data['email'] : 'Niet ingevuld') . ($data['phone'] !== '' ? '<br>Telefoon: ' . esc_html($data['phone']) : '') . '</p><div style="padding:14px;border-left:3px solid #244b37;background:#f0f5ee"><strong>Factuuradres / factuurmail / inkoopnummer</strong><br>' . $paragraph($order['invoiceInfo'] !== '' ? $order['invoiceInfo'] : 'Factuurgegevens nog niet ingevuld.') . '</div>';
+    }
+    if ($internal && (!empty($order['fromWebshop']) || !empty($order['paidInStore']))) {
+        $handling = !empty($order['fromWebshop']) ? 'Komt via webshop: niet opnieuw invoeren in Bake-it. ' : '';
+        $handling .= !empty($order['paidInStore']) ? 'Al betaald: geen factuur sturen.' : 'Nog betalen in winkel: geen aparte B2B-factuur sturen.';
+        $html .= '<p style="padding:14px;background:#f0f5ee"><strong>' . esc_html($handling) . '</strong></p>';
     }
     if ($internal && $updated && !empty($order['confirmationMail']['backupChanges']) && isset($order['confirmationMail']['backupChangesVersion']) && $order['confirmationMail']['backupChangesVersion'] === $order['confirmationMail']['backupVersion']) {
         $html .= '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:24px 0;border:1px solid #e6bcb7;border-radius:14px;background:#fff3f0"><tr><td colspan="2" style="padding:18px 18px 12px;color:#a32f29"><strong style="font-size:18px">Dit is gewijzigd</strong><br><span style="font-size:12px">Ten opzichte van de vorige bestelling. De volledige actuele bestelling staat hieronder.</span></td></tr>';
@@ -1945,7 +1955,7 @@ function strik_sinterklaas_create_b2b_confirmation_body($order, $is_new_confirma
         'Totaal ex btw' => $order['totalExVat'],
         'Factuurgegevens' => $order['invoiceInfo'],
     );
-    $lines = array($is_new_confirmation ? 'Nieuwe definitieve B2B-bestelling.' : 'Bijgewerkte definitieve B2B-bestelling: gebruik deze versie.', 'Zet deze bestelling in Bake-it en controleer de productieplanning.', '');
+    $lines = array($is_new_confirmation ? 'Nieuwe definitieve B2B-bestelling.' : 'Bijgewerkte definitieve B2B-bestelling: gebruik deze versie.', (!empty($order['fromWebshop']) ? 'Komt via webshop: niet opnieuw invoeren in Bake-it. Controleer de productieplanning.' : 'Zet deze bestelling in Bake-it en controleer de productieplanning.'), '');
     foreach ($fields as $label => $value) {
         $lines[] = $label . ': ' . ($value !== '' ? $value : 'nog niet ingevuld');
     }
@@ -2072,7 +2082,7 @@ function strik_business_b2b_delivery_window($order) {
 function strik_business_b2b_attention($order, $today) {
     if (!is_array($order) || empty($order['id']) || strpos($order['id'], 'historie-') === 0 || !empty($order['cancelled']) || !empty($order['delivered'])) return null;
     $status = isset($order['status']) ? $order['status'] : 'aanvraag';
-    if ($status === 'afgewezen' || ($status === 'akkoord' && !empty($order['entered']))) return null;
+    if ($status === 'afgewezen' || ($status === 'akkoord' && (!empty($order['entered']) || !empty($order['fromWebshop'])))) return null;
     $window = strik_business_b2b_delivery_window($order);
     if (!$window || $window['end'] < $today) return null;
     $timezone = new DateTimeZone('Europe/Amsterdam');

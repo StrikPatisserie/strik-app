@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { b2bPaymentLabel, b2bPaymentHint } from "./handling";
 import styles from "./B2BEntryHelp.module.css";
 
 type Entry = {
@@ -8,7 +9,7 @@ type Entry = {
   rows: { article: string; description: string; quantity: number; unit: number | null; total: number | null; subtext?: boolean }[];
   subtotal: number | null; total: number | null; difference: number | null;
   notes: string; priceAgreement: string; invoiceInfo: string; importantNotes: string;
-  paidInStore: boolean; warnings: string[];
+  paidInStore: boolean; fromWebshop?: boolean; warnings: string[];
 };
 
 const euro = (cents: number | null) => cents === null ? "Nog invullen" : new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(cents / 100);
@@ -50,7 +51,7 @@ export default function B2BEntryHelp({ orderId, onClose }: { orderId: string; on
     <div className={styles.body}>
       {error ? <div role="alert" className={styles.warning}>{error}<button type="button" onClick={() => { setError(""); setReload(n => n + 1); }}>Opnieuw proberen</button></div> : !entry ? <p role="status">Opgeslagen prijzen ophalen…</p> : <>
         <div className={styles.customer}><h3>{entry.customerName}</h3><p>{entry.delivery}</p></div>
-        <p className={styles.hint}>Voer de stuksprijzen hieronder in. Alle bedragen zijn <strong>exclusief btw</strong>. Logo zit in de productprijs; cadeaupapier is een subtekst.</p>
+        <p className={styles.hint}>{entry.fromWebshop ? <strong>Komt via webshop · niet opnieuw invoeren in Bake-it. De bedragen hieronder zijn alleen ter controle.</strong> : <>Voer de stuksprijzen hieronder in. Alle bedragen zijn <strong>exclusief btw</strong>. Logo zit in de productprijs; cadeaupapier is een subtekst.</>}</p>
         {entry.warnings.length > 0 && <div className={styles.warning} role="status"><strong>Even controleren</strong><ul>{entry.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul></div>}
         <div className={styles.tableWrap}>
           <table><caption className={styles.srOnly}>Artikelen en prijzen voor invoer in Bake-it</caption><thead><tr><th>Art.nr.</th><th>Product / subtekst</th><th>Aantal</th><th>Invoeren p.st.<small>excl. btw</small></th><th>Regelbedrag<small>excl. btw</small></th></tr></thead>
@@ -64,7 +65,7 @@ export default function B2BEntryHelp({ orderId, onClose }: { orderId: string; on
           <p className={styles.grandTotal}><span>Afgesproken totaalbonwaarde<small>exclusief btw</small></span><strong>{euro(entry.total)}</strong></p>
         </div>
         {entry.priceAgreement && <section className={styles.agreement}><h4>Prijsafspraak / factuurkorting</h4><p>{entry.priceAgreement}</p></section>}
-        <p className={styles.payment}>{entry.paidInStore ? "✓ Betaald in winkel — geen factuur sturen" : "Op factuur"}</p>
+        <p className={styles.payment}>{b2bPaymentLabel(entry)} · {b2bPaymentHint(entry)}</p>
         {(entry.invoiceInfo || entry.importantNotes || entry.notes) && <details className={styles.details}><summary>Factuurgegevens en orderafspraken</summary>{entry.invoiceInfo && <section><h4>Factuurgegevens</h4><p>{entry.invoiceInfo}</p></section>}{entry.importantNotes && <section><h4>Belangrijk</h4><p>{entry.importantNotes}</p></section>}{entry.notes && <section><h4>Orderafspraken</h4><p>{entry.notes}</p></section>}</details>}
       </>}
     </div>
