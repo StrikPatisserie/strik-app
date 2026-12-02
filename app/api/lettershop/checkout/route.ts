@@ -155,7 +155,10 @@ export async function POST(request: Request) {
       } else if (file instanceof File) {
         return error("Afbeelding zonder foto/logo-keuze.");
       }
-      lines.push({ product_id: product.id, quantity: line.quantity, logo: line.withLogo, logo_path: logoPath });
+      lines.push({
+        product_id: product.id, quantity: line.quantity, logo: line.withLogo,
+        logo_path: logoPath, special_requests: line.specialRequests || [],
+      });
     }
 
     const specialNotes = payload.lines.flatMap((line) => line.specialRequests?.length
