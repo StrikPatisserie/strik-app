@@ -8,7 +8,7 @@ function load(file,imports={},expose=''){
 const h=load('app/bakkerij/logistiek/routeHistory.ts');
 const imports={'./routeHistory':h};
 for(const name of ['roadRouting','receiptDelivery','specialSchoolDelivery','specialProCollegeDelivery'])imports['./'+name]=load('app/bakkerij/logistiek/'+name+'.ts');
-const d=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',imports,'exports.improve=applyRouteHistory;exports.assess=routeProposalAssessment;exports.timing=buildRouteTiming;exports.reconcile=reconcileRouteDraftRounds;exports.plan=buildRouteRounds;');
+const d=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',imports,'exports.improve=applyRouteHistory;exports.assess=routeProposalAssessment;exports.timing=buildRouteTiming;exports.groupTimings=buildRouteGroupTimings;exports.reconcile=reconcileRouteDraftRounds;exports.plan=buildRouteRounds;');
 const plain=x=>JSON.parse(JSON.stringify(x));
 const date='2026-11-26';
 const key='receipt:customer:address 1 nijmegen';
@@ -47,16 +47,14 @@ test('quantity pattern retains a second delivery round when today exceeds compar
  const improved=d.improve(initial,date,{...profile,deliveryReceipts:3},learning(history('A',1)));
  assert.equal(improved.find(r=>r.id==='bus-A-2').stops.length,1);
 });
-test('delivery windows preserve earliest and latest; a vanaf time is not a deadline',()=>{
+test('delivery windows preserve their meaning but never insert waiting',()=>{
  assert.deepEqual(plain(h.deliveryWindow('10:00–12:00')),{earliest:600,latest:720});
  assert.deepEqual(plain(h.deliveryWindow('vanaf 11:00')),{earliest:660});
  assert.deepEqual(plain(h.deliveryWindow('voor 09:30')),{latest:570});
  assert.deepEqual(plain(h.deliveryWindow('niet voor 11:00')),{earliest:660});
  const timing=d.timing(route('A',1,[stop(key,'10:00-12:00 · Nijmegen')]),485);
  assert(timing.stops[0].arrivalMinute<600);
- assert.equal(timing.stops[0].serviceStartMinute,600);
- assert.equal(timing.stops[0].waitingMinutes,600-timing.stops[0].arrivalMinute);
- assert.equal(timing.stops[0].departureMinute,605);
+ assert.equal(timing.stops[0].departureMinute,timing.stops[0].arrivalMinute+5);
 });
 test('packaging-only rounds are distinct; collection cannot be learned before the shop delivery',()=>{
  const packaging={...stop('shop:lent:emballage'),sourceId:'shop:lent:emballage',learningKind:'shop',label:'Winkel Lent · emballage'};
@@ -140,7 +138,7 @@ test('saved Saturday departure, customer placement, and removed packaging surviv
  assert(!restored.flatMap(r=>r.stops).some(s=>s.sourceId==='shop:lent:emballage'));
 });
 
-test('actual arrival, waiting and subsequent departures stay distinct without changing stop order',()=>{
+test('saved route times run through a future delivery window without changing stop order',()=>{
  const stops=[{...stop('hey','Nijmegen'),learningKind:'shop',serviceMinutes:15},stop('ontdekking','10:00–13:00 · Nijmegen'),stop('next','voor 10:10 · Nijmegen')];
  const road=imports['./roadRouting'];
  const ids=['__depot',...stops.map(s=>s.id),'__depot'];
@@ -152,32 +150,29 @@ test('actual arrival, waiting and subsequent departures stay distinct without ch
  assert.equal(actual.stops[0].arrivalMinute,480);
  assert.equal(actual.stops[1].arrivalMinute,507);
  assert.equal(actual.stops[1].travelMinutes,12);
- assert.equal(actual.stops[1].waitingMinutes,93);
- assert.equal(actual.stops[1].serviceStartMinute,600);
- assert.equal(actual.stops[1].departureMinute,605);
- assert.equal(actual.stops[2].arrivalMinute,613);
- assert.equal(actual.stops[2].waitingMinutes,0);
- assert.equal(actual.returnMinute,628);
+ assert.equal(actual.stops[1].departureMinute,512);
+ assert.equal(actual.stops[2].arrivalMinute,520);
+ assert.equal(actual.returnMinute,535);
  assert.equal(JSON.stringify(input),before);
  const assessed=d.assess([input],h.buildRouteHistoryModel([],date,[],profile));
- assert(assessed.late.get(stops[2].sourceId)>0,'Waiting must not hide a downstream late delivery');
+ assert.equal(assessed.late.get(stops[2].sourceId),0,'Future delivery windows must not invent downstream lateness');
+ const next=route('A',3,[stop('round3','vanaf 12:00 · Nijmegen')],'na ronde 2');
+ const timings=d.groupTimings([input,next]);
+ assert.equal(timings.get(next.id).departureMinute,545,'The next round uses only return travel and the loading buffer');
 });
-test('no time, a latest-only deadline and an already-open window do not add waiting',()=>{
- for(const detail of ['Nijmegen','voor 12:00 · Nijmegen','07:00–12:00 · Nijmegen']){
+test('no delivery-time format adds waiting, including opening times and explicit vanaf times',()=>{
+ for(const detail of ['Nijmegen','voor 12:00 · Nijmegen','07:00–12:00 · Nijmegen','10:00–14:00 · Nijmegen','vanaf 11:00 · Nijmegen','niet voor 11:00 · Nijmegen']){
   const timing=d.timing(route('A',1,[stop(key,detail)]),480).stops[0];
-  assert.equal(timing.waitingMinutes,0);
-  assert.equal(timing.serviceStartMinute,timing.arrivalMinute);
+  assert(timing.arrivalMinute<600);
   assert.equal(timing.departureMinute,timing.arrivalMinute+timing.serviceMinutes);
  }
- const from=d.timing(route('A',1,[stop(key,'vanaf 11:00 · Nijmegen')]),480).stops[0];
- assert.equal(from.serviceStartMinute,660);assert(from.waitingMinutes>0);
 });
 
-test('guidelines impose neither waiting nor a hard deadline, while explicit order windows do',()=>{
+test('guidelines and order windows stay visible; explicit latest times still flag late arrivals',()=>{
  assert.deepEqual(plain(h.deliveryWindow('Richttijd 10:00 - 13:00')),{});
  assert.deepEqual(plain(h.deliveryWindow('Richttijd voor 09:00')),{});
  const early=d.timing(route('A',1,[stop(key,'Richttijd 10:00 - 13:00 · Nijmegen')]),480).stops[0];
- assert.equal(early.waitingMinutes,0);
+ assert.equal(early.departureMinute,early.arrivalMinute+early.serviceMinutes);
  const lateRoute=route('A',1,[stop(key,'Richttijd 10:00 - 13:00 · Nijmegen')],'14:00');
  const model=h.buildRouteHistoryModel([],date,[],profile);
  assert.equal(d.assess([lateRoute],model).late.get(stop().sourceId),0);

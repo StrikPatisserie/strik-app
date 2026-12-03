@@ -138,16 +138,16 @@ test('cron requires the configured secret and middleware exempts only authentica
  const middleware=fs.readFileSync('app/lib/supabase/middleware.ts','utf8');assert.match(middleware,/pathname === "\/api\/winkel\/lent-emballage\/cron"\) && request.method === "GET" && hasCronAuthorization\(request\)/);
 });
 
-test('shop ETA includes a preceding customer wait, matching screen and print arrival',()=>{
+test('shop ETA ignores a preceding customer opening time, matching screen and print arrival',()=>{
  const dashboard=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',{'./roadRouting':road,'./routeHistory':history},'exports.timing=buildRouteGroupTimings;');
  const timed=stop('timed','receipt:timed',{detail:'10:00–12:00 · Nijmegen',learningKind:'receipt'});
  const routes=[round('b1',[timed,lent],[10,10,10])];
  const expected=dashboard.timing(routes).get('b1');
  assert.equal(expected.stops[0].arrivalMinute,495);
- assert.equal(expected.stops[0].waitingMinutes,105);
- assert.equal(expected.stops[1].arrivalMinute,615);
+ assert.equal(expected.stops[0].departureMinute,500);
+ assert.equal(expected.stops[1].arrivalMinute,510);
  assert.deepEqual(plain(model.savedRouteArrivals(routes).get('b1')),plain(expected.stops.map(s=>s.arrivalMinute)));
- assert.equal(model.buildLentEmballageNotice(draft(routes),at('08:00')).expectedTime,'10:15');
+ assert.equal(model.buildLentEmballageNotice(draft(routes),at('08:00')).expectedTime,'08:30');
 });
 
 test('saved guideline times never postpone the Lent pickup ETA',()=>{

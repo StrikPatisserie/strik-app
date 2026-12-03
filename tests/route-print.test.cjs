@@ -130,20 +130,25 @@ test('one exceptionally tall stop blocks printing explicitly instead of dropping
   assert.throws(() => paginateRoutePrint([measuredRoute([1200])], measuredLayout()), /past niet op één A4/);
 });
 
-test('driver print and screen expose waiting separately from arrival and road travel',()=>{
+test('NXP print and screen keep the 10:00 delivery window but depart at 09:18 after an 8-minute stop',()=>{
  const input=routeInput();
- input.routeGroup.routes=[{...input.routeGroup.routes[0],departure:'08:00',stops:[{...stop('Klant met levertijd','timed'),detail:'10:00–12:00 · Voorbeeldstraat 1, Nijmegen'}]}];
+ const road=load('app/bakkerij/logistiek/roadRouting.ts');
+ const location={id:'nxp',lat:51.8,lon:5.8,label:'Gerstweg 2, Nijmegen'};
+ const depot={id:'depot',lat:51.7,lon:5.8,label:'Malden'};
+ input.routeGroup.routes=[{...input.routeGroup.routes[0],departure:'09:05',stops:[{...stop('Food&i (Albron) Locatie NXP','nxp'),detail:'10:00–14:00 · Gerstweg 2, Nijmegen',location,serviceMinutes:8}],road:{provider:'OSRM',calculatedAt:'2026-12-03',locations:{__depot:depot,nxp:location},seconds:{[road.roadPair('__depot','nxp')]:300,[road.roadPair('nxp','__depot')]:300}}}];
  const html=render(input);
- assert.match(html,/AANKOMST ±08:/);
- assert.match(html,/class="waiting-time">Wachten .* tot levertijd 10:00/);
- assert.match(html,/vertrek ±10:05/);
+ assert.match(html,/AANKOMST ±09:10/);
+ assert.doesNotMatch(html,/Wachten|wachttijd|waiting-time/);
+ assert.match(html,/10:00–14:00/);
+ assert.match(html,/vertrek ±09:18/);
  const React=require('react');
  const {renderToStaticMarkup}=require('react-dom/server');
  const {Panel}=load(dashboard,{react:React,'react/jsx-runtime':require('react/jsx-runtime')},{},'exports.Panel=RoutesPanel;');
  const screen=renderToStaticMarkup(React.createElement(Panel,{routeRounds:input.routeGroup.routes,selectedPlan:input.plan,routeSaveState:'idle',acquisitionSuggestions:[]}));
- assert.match(screen,/Wachten .* tot levertijd 10:00/);
- assert.match(screen,/±08:\d{2} aankomst/);
- assert.match(screen,/vertrek ±10:05/);
+ assert.doesNotMatch(screen,/Wachten|wachttijd/);
+ assert.match(screen,/10:00–14:00/);
+ assert.match(screen,/±09:10 aankomst/);
+ assert.match(screen,/vertrek ±09:18/);
 });
 
 test('print keeps customer guidelines visible without invented waiting',()=>{

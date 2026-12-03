@@ -130,7 +130,7 @@ test('already stored receipts can recover an explicit delivery address without u
 });
 
 const dashboard = load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx', {
-  './useRoadRouteTimes': {}, './photoPrintEditor': {},
+  './useRoadRouteTimes': {}, './photoPrintEditor': {}, './photoPrintStudioStyles': {},
   'next/dynamic':{default:()=>()=>null}, './roadRouting':load('app/bakkerij/logistiek/roadRouting.ts'), "../../productie/ProductionRequests":{}, react: React, 'react/jsx-runtime': require('react/jsx-runtime'),
   './routeSaveQueue': load('app/bakkerij/logistiek/routeSaveQueue.ts'),
   './sinterklaasAcquisitionCampaign': load('app/bakkerij/logistiek/sinterklaasAcquisitionCampaign.ts'),
@@ -194,7 +194,7 @@ test('two equal cake rows with different photos stay two cakes while the repeate
  }
 });
 
-test('fixed customer times remain visible guidelines without delaying the route; bon and manual times stay binding',()=>{
+test('customer, receipt and manual delivery times stay visible without delaying the route',()=>{
  const fixed={id:'fixed:61654',customerNumbers:['61654'],customerName:'De Ontdekking',deliveryWindow:'10:00 - 13:00',address:'Oude Kleefsebaan 425, Berg en Dal',routeNote:'',updatedAt:''};
  const receipt={...dashboard.normalize(parsedReceipt()),id:'61654',receiptNumber:'61654',customer:'De Ontdekking',time:'Geen tijd',note:'',customerNote:'',internalNote:'',lines:[]};
  const original=JSON.stringify(receipt);
@@ -205,19 +205,21 @@ test('fixed customer times remain visible guidelines without delaying the route;
  assert.deepEqual(apply(guideline),guideline,'reapplying profiles cannot turn a guideline into an appointment');
  const planned={id:'test',stops:[dashboard.stop(guideline)]};
  const timing=dashboard.timing(planned,480).stops[0];
- assert.equal(timing.waitingMinutes,0);
  assert.equal(timing.departureMinute,timing.arrivalMinute+timing.serviceMinutes);
  assert.match(dashboard.serialize([planned])[0].stops[0].detail,/^Richttijd 10:00 - 13:00/);
  for(const specified of [{time:'10:00–13:00'},{customerNote:'Graag leveren vanaf 10:00'},{note:'Graag bezorgen vanaf 10:00'}]){
   const explicit=apply({...receipt,...specified});
   assert.doesNotMatch(explicit.time,/Richttijd/);
   const real=dashboard.timing({stops:[dashboard.stop(explicit)]},480).stops[0];
-  assert.equal(real.serviceStartMinute,600);assert(real.waitingMinutes>0);
+  assert(real.arrivalMinute<600);
+  assert.equal(real.departureMinute,real.arrivalMinute+real.serviceMinutes);
  }
  const override={id:'2026-11-28:61654',receiptId:'61654',receiptNumber:'61654',time:'10:30–12:00',date:'2026-11-28',removed:false,routeNote:''};
  const manual=apply(dashboard.overrides([receipt],[override],'2026-11-28')[0]);
  assert.equal(manual.time,'10:30–12:00');
- assert.equal(dashboard.timing({stops:[dashboard.stop(manual)]},480).stops[0].serviceStartMinute,630);
+ const manualTiming=dashboard.timing({stops:[dashboard.stop(manual)]},480).stops[0];
+ assert(manualTiming.arrivalMinute<630);
+ assert.equal(manualTiming.departureMinute,manualTiming.arrivalMinute+manualTiming.serviceMinutes);
  assert.equal(JSON.stringify(receipt),original);
 });
 

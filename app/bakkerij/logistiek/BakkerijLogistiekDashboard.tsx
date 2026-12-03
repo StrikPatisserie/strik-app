@@ -168,8 +168,6 @@ type RouteStop = {
 type RouteStopTiming = {
   roadBased?:boolean;
   arrivalMinute: number;
-  serviceStartMinute: number;
-  waitingMinutes: number;
   departureMinute: number;
   travelMinutes: number;
   serviceMinutes: number;
@@ -179,7 +177,6 @@ type RouteStopTiming = {
 type RouteTiming = {
   departureMinute: number;
   returnMinute: number;
-  waitingMinutes: number;
   stops: RouteStopTiming[];
 };
 
@@ -4988,11 +4985,7 @@ function createBusRoutePrintHtml(input: {
                     stopTiming.combinedWithPrevious
                       ? "zelfde winkelbezoek, tijd inbegrepen"
                       : `${stopTiming.serviceMinutes} min stop`
-                  } · vertrek ±${formatClockMinute(stopTiming.departureMinute)}</p>${
-                    stopTiming.waitingMinutes > 0
-                      ? `<p class="waiting-time">Wachten ${formatRouteDuration(stopTiming.waitingMinutes)} tot levertijd ${formatClockMinute(stopTiming.serviceStartMinute)}</p>`
-                      : ""
-                  }`
+                  } · vertrek ±${formatClockMinute(stopTiming.departureMinute)}</p>`
                 : "";
 
               return `
@@ -5033,7 +5026,7 @@ function createBusRoutePrintHtml(input: {
                     routeTiming
                       ? ` · richtlijn ${formatClockMinute(
                           routeTiming.departureMinute
-                        )}–${formatClockMinute(routeTiming.returnMinute)}${routeTiming.waitingMinutes > 0 ? ` · inclusief ${formatRouteDuration(routeTiming.waitingMinutes)} wachttijd` : ""}`
+                        )}–${formatClockMinute(routeTiming.returnMinute)}`
                       : ""
                   }</p>
                 </div>
@@ -5309,11 +5302,6 @@ function createBusRoutePrintHtml(input: {
       }
       .stop-content .planned-time.missed {
         color: #a92f20;
-      }
-      .stop-content .waiting-time {
-        color: #805500;
-        font-size: 10px;
-        font-weight: 900;
       }
       .time-badge {
         max-width: 40%;
@@ -7099,10 +7087,8 @@ function buildRouteTiming(route: RouteRound, departureMinute: number): RouteTimi
     const roadMinutes=roadLegMinutes(route.road,previousStop?.id||DEPOT_ID,stop.id,previousStop?.location,stop.location);
     const estimate=estimatedTravelMinutes(currentPoint,nextPoint);
     const travelMinutes = roadMinutes ?? (stop.location&&stop.location.id!==previousStop?.location?.id?Math.max(4,estimate):estimate);
-    // Arrival is the actual drive, not the start of the customer's time window.
+    // Delivery windows remain visible, but never insert waiting into route times.
     const arrivalMinute = currentMinute + travelMinutes;
-    const serviceStartMinute = Math.max(arrivalMinute, deliveryWindow(routeStopDeliveryTime(stop)).earliest ?? 0);
-    const waitingMinutes = serviceStartMinute - arrivalMinute;
     const currentShopVisitKey = shopVisitKey(stop);
     const combinedWithPrevious = Boolean(
       currentShopVisitKey &&
@@ -7113,7 +7099,7 @@ function buildRouteTiming(route: RouteRound, departureMinute: number): RouteTimi
       ? 0
       : estimatedServiceMinutes(stop);
 
-    currentMinute = serviceStartMinute + serviceMinutes;
+    currentMinute = arrivalMinute + serviceMinutes;
     currentPoint = nextPoint;
     previousShopVisitKey = currentShopVisitKey;
     previousStop=stop;
@@ -7121,8 +7107,6 @@ function buildRouteTiming(route: RouteRound, departureMinute: number): RouteTimi
     return {
       roadBased:roadMinutes!==null,
       arrivalMinute,
-      serviceStartMinute,
-      waitingMinutes,
       departureMinute: currentMinute,
       travelMinutes,
       serviceMinutes,
@@ -7134,7 +7118,6 @@ function buildRouteTiming(route: RouteRound, departureMinute: number): RouteTimi
   return {
     departureMinute,
     returnMinute,
-    waitingMinutes: stops.reduce((total, stop) => total + stop.waitingMinutes, 0),
     stops,
   };
 }
@@ -8142,7 +8125,7 @@ function routeStopMissesDeadline(
   if (!deliveryTime) return false;
 
   const deadlineMinute = routePrintTimeMinutes(deliveryTime);
-  return deadlineMinute < 9999 && timing.serviceStartMinute > deadlineMinute;
+  return deadlineMinute < 9999 && timing.arrivalMinute > deadlineMinute;
 }
 
 function routePrintTimeBadgeHtml(stop: RouteStop) {
@@ -8523,8 +8506,8 @@ function routeProposalAssessment(rounds: RouteRound[], model: RouteHistoryModel)
       if (route.stops.length) minutes += timing.returnMinute - timing.departureMinute;
       orderPenalty += historyOrderPenalty(route.stops, model);
       route.stops.forEach((stop, i) => {
-        arrivals.set(stop.sourceId, timing.stops[i].serviceStartMinute);
-        late.set(stop.sourceId, Math.max(0, timing.stops[i].serviceStartMinute - (deliveryWindow(routeStopDeliveryTime(stop)).latest ?? 9999)));
+        arrivals.set(stop.sourceId, timing.stops[i].arrivalMinute);
+        late.set(stop.sourceId, Math.max(0, timing.stops[i].arrivalMinute - (deliveryWindow(routeStopDeliveryTime(stop)).latest ?? 9999)));
       });
     }
   }
@@ -13231,11 +13214,6 @@ function RoutesPanel({
                                   routeTiming.departureMinute
                               )}
                             </span>
-                            {routeTiming.waitingMinutes > 0 && (
-                              <span className="text-[#805500]">
-                                · inclusief {formatRouteDuration(routeTiming.waitingMinutes)} wachttijd
-                              </span>
-                            )}
                             {missedDeadlineCount > 0 && (
                               <span
                                 title="Geschatte aankomst valt na de uiterlijke bontijd. Vertrek eerder of versleep de stop."
@@ -13346,11 +13324,6 @@ function RoutesPanel({
                                     {` · vertrek ±${formatClockMinute(stopTiming.departureMinute)}`}
                                   </span>
                                 </span>
-                                {stopTiming.waitingMinutes > 0 && (
-                                  <span className="mt-1 block font-black text-[#805500]">
-                                    Wachten {formatRouteDuration(stopTiming.waitingMinutes)} tot levertijd {formatClockMinute(stopTiming.serviceStartMinute)}
-                                  </span>
-                                )}
                               </span>
                             )}
                           </span>
