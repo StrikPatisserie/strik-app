@@ -1,10 +1,11 @@
+import { hasCronAuthorization } from "@/app/lib/auth/cron";
 import { callBusinessInvoice } from "@/app/sinterklaas/sinterklaasServerApi";
 import { createBusinessInvoicePdf } from "@/app/sinterklaas/b2b/invoicePdf";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 export async function GET(request: Request) {
-  if (!process.env.CRON_SECRET || request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) return Response.json({ message: "Geen toegang." }, { status: 403 });
+  if (!hasCronAuthorization(request)) return Response.json({ message: "Geen toegang." }, { status: 403 });
   const hour = Number(new Intl.DateTimeFormat("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
   if (hour < 9 || hour > 22) return Response.json({ skipped: "Buiten verzendtijd (09:00–22:00)." });
   try {
