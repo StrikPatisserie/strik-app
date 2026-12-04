@@ -14,7 +14,7 @@ export type OrderInput = {
   enteredBy: string; notes: string;
 };
 export type OrderEvent = { at: string; actor: string; action: string };
-export type Order = { id: string; revision: number; mail_revision: number; state: 'open' | 'collected' | 'cancelled'; data: OrderInput; events: OrderEvent[]; created_at: string; updated_at: string; mail?: { status: string; sent_at: string | null; last_error: string | null } | null };
+export type Order = { id: string; revision: number; mail_revision: number; state: 'open' | 'collected' | 'cancelled' | 'deleted'; data: OrderInput; events: OrderEvent[]; created_at: string; updated_at: string; mail?: { status: string; sent_at: string | null; last_error: string | null } | null };
 export class OrderError extends Error { constructor(message: string, public status = 400) { super(message); } }
 const value = (input: unknown, max: number) => {
   if (typeof input !== 'string' || input.length > max) throw new OrderError('Een ingevuld veld is ongeldig of te lang.');
@@ -43,6 +43,7 @@ export function normalizeOrder(raw: unknown): OrderInput {
   if (d.email && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(d.email)) throw new OrderError('Controleer het e-mailadres.');
   if (d.emailConsent && !d.email) throw new OrderError('Vul een e-mailadres in voor de herinnering.');
   if (!validDate(d.date)) throw new OrderError('Kies een geldige afhaal- of bezorgdatum.');
+  if (!d.date.endsWith('-12-24')) throw new OrderError('De kerstbestellijst is voor 24 december.');
   if (r.mode !== 'pickup' && r.mode !== 'delivery') throw new OrderError('Kies afhalen of bezorgen.');
   if (d.mode === 'pickup') {
     if (!SLOTS.some(s => s.id === d.slot)) throw new OrderError('Kies een afhaaltijdvak.');

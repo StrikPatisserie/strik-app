@@ -15,3 +15,9 @@ Betaalstatus, bedrag, telefoon en interne opmerkingen veroorzaken geen nieuwe he
 `node --test tests/christmas-store-orders.test.cjs`
 
 Bouw- en typecontrole met de bestaande projectscripts. Databasecontrole van aanmaken/herhalen, dubbele nummers, wijzigingsconflicten, mailversies, mail-lock en statuswisselingen is op 4 december 2026 in een teruggedraaide transactie uitgevoerd. Beide tabellen zijn alleen servermatig toegankelijk (RLS en ingetrokken anon/authenticated-rechten). Er zijn geen testmails naar klanten verstuurd.
+
+## Compacte bestellijst
+- Afhalen/bezorgen staat vast op 24 december van het gekozen seizoen. Geen datumveld.
+- Ronde BESTELIJST-knop op home en bij Winkel; bedrag/bijzonderheden en oudere seizoenen zijn ingeklapt.
+- Verwijderen vraagt een bevestigingsvenster met naam, nummer, winkel en een extra vinkje.
+- Verwijderde orders blijven als auditrecord bewaard, verdwijnen uit alle normale lijsten en komen niet meer in aanmerking voor herinneringen. Hun bestelnummer is opnieuw te gebruiken. De bestaande lock voorkomt verwijderen terwijl een mail daadwerkelijk wordt verstuurd.

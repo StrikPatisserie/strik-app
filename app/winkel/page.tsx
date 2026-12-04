@@ -1,3 +1,5 @@
+import BestellijstLink from './BestellijstLink';
+import { canViewOrders } from './kerst-bestellijst/access';
 import LentEmballageNotice from "./LentEmballageNotice";
 import { canReceiveLentEmballage } from "./lentEmballage";
 import Link from "next/link";
@@ -10,13 +12,6 @@ import { canAccessStorePresentation, filterAllowedItems } from "../lib/auth/acce
 import { getCurrentProfile } from "../lib/auth/session";
 
 const winkelItems = [
-  {
-    href: "/winkel/kerst-bestellijst",
-    title: "KERST BESTELLIJST",
-    description: "Klant, bestelnummer, tijdvak en betaalstatus. Snel invoeren en terugvinden.",
-    icon: strikIcons.kerst,
-    accent: "green" as const,
-  },
   {
     href: "/winkel/presentatie",
     title: "Winkelpresentatie",
@@ -67,6 +62,7 @@ export default async function WinkelPage() {
       items={visibleItems}
       toolbar={canReceiveLentEmballage(profile) ? <LentEmballageNotice /> : undefined}
     >
+      {canViewOrders(profile) && <BestellijstLink />}
       <div className="mt-1 px-1">
         <Link
           href="/sint-voor-bedrijven"
