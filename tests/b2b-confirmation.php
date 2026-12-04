@@ -15,6 +15,7 @@ $final = b2b_save(array('id' => $draft['id'], 'status' => 'akkoord'));
 check(!is_wp_error($final) && count($mail_calls) === 1 && $mail_calls[0]['to'] === STRIK_SINTERKLAAS_RECIPIENT, 'Finalizing automatically sends exactly one internal backup.');
 check(has($mail_calls[0]['body'], 'INTERNE BACK-UP') && has($mail_calls[0]['body'], 'background:#244b37') && has($mail_calls[0]['body'], 'ALLEEN INTERN') && has($mail_calls[0]['body'], 'ALLEEN FACTURATIE'), 'Green backup includes internal order information.');
 check(in_array('Content-Type: text/html; charset=UTF-8', $mail_calls[0]['headers']), 'Backup is HTML.');
+check($mail_calls[0]['subject'] === 'VOORBEELD & CO - definitief', 'Definitive internal mail is company-first.');
 $preview = preview_final($final['id']);
 check(!is_wp_error($preview) && count($mail_calls) === 1, 'Opening the popup/preview never sends a customer mail.');
 check(has($preview['html'], 'Uw bestelling is bevestigd!') && has($preview['html'], '€ 347,50') && has($preview['html'], 'WEEK 51 · vrijdag · 18 december 2026 t/m WEEK 51 · zondag · 20 december 2026'), 'Customer preview shows the agreed amount and complete delivery window.');
@@ -35,6 +36,7 @@ check(count($mail_calls) === 2, 'An internal update cannot resend the customer m
 $changed = b2b_save(array('id' => $sent['id'], 'totalExVat' => '300.00', 'deliveryDateEnd' => '2026-12-21'));
 check(count($mail_calls) === 3 && $changed['confirmationMail']['version'] !== $sent['confirmationMail']['version'], 'A changed amount/delivery creates a new version and an internal backup.');
 check(is_wp_error(mail_final($sent)) && count($mail_calls) === 3, 'An open stale popup cannot send old details after another edit.');
+check($mail_calls[2]['subject'] === 'VOORBEELD & CO - gewijzigd', 'Material revisions have a concise changed subject.');
 $changed_preview = preview_final($sent['id']);
 $changed_sent = mail_final($changed);
 check(count($mail_calls) === 4 && has($mail_calls[3]['body'], '€ 300,00') && has($mail_calls[3]['body'], '21 december 2026') && $mail_calls[3]['body'] === $changed_preview['html'] && has($mail_calls[3]['body'], 'Uw bestelling is aangepast'), 'Changed confirmation is deliberate, current and matches its preview.');

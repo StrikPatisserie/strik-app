@@ -34,8 +34,9 @@ check(is_wp_error(strik_sinterklaas_b2b_get(new EntryRequest(array('bad')))), 'M
 check($options===$before && count($mail_calls)===0, 'Invalid entry requests also have no side effects.');
 
 $options=array();reset_mails();submit_quote(quote_fixture());
-check(strpos($mail_calls[0]['subject'],'Offerteaanvraag Kerst - ')===0, 'New folder quote subject uses normal capitalization.');
+check($mail_calls[0]['subject']==='VOORBEELD & CO - offerteaanvraag', 'New folder quote subject uses normal capitalization.');
 $options=array();reset_mails();$saved=b2b_save(array_merge(final_fixture('entry-subject'),array('status'=>'akkoord')));$saved=mail_final($saved);
 check(count($mail_calls)===2, 'New final order sends one internal and one explicitly requested customer mail in the mock.');
-foreach($mail_calls as $mail) check($mail['subject']===strtoupper($mail['subject']) && has($mail['subject'],'DEFINITIEVE'), 'Both definitive subjects use uppercase.');
+check($mail_calls[0]['subject']==='VOORBEELD & CO - definitief', 'Internal subject starts with the company and a concise status.');
+check($mail_calls[1]['subject']==='DEFINITIEVE BESTELBEVESTIGING SINTERKLAAS - VOORBEELD & CO - 2026-12-18', 'Customer confirmation subject is unchanged.');
 echo "PASS read-only entry aid, saved prices, totals, uncertainty and mail subject capitalization\n";

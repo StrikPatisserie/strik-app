@@ -1132,6 +1132,15 @@ function strik_sinterklaas_letter_patch($request) {
 }
 }
 
+if (!function_exists('strik_business_b2b_internal_subject')) {
+function strik_business_b2b_internal_subject($order, $label) {
+    $name = trim(preg_replace('/\s+/u', ' ', sanitize_text_field(isset($order['customerName']) ? $order['customerName'] : '')));
+    if ($name === '') $name = 'B2B';
+    $name = function_exists('mb_strtoupper') ? mb_strtoupper($name, 'UTF-8') : strtoupper($name);
+    return $name . ' - ' . $label;
+}
+}
+
 if (!function_exists('strik_business_b2b_locked')) {
 function strik_business_b2b_locked($callback) {
     global $wpdb;
@@ -1339,7 +1348,7 @@ function strik_business_folder_quote($request) {
         $order['folderQuote']['mailState'] = 'sending';
         update_option($receipt_key, $order, false);
         if (get_option($receipt_key, null) !== $order) return strik_business_quote_response($order);
-        $sent = wp_mail('info@strik-patisserie.nl', 'Offerteaanvraag ' . ($order['season'] === 'kerst' ? 'Kerst' : 'Sinterklaas') . ' - ' . $order['customerName'] . ' - ' . $order['folderQuote']['reference'], strik_business_quote_html($order), array('Content-Type: text/html; charset=UTF-8', 'From: Strik Patisserie <info@strik-patisserie.nl>', 'Reply-To: ' . $order['customerEmail']));
+        $sent = wp_mail('info@strik-patisserie.nl', strik_business_b2b_internal_subject($order, 'offerteaanvraag'), strik_business_quote_html($order), array('Content-Type: text/html; charset=UTF-8', 'From: Strik Patisserie <info@strik-patisserie.nl>', 'Reply-To: ' . $order['customerEmail']));
         $order['folderQuote']['mailState'] = $sent ? 'sent' : 'failed';
         $order['folderQuote']['mailSentAt'] = $sent ? wp_date(DATE_ATOM) : '';
         $order['folderQuote']['mailError'] = $sent ? '' : 'Aanvraag opgeslagen; interne e-mailmelding nog niet verstuurd.';
@@ -1804,8 +1813,12 @@ function strik_business_b2b_send_confirmation($order, $audience, $updated = fals
         } else {
             $season = $order['season'] === 'kerst' ? 'Kerst' : ($order['season'] === 'sint-kerst' ? 'Sint & Kerst' : 'Sinterklaas');
             $headers = array('Content-Type: text/html; charset=UTF-8', $audience === 'backup' && is_email($order['customerEmail']) ? 'Reply-To: ' . $order['customerEmail'] : 'Reply-To: Strik Patisserie <info@strik-patisserie.nl>');
-            $subject = ($audience === 'customer' ? ($updated ? 'Gewijzigde bestelbevestiging' : 'Definitieve bestelbevestiging') : ($updated ? 'GEWIJZIGDE DEFINITIEVE B2B-BESTELLING' : 'DEFINITIEVE B2B-BESTELLING')) . ' ' . $season . ' - ' . $order['customerName'] . ' - ' . $order['deliveryDate'];
-            $subject = function_exists('mb_strtoupper') ? mb_strtoupper($subject, 'UTF-8') : strtoupper($subject);
+            if ($audience === 'backup') {
+                $subject = strik_business_b2b_internal_subject($order, $updated ? 'gewijzigd' : 'definitief');
+            } else {
+                $subject = ($updated ? 'Gewijzigde bestelbevestiging' : 'Definitieve bestelbevestiging') . ' ' . $season . ' - ' . $order['customerName'] . ' - ' . $order['deliveryDate'];
+                $subject = function_exists('mb_strtoupper') ? mb_strtoupper($subject, 'UTF-8') : strtoupper($subject);
+            }
             $sent = wp_mail($email, $subject, strik_business_b2b_confirmation_html($order, $audience === 'backup', $updated), $headers);
             $receipt['state'] = $sent ? 'sent' : 'failed';
             $receipt['sentAt'] = $sent ? wp_date(DATE_ATOM) : '';
@@ -2082,37 +2095,36 @@ function strik_business_b2b_delivery_window($order) {
 function strik_business_b2b_attention($order, $today) {
     if (!is_array($order) || empty($order['id']) || strpos($order['id'], 'historie-') === 0 || !empty($order['cancelled']) || !empty($order['delivered'])) return null;
     $status = isset($order['status']) ? $order['status'] : 'aanvraag';
-    if ($status === 'afgewezen' || ($status === 'akkoord' && (!empty($order['entered']) || !empty($order['fromWebshop'])))) return null;
+    if ($status !== 'akkoord' || !empty($order['entered']) || !empty($order['fromWebshop'])) return null;
     $window = strik_business_b2b_delivery_window($order);
     if (!$window || $window['end'] < $today) return null;
     $timezone = new DateTimeZone('Europe/Amsterdam');
     $days = (int) (new DateTimeImmutable($today, $timezone))->diff(new DateTimeImmutable($window['start'], $timezone))->format('%r%a');
-    if ($days > 7) return null;
-    // A still-open delivery period remains relevant after its first possible day.
-    $days = max(0, $days);
-    $reason = $status === 'akkoord' ? 'not-entered' : 'not-confirmed';
-    $stage = $days === 0 ? 'delivery-day' : ($days <= 2 ? 'two-days' : 'one-week');
+    // One reminder on the calendar day before the first possible delivery.
+    if ($days !== 1) return null;
+    $reason = 'not-entered';
+    $stage = 'one-day';
     return array('reason' => $reason, 'stage' => $stage, 'days' => $days, 'window' => $window,
-        'version' => hash('sha256', wp_json_encode(array($order['id'], $window, $reason, $stage))));
+        // Changing a period's end or its display type must not send another reminder.
+        'version' => hash('sha256', wp_json_encode(array($order['id'], $window['start'], $reason, $stage))));
 }
 
 function strik_business_b2b_attention_html($order, $attention) {
     $data = strik_business_b2b_confirmation_data($order);
-    $final = $attention['reason'] === 'not-entered';
-    $title = $final ? 'Let op: nog invoeren in Bake-it' : 'Controleer akkoord en invoer';
-    $action = $final ? 'Deze bestelling is definitief, maar nog niet als ingevoerd gemarkeerd. Voer de bestelling in Bake-it in en controleer de bon en bezorgafspraak.' : 'Deze aanvraag of offerte is nog niet definitief. Controleer het akkoord bij de klant en zorg dat de bestelling daarna ook in Bake-it staat.';
+    $title = 'Morgen leveren, nog invoeren';
+    $action = 'Deze bestelling is definitief, maar nog niet als ingevoerd gemarkeerd. Voer de bestelling in Bake-it in en vink in de B2B-lijst aan dat deze is ingevoerd.';
     $season = $order['season'] === 'kerst' ? 'Kerst' : ($order['season'] === 'sint-kerst' ? 'Sint & Kerst' : 'Sinterklaas');
     $url = 'https://app.strik-patisserie.nl/' . ($order['season'] === 'kerst' ? 'kerst' : 'sinterklaas') . '/b2b';
     $p = function ($text) { return nl2br(esc_html($text)); };
     $html = '<!doctype html><html lang="nl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#edf3ed;font-family:Arial,sans-serif;color:#293e30"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:680px;background:#fffdf8;border-radius:22px;overflow:hidden"><tr><td style="padding:28px;background:#244b37;color:#fff"><p style="color:#e9cc89;font-size:12px;letter-spacing:2px">STRIK PATISSERIE · INTERNE CONTROLE</p><p>' . esc_html($season) . '</p><h1 style="font-size:26px;line-height:1.2">' . esc_html($title) . '</h1><strong>' . esc_html($data['company']) . '</strong></td></tr><tr><td style="padding:28px;font-size:15px;line-height:1.55">';
-    $html .= '<p style="padding:18px;background:#fff2d7;border-radius:12px"><strong>' . ($attention['days'] === 0 ? 'Levering vanaf vandaag / lopende leverperiode' : 'Eerste mogelijke levering over ' . (int) $attention['days'] . ' ' . ($attention['days'] === 1 ? 'dag' : 'dagen')) . '</strong><br>' . esc_html($action) . '</p>';
+    $html .= '<p style="padding:18px;background:#fff2d7;border-radius:12px"><strong>' . ($attention['window']['type'] === 'date' ? 'Levering morgen' : 'Eerste mogelijke levering morgen') . '</strong><br>' . esc_html($action) . '</p>';
     $html .= '<h2 style="font-size:18px">Levering</h2><p><strong>' . esc_html($data['moment']) . '</strong><br>' . esc_html($data['method'] ?: 'Leverwijze nog afspreken') . ($data['address'] !== '' ? '<br>' . $p($data['address']) : '') . '</p>';
-    $html .= '<p><strong>Fase:</strong> ' . ($final ? 'Definitief' : ($order['status'] === 'offerte' ? 'Offerte · akkoord nog controleren' : 'Aanvraag · akkoord nog controleren')) . '<br><strong>Bake-it:</strong> ' . (!empty($order['entered']) ? 'Gemarkeerd als ingevoerd' : 'Nog niet gemarkeerd als ingevoerd') . '</p>';
+    $html .= '<p><strong>Fase:</strong> Definitief<br><strong>Bake-it:</strong> ' . (!empty($order['entered']) ? 'Gemarkeerd als ingevoerd' : 'Nog niet gemarkeerd als ingevoerd') . '</p>';
     $html .= '<h2 style="font-size:18px">Bestelling</h2>' . strik_business_quote_details_html($data['products']);
     foreach ($data['letters'] as $line) $html .= '<p><strong>' . absint($line['quantity']) . '× ' . esc_html(($line['style'] === 'vorm' ? 'Vormletter ' : 'Spuitletter ') . $line['letter']) . '</strong> · ' . esc_html($line['chocolate'] . ' · ' . $line['size']) . (!empty($line['withLogo']) ? ' · <strong>Eigen logo</strong>' : '') . (!empty($line['exceptions']) ? '<br>' . esc_html(implode(', ', $line['exceptions'])) : '') . (!empty($line['decoration']) ? '<br><strong>Decoratie: ' . esc_html($line['decoration']) . '</strong>' : '') . '</p>';
     if ($data['legacyLetters'] !== '') $html .= '<p>' . $p($data['legacyLetters']) . '</p>';
     foreach (array('Logo' => $data['logo'], 'Verpakking' => $data['packaging'], 'Tekst' => $data['text'], 'Interne opmerkingen' => $order['importantNotes']) as $label => $value) if ($value !== '') $html .= '<p><strong>' . esc_html($label) . '</strong><br>' . $p($value) . '</p>';
-    $html .= '<h2 style="font-size:18px">Contact</h2><p>' . $p(implode("\n", array_filter(array($data['company'], $data['contact'], $data['email'], $data['phone'])))) . '</p><p><strong>' . ($final ? 'Afgesproken totaal' : 'Huidige prijsindicatie') . ':</strong> ' . esc_html(strik_business_b2b_total_label($data['total'])) . ' excl. btw</p>';
+    $html .= '<h2 style="font-size:18px">Contact</h2><p>' . $p(implode("\n", array_filter(array($data['company'], $data['contact'], $data['email'], $data['phone'])))) . '</p><p><strong>Afgesproken totaal:</strong> ' . esc_html(strik_business_b2b_total_label($data['total'])) . ' excl. btw</p>';
     return $html . '<p><a href="' . esc_url($url) . '" style="display:inline-block;padding:13px 20px;background:#244b37;color:#fff;border-radius:24px;text-decoration:none;font-weight:bold">Open B2B-bestellingen &rarr;</a></p><p style="font-size:12px;color:#637568">Automatische interne controle. Deze mail gaat uitsluitend naar info@strik-patisserie.nl.</p></td></tr></table></td></tr></table></body></html>';
 }
 
@@ -2132,7 +2144,7 @@ function strik_business_b2b_reminders_unlocked($today, $dry_run = false) {
         $receipt = array('state' => 'sending', 'version' => $attention['version'], 'reason' => $attention['reason'], 'stage' => $attention['stage'], 'sentAt' => '', 'error' => '');
         update_option($receipt_key, $receipt, false);
         if (get_option($receipt_key) !== $receipt) { $orders[$key]['reminderEmailError'] = 'Interne controlewaarschuwing gestopt: verzendregistratie kon niet worden opgeslagen.'; $result['failed']++; continue; }
-        $subject = ($attention['reason'] === 'not-entered' ? 'LET OP: nog invoeren in Bake-it' : 'CONTROLEER: bestelling definitief en ingevoerd?') . ' - ' . $order['customerName'] . ' - ' . $attention['window']['start'];
+        $subject = strik_business_b2b_internal_subject($order, 'morgen leveren, nog invoeren');
         try {
             $sent = wp_mail(STRIK_SINTERKLAAS_RECIPIENT, $subject, strik_business_b2b_attention_html($order, $attention), array('Content-Type: text/html; charset=UTF-8'));
             $receipt['state'] = $sent ? 'sent' : 'failed';
