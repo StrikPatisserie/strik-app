@@ -6,6 +6,8 @@ import { useBusinessFolderDelivery } from "@/app/lib/useBusinessFolderDelivery";
 import {BUSINESS_PICKUP_LOCATIONS,businessPickupLabel} from "../lib/businessPickupLocations";
 import Image from "next/image";
 import BusinessFolderLogo from "@/app/BusinessFolderLogo";
+import BusinessFolderPayment from "@/app/BusinessFolderPayment";
+import { folderPaymentError, folderPaymentLabel, requiresFolderCheckoutDetails, type FolderPaymentMethod } from "@/app/lib/businessFolderPayment";
 import { folderLogoError, folderLogoSummary, type FolderLogoChoice } from "@/app/lib/businessFolderLogo";
 import { createQuoteRequestId, sendBusinessFolderQuote } from "@/app/lib/businessFolderSubmission";
 import { useEffect, useRef, useState, type ReactNode, type FormEvent } from "react";
@@ -65,6 +67,8 @@ export default function KerstB2BConcept({seasonYear = new Date().getFullYear()}:
   const [saveError, setSaveError] = useState("");
   const [reference, setReference] = useState("");
   const [logoRequested, setLogoRequested] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<FolderPaymentMethod | "">("");
+  const requireCheckoutDetails = requiresFolderCheckoutDetails(seasonYear);
   const [logoChoice, setLogoChoice] = useState<FolderLogoChoice>({ method: "" });
   const pendingRequest = useRef<{ signature: string; id: string } | null>(null);
   const vatLabel = includeVat ? "incl. btw" : "excl. btw";
@@ -80,7 +84,7 @@ export default function KerstB2BConcept({seasonYear = new Date().getFullYear()}:
   const totalExcl = roundMoney(singleTotal(false) + packageExcl.total);
   const total = includeVat ? totalIncl : totalExcl;
   const hasSelection = selectedSingles.length > 0 || packagePrice.lines.length > 0;
-  const quotePayload = { season: "kerst", ...(logoRequested ? { logoRequested: true, logoDelivery: logoChoice.method } : {}), company: contact.company, contactName: contact.contactName, email: contact.email, phone: contact.phone, wishes: contact.wishes, consent: contact.consent, website: contact.website, delivery: { method: contact.delivery, pickupLocation:contact.pickupLocation, address: contact.address, momentType: "date", date: contact.date }, selection: { singles, contents, packageCount, vegan } };
+  const quotePayload = { season: "kerst", ...(logoRequested ? { logoRequested: true, logoDelivery: logoChoice.method } : {}), ...(requireCheckoutDetails ? { paymentMethod } : {}), company: contact.company, contactName: contact.contactName, email: contact.email, phone: contact.phone, wishes: contact.wishes, consent: contact.consent, website: contact.website, delivery: { method: contact.delivery, pickupLocation:contact.pickupLocation, address: contact.address, momentType: "date", date: contact.date }, selection: { singles, contents, packageCount, vegan } };
   const quoteSignature = JSON.stringify([quotePayload, logoRequested && logoChoice.method === "upload" ? logoChoice.fileKey : null]);
   const quoteSubmitted = savedSignature === quoteSignature;
   const suggestions = christmasProducts.filter((product) => christmasUnitPrice(product, recipientCount, includeVat) <= budget);
@@ -112,6 +116,7 @@ export default function KerstB2BConcept({seasonYear = new Date().getFullYear()}:
     "Eventuele extra verpakking en bezorging zijn nog af te stemmen en niet inbegrepen.", "",
     "LEVERING", contact.delivery === "pickup" ? businessPickupLabel(contact.pickupLocation) : `Bezorgen op aanvraag: ${contact.address.trim() || "adres nog af te stemmen"}`,
     `Gewenste datum: ${contact.date ? new Intl.DateTimeFormat("nl-NL", { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${contact.date}T12:00:00Z`)) : "in overleg"}`,
+    ...(requireCheckoutDetails && paymentMethod ? ["", "BETALING", folderPaymentLabel(paymentMethod)] : []),
     ...(logoRequested ? ["", "LOGO", folderLogoSummary(logoChoice), "Uitvoering en eventuele logokosten in overleg."] : []),
     ...(contact.wishes.trim() ? ["", "WENSEN / LOGO / KAARTJE", contact.wishes.trim()] : []), "",
     "Graag ontvang ik jullie bevestiging van beschikbaarheid, verpakking, definitieve prijs en levermoment. Dit is een aanvraag, nog geen bestelling.", "",
@@ -128,8 +133,10 @@ export default function KerstB2BConcept({seasonYear = new Date().getFullYear()}:
     if(contact.delivery==="pickup"&&!BUSINESS_PICKUP_LOCATIONS.some(location=>location.id===contact.pickupLocation)){setSaveError("Kies een afhaalvestiging.");return;}
     try { assertBusinessFolderDelivery(contact.date); }
     catch (error) { setSaveError(error instanceof Error ? error.message : "Controleer de leverdatum."); return; }
-    const logoError = folderLogoError(logoRequested, logoChoice);
+    const logoError = folderLogoError(logoRequested, logoChoice, seasonYear);
     if (logoError) { setSaveError(logoError); return; }
+    const paymentError = folderPaymentError(seasonYear, paymentMethod);
+    if (paymentError) { setSaveError(paymentError); return; }
     setSaving(true); setSaveError("");
     try {
       if (pendingRequest.current?.signature !== quoteSignature) pendingRequest.current = { signature: quoteSignature, id: createQuoteRequestId() };
@@ -243,7 +250,8 @@ export default function KerstB2BConcept({seasonYear = new Date().getFullYear()}:
         {contact.delivery === "pickup" && <label>Gewenste afhaalvestiging<select required aria-label="Gewenste afhaalvestiging" value={contact.pickupLocation} onChange={event=>setContact({...contact,pickupLocation:event.target.value})}><option value="">Kies een vestiging</option>{BUSINESS_PICKUP_LOCATIONS.map(location=><option key={location.id} value={location.id}>{location.label}</option>)}</select></label>}
         {contact.delivery === "delivery" && <label>Afleveradres<input autoComplete="street-address" value={contact.address} onChange={(event) => setContact({ ...contact, address: event.target.value })} /></label>}
         <label className={styles.consent}><input type="checkbox" checked={logoRequested} disabled={saving} onChange={event => setLogoRequested(event.target.checked)} /><span>Ik wil een eigen logo · uitvoering en eventuele logokosten in overleg</span></label>
-        {logoRequested && <BusinessFolderLogo choice={logoChoice} onChange={choice => { setLogoChoice(choice); setSaveError(""); }} disabled={saving} />}
+        {logoRequested && <BusinessFolderLogo seasonYear={seasonYear} choice={logoChoice} onChange={choice => { setLogoChoice(choice); setSaveError(""); }} disabled={saving} />}
+        {requireCheckoutDetails && <BusinessFolderPayment value={paymentMethod} onChange={value => { setPaymentMethod(value); setSaveError(""); }} disabled={saving} />}
         <label>Wensen · verpakking, logo of kaartje<textarea rows={3} maxLength={2000} value={contact.wishes} onChange={(event) => setContact({ ...contact, wishes: event.target.value })} placeholder="Vertel ons wat jullie cadeau bijzonder maakt." /></label>
         <label className={styles.honeypot} aria-hidden="true">Laat dit veld leeg<input name="quote-check" type="text" tabIndex={-1} autoComplete="off" value={contact.website} onChange={(event) => setContact({ ...contact, website: event.target.value })} /></label>
         <label className={styles.consent}><input type="checkbox" checked={contact.consent} onChange={(event) => setContact({ ...contact, consent: event.target.checked })} /><span>Houd mij ook op de hoogte van de zakelijke Sint- en kerstfolders. Optioneel; afmelden kan altijd.</span></label>

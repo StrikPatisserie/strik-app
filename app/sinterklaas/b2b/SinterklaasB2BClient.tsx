@@ -12,7 +12,7 @@ import GroupedLetterBreakdown from "./GroupedLetterBreakdown";
 import { parseLetterGroup, groupLetterSummary, groupLetterTotals, letterGroupMatchesOrder, letterGroupOrderFields, validateLetterGroup, type LetterOrderGroup } from "./groupedLetterOrders";
 import B2BProductText from "./B2BProductText";
 import B2BEntryHelp from "./B2BEntryHelp";
-import { b2bNeedsEntry, b2bNeedsInvoice, b2bPaymentLabel, b2bPaymentHint } from "./handling";
+import { b2bNeedsStorePayment, b2bStorePayment, b2bNeedsEntry, b2bNeedsInvoice, b2bPaymentLabel, b2bPaymentHint } from "./handling";
 import B2BConfirmationDialog, { canMailQuotation, customerConfirmationSent, customerConfirmationNeedsUpdate, customerQuotationSent, shouldOfferCustomerConfirmation } from "./B2BConfirmationDialog";
 import B2BApprovalDialog from "./B2BApprovalDialog";
 import B2BProductionTotals from "./B2BProductionTotals";
@@ -139,6 +139,7 @@ type B2BFormState = {
   deliveryAddress: string;
   deliveryPricing: BusinessDeliveryPricing;
   invoiceInfo: string;
+  paymentMethod: "invoice" | "store";
   status: SinterklaasB2BOrder["status"];
   textInstructions: string;
   productLines: B2BProductLine[];
@@ -644,6 +645,7 @@ function createFormState(): B2BFormState {
     deliveryAddress: "",
     deliveryPricing: { postcode: "", mode: "automatic", manualIncl: "" },
     invoiceInfo: "",
+    paymentMethod: "invoice",
     status: "aanvraag",
     textInstructions: "",
     productLines: [],
@@ -695,6 +697,7 @@ function formStateFromOrder(order: SinterklaasB2BOrder | null | undefined, seaso
     deliveryAddress: order.deliveryAddress,
     deliveryPricing: parsedOrder.delivery?.pricing || { postcode: "", mode: "unpriced" as const, manualIncl: "" },
     invoiceInfo: order.invoiceInfo,
+    paymentMethod: order.paymentMethod || "invoice",
     status: order.status,
     textInstructions: order.textInstructions,
     productLines,
@@ -1752,6 +1755,7 @@ export function B2BOrderForm({
               <label className={`${styles.field} ${styles.fullWidth}`}>Interne notitie<textarea rows={2} value={form.importantNotes} onChange={event => setField("importantNotes", event.target.value)} /><small>Alleen voor het team. Alleen deze notitie wijzigen verstuurt geen nieuwe bestelmail.</small></label>
               <label className={`${styles.field} ${styles.fullWidth}`}>Notities verpakking/logo<textarea rows={2} value={packagingLogoNotes(form)} onChange={event => updatePackagingLogoNotes(event.target.value)} /></label>
               {textField("textInstructions", "Tekst op product / kaartje")}
+              <label className={styles.field}>Betaalwijze<select value={form.paymentMethod} onChange={event => setField("paymentMethod", event.target.value as "invoice" | "store")}><option value="invoice">Op factuur</option><option value="store">In de winkel betalen</option></select></label>
               <label className={`${styles.field} ${styles.fullWidth}`}>Factuuradres, referentie of inkoopnummer<textarea rows={2} value={form.invoiceInfo} onChange={event => setField("invoiceInfo", event.target.value)} /></label>
             </div>
           </details>
@@ -1768,7 +1772,7 @@ export function B2BOrderForm({
           ].filter(([, value]) => value).map(([label, value]) => <div key={label} className={styles.reviewRow}><span>{label}</span><span>{value}</span></div>)}
           {form.letterGroup ? <GroupedLetterBreakdown group={form.letterGroup} matches={letterGroupMatchesOrder(form.letterGroup, form)} /> : renderOrderItems(false)}
           {hasIndividualGiftWrap(form.packaging) && <div className={styles.reviewRow}><span>Verpakking</span><span>{INDIVIDUAL_GIFT_WRAP}</span></div>}
-          {[["Aanvullende afspraken", form.orderText], ["Notities verpakking/logo", packagingLogoNotes(form)], ["Tekst", form.textInstructions], ["Prijsafspraak", form.priceAgreement], ["Interne opmerkingen", form.importantNotes], ["Factuurgegevens", form.invoiceInfo]].filter(([, value]) => value).map(([label, value]) => <div key={label} className={styles.reviewRow}><span>{label}</span><span>{value}</span></div>)}
+          {[["Aanvullende afspraken", form.orderText], ["Notities verpakking/logo", packagingLogoNotes(form)], ["Tekst", form.textInstructions], ["Prijsafspraak", form.priceAgreement], ["Interne opmerkingen", form.importantNotes], ["Factuurgegevens", form.invoiceInfo], ["Betaalwijze", form.paymentMethod === "store" ? "In de winkel betalen" : "Op factuur"]].filter(([, value]) => value).map(([label, value]) => <div key={label} className={styles.reviewRow}><span>{label}</span><span>{value}</span></div>)}
           <p className={styles.reviewNote}>{form.status === "akkoord" ? "Na opslaan kun je de klant een definitieve bevestiging mailen. De interne back-up gaat automatisch naar info@strik-patisserie.nl." : "Deze bestelling is nog niet definitief. Je kunt de fase later aanpassen."}</p>
         </section>
 
@@ -1913,7 +1917,7 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
         {canMailQuotation(order) && <button type="button" className={styles.mailLink} onClick={() => onQuotation(order)}>{customerQuotationSent(order) ? "✓ Klantmail bekijken" : `${order.status === "offerte" ? "Offerte" : "Aanvraag"} mailen…`}</button>}
       </div>
       <div className={styles.amount}>{order.totalExVat.trim() || priceBreakdowns.length > 0 ? <>{money(orderTotal)}<small>excl. btw</small></> : "—"}
-        {!archived && order.status === "akkoord" && !order.cancelled && <span className={styles.paymentStatus} data-paid={order.paidInStore || undefined}>{`${order.paidInStore ? "✓ " : ""}${b2bPaymentLabel(order)}`}</span>}
+        {!archived && (order.status === "akkoord" || order.paymentMethod === "store") && !order.cancelled && <span className={styles.paymentStatus} data-paid={order.paidInStore || undefined}>{`${order.paidInStore ? "✓ " : ""}${b2bPaymentLabel(order)}`}</span>}
       </div>
       <div className={styles.rowActions}>
         {!archived && <button type="button" className={styles.rowButton} onClick={() => onEntryHelp(order)} aria-label={`Invoerhulpje voor ${order.customerName}`}>Invoerhulpje</button>}
@@ -1971,7 +1975,7 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
           {!archived && order.status === "akkoord" && !order.cancelled && <fieldset className={styles.paymentChoice} disabled={updatingId.startsWith(`${order.id}-`)}>
             <legend>Betaling</legend>
             <div>
-              <label><input type="checkbox" checked={!order.paidInStore} onChange={() => onToggle(order, "paidInStore")} />{order.fromWebshop ? "Nog betalen in winkel" : "Op factuur"}</label>
+              <label><input type="checkbox" checked={!order.paidInStore} onChange={() => onToggle(order, "paidInStore")} />{b2bStorePayment(order) ? "Nog betalen in winkel" : "Op factuur"}</label>
               <label><input type="checkbox" checked={order.paidInStore} onChange={() => onToggle(order, "paidInStore")} />Al betaald</label>
             </div>
             <small>{b2bPaymentHint(order)}</small>
@@ -2075,7 +2079,7 @@ export default function SinterklaasB2BClient({ season = "sint", canViewProductio
     const term = search.trim().toLocaleLowerCase("nl-NL");
     return orders.filter((order) =>
       (!statusFilter || (statusFilter === "op-factuur" || statusFilter === "al-betaald" || statusFilter === "webshop" || statusFilter === "nog-betalen-in-winkel"
-        ? order.status === "akkoord" && !order.cancelled && !order.id.startsWith("historie-") && (statusFilter === "op-factuur" ? b2bNeedsInvoice(order) : statusFilter === "al-betaald" ? Boolean(order.paidInStore) : statusFilter === "webshop" ? Boolean(order.fromWebshop) : Boolean(order.fromWebshop) && !order.paidInStore)
+        ? order.status === "akkoord" && !order.cancelled && !order.id.startsWith("historie-") && (statusFilter === "op-factuur" ? b2bNeedsInvoice(order) : statusFilter === "al-betaald" ? Boolean(order.paidInStore) : statusFilter === "webshop" ? Boolean(order.fromWebshop) : b2bNeedsStorePayment(order))
         : statusFilter === "nog-invoeren" ? order.status === "akkoord" && b2bNeedsEntry(order) && !order.cancelled : order.status === statusFilter && !order.cancelled)) && (!term || [
         order.customerName,
         order.orderText,

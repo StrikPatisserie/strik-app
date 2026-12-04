@@ -5,6 +5,7 @@ import { defaultProductChoice, pricedProduct, productChoiceCandidates, productCh
 import { letterGiftWrapPrice } from "@/app/lib/letter-pricing";
 import { formatBusinessDeliveryMoment } from "@/app/lib/businessDeliveryMoment";
 import type { B2BLetterLine } from "@/app/sinterklaas/types";
+import { folderPaymentError, folderPaymentLabel, requiresFolderCheckoutDetails, type FolderPaymentMethod } from "./businessFolderPayment";
 import type { UploadedFolderLogo } from "./businessFolderLogo";
 
 type RecordValue = Record<string, unknown>;
@@ -53,6 +54,9 @@ export function buildBusinessFolderQuote(value: unknown, seasonYear = Number(new
   const phone = text(input.phone, 80);
   const wishes = text(input.wishes, 2000);
   const consent = input.consent === true;
+  const paymentError = folderPaymentError(seasonYear, input.paymentMethod);
+  if (paymentError) throw new Error(paymentError);
+  const paymentMethod = input.paymentMethod === "invoice" || input.paymentMethod === "store" ? input.paymentMethod as FolderPaymentMethod : undefined;
   const delivery = record(input.delivery);
   if (!["pickup", "delivery", "nijmegen", "custom"].includes(String(delivery.method))) throw new Error("Kies afhalen of bezorgen.");
   const method = String(delivery.method);
@@ -139,6 +143,11 @@ export function buildBusinessFolderQuote(value: unknown, seasonYear = Number(new
     }
     snapshotSelection = lines.map(({ product, ...line }) => ({ productId: product.id, ...line }));
   }
+  if (hasLogo && requiresFolderCheckoutDetails(seasonYear)) {
+    if (input.logoDelivery !== "upload" || !uploadedLogo) throw new Error("Upload je logo als JPEG of PNG bij je aanvraag.");
+    // contentType is detected from the uploaded bytes by the upload parser.
+    if (!/\.(png|jpe?g)$/i.test(uploadedLogo.name) || !["image/png", "image/jpeg"].includes(uploadedLogo.contentType || "")) throw new Error("Kies een JPEG- of PNG-bestand voor je logo.");
+  }
   if (hasLogo && input.logoDelivery !== "upload" && input.logoDelivery !== "email") throw new Error("Kies of je het logo nu uploadt of later per mail nastuurt.");
   if (hasLogo && input.logoDelivery === "upload" && !uploadedLogo) throw new Error("Voeg je logobestand toe, of kies voor later per mail nasturen.");
   if (uploadedLogo && (!hasLogo || input.logoDelivery !== "upload")) throw new Error("Kies een aanvraag met logo en ‘Nu uploaden’ om dit bestand mee te sturen.");
@@ -146,12 +155,12 @@ export function buildBusinessFolderQuote(value: unknown, seasonYear = Number(new
   const logoNote = hasLogo ? input.logoDelivery === "upload" ? `Eigen logo · bestand bij aanvraag: ${uploadedLogo!.name}` : "Eigen logo · klant stuurt later per mail na." : "";
   totalEx = roundMoney(totalEx); totalIncl = roundMoney(totalIncl);
   const reference = `${season.toUpperCase()}${String(seasonYear).slice(-2)}-${requestId.replaceAll("-", "").slice(0, 12).toUpperCase()}`;
-  const quoteText = ["BEDRIJF EN CONTACT", `Bedrijf: ${company}`, ...(contactName ? [`Contactpersoon: ${contactName}`] : []), `E-mail: ${email}`, ...(phone ? [`Telefoon: ${phone}`] : []), "", ...rows, "", "PRIJSINDICATIE", `${money(totalEx)} excl. btw / ${money(totalIncl)} incl. btw`, "Extra verpakking en bezorging in overleg.", "", "GEWENSTE LEVERING", momentLabel, deliveryLabel, ...(address ? [`Afleveradres: ${address}`] : []), ...(hasLogo ? ["", "LOGO", logoNote, ...(season === "kerst" ? ["Uitvoering en eventuele logokosten in overleg."] : [])] : []), ...(wishes ? ["", "WENSEN", wishes] : [])].join("\n");
+  const quoteText = ["BEDRIJF EN CONTACT", `Bedrijf: ${company}`, ...(contactName ? [`Contactpersoon: ${contactName}`] : []), `E-mail: ${email}`, ...(phone ? [`Telefoon: ${phone}`] : []), "", ...rows, "", "PRIJSINDICATIE", `${money(totalEx)} excl. btw / ${money(totalIncl)} incl. btw`, "Extra verpakking en bezorging in overleg.", "", "GEWENSTE LEVERING", momentLabel, deliveryLabel, ...(address ? [`Afleveradres: ${address}`] : []), ...(paymentMethod ? ["", "BETALING", folderPaymentLabel(paymentMethod)] : []), ...(hasLogo ? ["", "LOGO", logoNote, ...(season === "kerst" ? ["Uitvoering en eventuele logokosten in overleg."] : [])] : []), ...(wishes ? ["", "WENSEN", wishes] : [])].join("\n");
   if (Buffer.byteLength(quoteText, "utf8") > 45000) throw new Error("Deze aanvraag is te uitgebreid. Verdeel de producten over twee aanvragen.");
-  const snapshot = { ...(seasonYear === 2026 ? {} : { year: seasonYear }), season, company, contactName, email, phone, wishes, consent, delivery: { method, address, momentType, date: deliveryDate, ...(pickupLocation?{pickupLocation}:{}) }, selection: snapshotSelection, ...(logoDelivery ? { logoDelivery } : {}) };
+  const snapshot = { ...(seasonYear === 2026 ? {} : { year: seasonYear }), season, company, contactName, email, phone, wishes, consent, delivery: { method, address, momentType, date: deliveryDate, ...(pickupLocation?{pickupLocation}:{}) }, selection: snapshotSelection, ...(paymentMethod ? { paymentMethod } : {}), ...(logoDelivery ? { logoDelivery } : {}) };
   const payloadHash = createHash("sha256").update(JSON.stringify(snapshot)).digest("hex");
   return {
     requestId, reference, payloadHash, snapshot, quoteText, consent,
-    order: { id: `folder-${requestId}`, year: String(seasonYear), season, status: "aanvraag", customerName: company, contactName, customerEmail: email, phone, deliveryWindowType: momentType === "week" ? "range" : "date", deliveryDate, deliveryDateEnd, department, orderText: quoteText, letterLines, totalExVat: totalEx.toFixed(2), priceAgreement: `Prijsindicatie: ${money(totalEx)} excl. btw / ${money(totalIncl)} incl. btw. Extra verpakking en bezorging in overleg.`, deliveryMethod: deliveryLabel, deliveryAddress: address, importantNotes: wishes, logo: logoNote, packaging: hasPackaging ? "Verpakking aangevraagd; zie aanvraag voor inhoud en cadeaupapier." : "", source: "handmatig", sourceSheet: `Website ${season === "kerst" ? "Kerst" : "Sint"} · ${reference}` },
+    order: { id: `folder-${requestId}`, year: String(seasonYear), season, status: "aanvraag", ...(paymentMethod ? { paymentMethod } : {}), customerName: company, contactName, customerEmail: email, phone, deliveryWindowType: momentType === "week" ? "range" : "date", deliveryDate, deliveryDateEnd, department, orderText: quoteText, letterLines, totalExVat: totalEx.toFixed(2), priceAgreement: `Prijsindicatie: ${money(totalEx)} excl. btw / ${money(totalIncl)} incl. btw. Extra verpakking en bezorging in overleg.`, deliveryMethod: deliveryLabel, deliveryAddress: address, importantNotes: wishes, logo: logoNote, packaging: hasPackaging ? "Verpakking aangevraagd; zie aanvraag voor inhoud en cadeaupapier." : "", source: "handmatig", sourceSheet: `Website ${season === "kerst" ? "Kerst" : "Sint"} · ${reference}` },
   };
 }

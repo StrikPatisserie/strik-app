@@ -1,4 +1,4 @@
-import { b2bPaymentLabel } from "./handling";
+import { b2bNeedsInvoice, b2bPaymentHint } from "./handling";
 import { businessProductLabel } from "../../lib/businessProductLabels";
 import { BUSINESS_PICKUP_LOCATIONS } from "../../lib/businessPickupLocations";
 import { b2bLetterInPackage, b2bLetterHasLogo, b2bLetterLineLabel } from "../b2bLetterLines";
@@ -92,7 +92,7 @@ export function buildB2BOrderPrintData(order: SinterklaasB2BOrder, parsed: Parse
   if (!hasStructuredRows && order.orderText.trim()) entries.push({ row: { description: order.orderText } });
   const notes: string[] = [];
   if (order.fromWebshop) notes.push("Via webshop · niet opnieuw invoeren in Bake-it.");
-  if (order.fromWebshop || order.paidInStore) notes.push(`${b2bPaymentLabel(order)} · geen aparte B2B-factuur.`);
+  if (!b2bNeedsInvoice(order)) notes.push(b2bPaymentHint(order));
   const packageLetters = order.letterLines.filter(b2bLetterInPackage);
   if (packageLetters.length) notes.push(`Inbegrepen in de pakketten: ${packageLetters.map(b2bLetterLineLabel).join("; ")}. Geen extra bestelartikelen.`);
   for (const raw of (hasStructuredRows ? parsed.otherText : "").split(/\r?\n/)) {

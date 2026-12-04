@@ -1,4 +1,4 @@
-import { b2bPaymentLabel, b2bNeedsEntry } from "./handling";
+import { b2bNeedsInvoice, b2bPaymentLabel, b2bNeedsEntry } from "./handling";
 import { businessDeliveryWindow, validBusinessDate } from "../../lib/businessOrderDeliveries";
 import { formatBusinessDeliveryMoment } from "../../lib/businessDeliveryMoment";
 import { orderBelongsToSeason, seasonLabel, type BusinessSeason } from "../../lib/businessSeasons";
@@ -67,7 +67,7 @@ export function compactWorkRow(row: WorkOverviewRow, options: WorkOverviewOption
     products:products.flatMap(item=>!item?[]:typeof item==='string'?[item]:[`${item.quantity}× ${item.variant}: ${[...item.letters].map(([letter,quantity])=>`${quantity}× ${letter}`).join(", ")}${item.details.length?` · ${item.details.join(" · ")}`:""}`]),
     notes,
     states:[{done:!b2bNeedsEntry(order),label:order.fromWebshop ? "Via webshop" : "Bake-it"},{done:made,label:"Gemaakt"},...(hasLetters&&!made?[{done:lettersMade,label:"Letters"}]:[]),{done:order.packed,label:"Ingepakt"}],
-    payment:`${b2bPaymentLabel(order)}${order.paidInStore || order.fromWebshop ? " · geen factuur" : ""}`,
+    payment:`${b2bPaymentLabel(order)}${!b2bNeedsInvoice(order) ? " · geen factuur" : ""}`,
     logo:logoOrderRequested(order)?`Logo: ${order.logoPrintComplete===true?"geprint":order.logoAttachmentCount?"nog printen":"bestand controleren"}`:"",
   };
 }

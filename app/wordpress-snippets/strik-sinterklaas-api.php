@@ -883,6 +883,10 @@ function strik_sinterklaas_sanitize_b2b_order($order, $existing = array(), &$val
         $validation_error = 'Controleer Komt via webshop.';
         return null;
     }
+    if (isset($order['paymentMethod']) && !in_array($order['paymentMethod'], array('invoice', 'store'), true)) {
+        $validation_error = 'Kies op factuur of in de winkel betalen.';
+        return null;
+    }
     $validation_error = null;
 
     return array(
@@ -914,6 +918,7 @@ function strik_sinterklaas_sanitize_b2b_order($order, $existing = array(), &$val
         'sourceSheet' => isset($order['sourceSheet']) ? strik_sinterklaas_text($order['sourceSheet'], 120) : '',
         'status' => $status,
         'entered' => !empty($order['entered']),
+        'paymentMethod' => isset($order['paymentMethod']) ? $order['paymentMethod'] : 'invoice',
         'paidInStore' => !empty($order['paidInStore']),
         'fromWebshop' => !empty($order['fromWebshop']),
         'productionScheduled' => !empty($order['productionScheduled']),
@@ -1188,7 +1193,7 @@ function strik_business_quote_product_label($line) {
     return $line;
 }
 function strik_business_quote_details_html($text, $compact = false) {
-    $headings = array('BEDRIJF EN CONTACT' => 'Bedrijf en contact', 'GEKOZEN SINTERKLAASPRODUCTEN' => 'Gekozen producten', 'LOSSE KERSTCADEAUS' => 'Losse kerstcadeaus', 'KERSTPAKKET OP MAAT' => 'Kerstpakket op maat', 'PRIJSINDICATIE' => 'Prijsindicatie', 'GEWENSTE LEVERING' => 'Gewenste levering', 'WENSEN' => 'Aanvullende wensen');
+    $headings = array('BEDRIJF EN CONTACT' => 'Bedrijf en contact', 'GEKOZEN SINTERKLAASPRODUCTEN' => 'Gekozen producten', 'LOSSE KERSTCADEAUS' => 'Losse kerstcadeaus', 'KERSTPAKKET OP MAAT' => 'Kerstpakket op maat', 'PRIJSINDICATIE' => 'Prijsindicatie', 'GEWENSTE LEVERING' => 'Gewenste levering', 'BETALING' => 'Betaling', 'LOGO' => 'Logo', 'WENSEN' => 'Aanvullende wensen');
     $sections = array(); $current = array('heading' => '', 'lines' => array());
     foreach (preg_split('/\r\n|\r|\n/', (string) $text) as $line) {
         // Stop interpreting headings after WENSEN; customer wishes are free text.
@@ -1199,7 +1204,7 @@ function strik_business_quote_details_html($text, $compact = false) {
     }
     $sections[] = $current;
     if ($compact) {
-        $priority = array('GEWENSTE LEVERING'=>0, 'GEKOZEN SINTERKLAASPRODUCTEN'=>10, 'LOSSE KERSTCADEAUS'=>10, 'KERSTPAKKET OP MAAT'=>20, 'PRIJSINDICATIE'=>30, 'WENSEN'=>40, 'BEDRIJF EN CONTACT'=>50);
+        $priority = array('GEWENSTE LEVERING'=>0, 'GEKOZEN SINTERKLAASPRODUCTEN'=>10, 'LOSSE KERSTCADEAUS'=>10, 'KERSTPAKKET OP MAAT'=>20, 'PRIJSINDICATIE'=>30, 'BETALING'=>32, 'LOGO'=>35, 'WENSEN'=>40, 'BEDRIJF EN CONTACT'=>50);
         usort($sections, function ($a, $b) use ($priority) { return (isset($priority[$a['heading']]) ? $priority[$a['heading']] : 60) <=> (isset($priority[$b['heading']]) ? $priority[$b['heading']] : 60); });
     }
     $html = '';
@@ -1695,7 +1700,7 @@ function strik_business_b2b_entry_help($order) {
         'rows'=>$visible_rows, 'notes'=>strik_business_product_label($entry['notes']),
         'subtotal'=>$known ? $subtotal : null, 'total'=>$agreed, 'difference'=>$difference,
         'priceAgreement'=>$order['priceAgreement'], 'invoiceInfo'=>$order['invoiceInfo'],
-        'importantNotes'=>$order['importantNotes'], 'paidInStore'=>!empty($order['paidInStore']), 'fromWebshop'=>!empty($order['fromWebshop']),
+        'importantNotes'=>$order['importantNotes'], 'paymentMethod'=>isset($order['paymentMethod']) ? $order['paymentMethod'] : 'invoice', 'paidInStore'=>!empty($order['paidInStore']), 'fromWebshop'=>!empty($order['fromWebshop']),
         'warnings'=>array_values(array_unique(array_map('strik_business_product_label', $warnings)))
     ));
 }
@@ -1736,9 +1741,10 @@ function strik_business_b2b_confirmation_html($order, $internal = false, $update
     if ($internal) {
         $html .= '<h2 style="font-size:18px;margin:24px 0 10px">Klant en factuurgegevens</h2><p><strong>' . esc_html($data['company']) . '</strong>' . ($data['contact'] !== '' ? '<br>Contactpersoon: ' . esc_html($data['contact']) : '') . '<br>E-mailadres: ' . esc_html($data['email'] !== '' ? $data['email'] : 'Niet ingevuld') . ($data['phone'] !== '' ? '<br>Telefoon: ' . esc_html($data['phone']) : '') . '</p><div style="padding:14px;border-left:3px solid #244b37;background:#f0f5ee"><strong>Factuuradres / factuurmail / inkoopnummer</strong><br>' . $paragraph($order['invoiceInfo'] !== '' ? $order['invoiceInfo'] : 'Factuurgegevens nog niet ingevuld.') . '</div>';
     }
-    if ($internal && (!empty($order['fromWebshop']) || !empty($order['paidInStore']))) {
+    if ($internal && (!empty($order['fromWebshop']) || !empty($order['paidInStore']) || (isset($order['paymentMethod']) && $order['paymentMethod'] === 'store'))) {
         $handling = !empty($order['fromWebshop']) ? 'Komt via webshop: niet opnieuw invoeren in Bake-it. ' : '';
         $handling .= !empty($order['paidInStore']) ? 'Al betaald: geen factuur sturen.' : 'Nog betalen in winkel: geen aparte B2B-factuur sturen.';
+        if (empty($order['paidInStore']) && isset($order['paymentMethod']) && $order['paymentMethod'] === 'store') $handling .= ' Transactie klaarzetten in de winkel.';
         $html .= '<p style="padding:14px;background:#f0f5ee"><strong>' . esc_html($handling) . '</strong></p>';
     }
     if ($internal && $updated && !empty($order['confirmationMail']['backupChanges']) && isset($order['confirmationMail']['backupChangesVersion']) && $order['confirmationMail']['backupChangesVersion'] === $order['confirmationMail']['backupVersion']) {

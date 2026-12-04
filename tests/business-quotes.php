@@ -120,3 +120,28 @@ if (getenv('STRIK_MAIL_PREVIEW_DIR')) {
     file_put_contents(getenv('STRIK_MAIL_PREVIEW_DIR') . '/kerst.html', strik_business_quote_html($order));
 }
 echo "PASS structured Sint and Christmas email sections, totals, line breaks and safe free text\n";
+
+
+// Future-edition requests keep the explicit payment choice across the real
+// WordPress save/read boundary without being marked paid or confirmed.
+$wpdb->available = true;
+foreach (array('sint', 'kerst') as $season) {
+    update_option('strik_holiday_seasons', array($season . ':2027' => array('state' => 'active', 'config' => array('business' => true))));
+    $input = quote_fixture(($season === 'sint' ? '01234567' : '11234567') . '-1234-4567-8123-123456789abc');
+    $input['order']['season'] = $season;
+    $input['order']['year'] = '2027';
+    $input['order']['deliveryDate'] = $season === 'sint' ? '2027-11-26' : '2027-12-17';
+    $input['order']['paymentMethod'] = 'store';
+    $input['snapshot']['paymentMethod'] = 'store';
+    $input['quoteText'] = "GEWENSTE LEVERING\n" . $input['order']['deliveryDate'] . "\nAfhalen\n\nBETALING\nIn de winkel betalen\n\nLOGO\nEigen logo: logo.png\n\nWENSEN\nGraag inpakken";
+    reset_mails();
+    $result = submit_quote($input);
+    check(!is_wp_error($result) && $result['saved'], 'Future folder inquiry can be stored in an open edition.');
+    $saved = strik_sinterklaas_get_orders(STRIK_SINTERKLAAS_B2B_OPTION_NAME)[strik_sinterklaas_order_key('folder-' . $input['requestId'])];
+    check($saved['paymentMethod'] === 'store' && !$saved['paidInStore'] && !$saved['entered'] && $saved['status'] === 'aanvraag', 'Payment preference remains distinct from payment, entry and approval.');
+    check($saved['folderQuote']['snapshot']['paymentMethod'] === 'store', 'Original request preserves payment choice.');
+    check(count($mail_calls) === 1 && has($mail_calls[0]['body'], '>Betaling</h2>') && has($mail_calls[0]['body'], 'In de winkel betalen') && has($mail_calls[0]['body'], '>Logo</h2>'), 'Payment and logo each have a separate readable section in the internal inquiry email.');
+    submit_quote($input);
+    check(count($mail_calls) === 1, 'Payment preference does not change retry idempotency.');
+}
+echo "PASS future Sint and Christmas inquiries retain payment preference and readable mail sections\n";

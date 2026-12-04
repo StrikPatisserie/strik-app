@@ -9,7 +9,7 @@ type Entry = {
   rows: { article: string; description: string; quantity: number; unit: number | null; total: number | null; subtext?: boolean }[];
   subtotal: number | null; total: number | null; difference: number | null;
   notes: string; priceAgreement: string; invoiceInfo: string; importantNotes: string;
-  paidInStore: boolean; fromWebshop?: boolean; warnings: string[];
+  paidInStore: boolean; fromWebshop?: boolean; paymentMethod?: "invoice" | "store"; warnings: string[];
 };
 
 const euro = (cents: number | null) => cents === null ? "Nog invullen" : new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(cents / 100);

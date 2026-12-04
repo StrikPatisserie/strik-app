@@ -39,19 +39,19 @@ test('logo choices are required for both folders; verified uploads and email pro
     input.uploadedLogo = { name: 'forged.png', sha256: 'fake' };
     assert.throws(() => build(input), /Voeg je logobestand/);
     input.logoDelivery = 'email';
-    const later = build(input, 2027);
-    assert.equal(later.order.year, '2027');
+    const later = build(input, 2026);
+    assert.equal(later.order.year, '2026');
     assert.match(later.order.logo, /later per mail/);
     assert.match(later.quoteText, /LOGO\nEigen logo.*later per mail/);
     assert.equal(later.snapshot.logoDelivery.method, 'email');
     input.logoDelivery = 'upload';
     const uploaded = { name: 'voorbeeld.png', size: png.length, sha256: 'a'.repeat(64) };
-    const quote = build(input, 2027, uploaded);
+    const quote = build(input, 2026, uploaded);
     assert.match(quote.order.logo, /voorbeeld.png/);
-    assert.match(quote.reference, /27-/);
+    assert.match(quote.reference, /26-/);
     assert.equal(quote.snapshot.logoDelivery.file.sha256, uploaded.sha256);
     assert.notEqual(quote.payloadHash, later.payloadHash);
-    assert.notEqual(quote.payloadHash, build(input, 2027, { ...uploaded, sha256: 'b'.repeat(64) }).payloadHash, 'different bytes cannot reuse an accepted receipt');
+    assert.notEqual(quote.payloadHash, build(input, 2026, { ...uploaded, sha256: 'b'.repeat(64) }).payloadHash, 'different bytes cannot reuse an accepted receipt');
     assert.equal(quote.order.totalExVat, later.order.totalExVat, 'upload method never changes the product price');
   }
   assert.throws(() => build(fixture(), 2026, { name: 'extra.png' }), /aanvraag met logo/);
@@ -69,7 +69,7 @@ test('public multipart uploads validate files before saving and do not confirm r
     const quote = JSON.parse(options.body); backendCalls.push(quote);
     return Response.json({ ok: true, saved: backendSaved, mailSent: true, reference: mismatch ? 'wrong' : quote.reference }, { status: backendStatus });
   } });
-  const input = { ...logoFixture(), logoDelivery: 'upload' }; input.delivery.date = '2027-12-18';
+  const input = { ...logoFixture(), logoDelivery: 'upload', paymentMethod: 'invoice' }; input.delivery.date = '2027-12-18';
   for (const [bytes, name, status] of [[null, 'logo.png', 400], [Buffer.from('<svg>test</svg>'), 'logo.png', 400], [png, 'logo.svg', 400], [Buffer.alloc(4 * 1024 * 1024 + 1), 'logo.png', 413]]) {
     assert.equal((await api.POST(logoRequest(input, bytes, name))).status, status);
   }
@@ -265,7 +265,7 @@ test('all four shops and Malden are canonical pickup options in quote, snapshot 
 });
 
 test('new edition quotes use their own year and retry identity',()=>{
- const input=fixture();input.delivery.date='2027-12-17';const next=build(input,2027);
+ const input=fixture();input.paymentMethod='invoice';input.delivery.date='2027-12-17';const next=build(input,2027);
  assert.equal(next.order.year,'2027');assert.match(next.reference,/KERST27-/);assert.notEqual(next.payloadHash,build(fixture(),2026).payloadHash);
 });
 
@@ -312,4 +312,29 @@ test('folder API rejects short-notice dates and weeks before saving or mailing, 
   }
   const consultation = fixture(); consultation.delivery.date = '';
   assert.equal((await post(consultation)).status, 200, 'Christmas can still request consultation');
+});
+
+test('2027 folders require a verified JPEG/PNG logo and an explicit payment choice; old editions keep their contract', () => {
+  for (const season of ['sint','kerst']) {
+    const input=logoFixture(season);
+    input.logoDelivery='email';
+    assert.throws(()=>build(input,2027), /op factuur of in de winkel/);
+    input.paymentMethod='store';
+    assert.throws(()=>build(input,2027), /Upload je logo/);
+    input.logoDelivery='upload';
+    for (const file of [undefined, {name:'logo.pdf',contentType:'application/pdf'}, {name:'logo.png',contentType:'application/pdf'}, {name:'logo.webp',contentType:'image/webp'}]) {
+      assert.throws(()=>build(input,2027,file), /logo/);
+    }
+    const pngLogo={name:'logo.png',contentType:'image/png',size:png.length,sha256:'c'.repeat(64)};
+    const store=build(input,2027,pngLogo);
+    assert.equal(store.order.paymentMethod,'store');assert.equal(store.snapshot.paymentMethod,'store');
+    assert.match(store.quoteText,/BETALING\nIn de winkel betalen/);
+    assert.notEqual(store.order.paidInStore,true);assert.notEqual(store.order.entered,true);
+    const invoice=build({...input,paymentMethod:'invoice'},2027,pngLogo);
+    assert.notEqual(invoice.payloadHash,store.payloadHash,'a changed payment choice cannot reuse the old receipt');
+    assert.equal(invoice.order.totalExVat,store.order.totalExVat);
+    assert.equal(build(input,2028,{...pngLogo,name:'logo.jpeg',contentType:'image/jpeg'}).order.year,'2028');
+    assert.throws(()=>build({...input,paymentMethod:'cash'},2027,pngLogo),/op factuur/);
+    assert.doesNotThrow(()=>build({...input,paymentMethod:undefined,logoDelivery:'email'},2026));
+  }
 });

@@ -13,6 +13,8 @@ function load(file, imports = {}, globals = {}) {
   } }).outputText;
   vm.runInNewContext(source, { exports, Error, TypeError, FormData, File, AbortController, setTimeout, clearTimeout, Uint8Array, Date: FixedDate, ...globals, require(name) {
     if (name in imports) return imports[name];
+    if (name === '@/app/lib/businessFolderPayment' || name === './businessFolderPayment') return load('app/lib/businessFolderPayment.ts');
+    if ((name === '@/app/lib/businessProductLabels' || name === '../lib/businessProductLabels')) return load('app/lib/businessProductLabels.ts');
     if (name === '@/app/lib/businessFolderLogo') return load('app/lib/businessFolderLogo.ts');
     if (name === '@/app/lib/useBusinessFolderDelivery') return {useBusinessFolderDelivery: () => '2026-11-30'};
     if (name === '@/app/lib/businessFolderDelivery') return load('app/lib/businessFolderDelivery.ts');
@@ -67,11 +69,12 @@ test('letter gift wrapping is EUR 0.25 including VAT and is not reduced by produ
   assert.match(offer, /338,75.*incl\. btw/);
 });
 
-function christmasQuote(response = { ok: true, json: async () => ({ ok: true, reference: "KERST26-F12345671234" }) }) {
+function christmasQuote(response = { ok: true, json: async () => ({ ok: true, reference: "KERST26-F12345671234" }) }, seasonYear = 2026) {
   const calls = [];
-  const ui = component('app/kerst-voor-bedrijven/KerstB2BConcept.tsx', {
+  const base = component('app/kerst-voor-bedrijven/KerstB2BConcept.tsx', {
     './christmasProducts': catalog, '@/app/lib/business-folder-pricing': pricing,
   }, { fetch: async (url, options) => { calls.push({ url, body: JSON.parse(typeof options.body === 'string' ? options.body : options.body.get('quote')), file: typeof options.body === 'string' ? undefined : options.body.get('logo'), headers: options.headers }); return response; } });
+  const ui = { render: () => base.render({seasonYear}) };
   function counter(label, value) { find(ui.render(), node => node.props?.label === label && node.props?.onChange).props.onChange(value); }
   function field(label, value) {
     const input = find(find(ui.render(), node => node.type === 'label' && Array.isArray(node.props.children) && node.props.children[0] === label), node => node.type === 'input' || node.type === 'textarea' || node.type === 'select');
@@ -182,12 +185,13 @@ test('the corrected bonbon video has portrait display dimensions and only one si
   assert.equal(bytes.readUInt32BE(header.end - 4) / 65536, 960);
 });
 
-function sintQuote(response = { ok: true, json: async () => ({ ok: true, reference: "SINT26-F12345671234" }) }) {
+function sintQuote(response = { ok: true, json: async () => ({ ok: true, reference: "SINT26-F12345671234" }) }, seasonYear = 2026) {
   const calls = [];
-  const ui = component('app/sint-voor-bedrijven/SintB2BConcept.tsx', {
+  const base = component('app/sint-voor-bedrijven/SintB2BConcept.tsx', {
     '@/app/lib/business-folder-pricing': pricing, '@/app/lib/letter-pricing': wrapping,
     './B2BChocolateLetters': { default: 'Letters', describeB2BLetter: line => `spuitletter ${line.letter} ${line.size}` },
   }, { fetch: async (url, options) => { calls.push({ url, body: JSON.parse(typeof options.body === 'string' ? options.body : options.body.get('quote')), file: typeof options.body === 'string' ? undefined : options.body.get('logo'), headers: options.headers }); return response; } });
+  const ui = { render: () => base.render({seasonYear}) };
   find(ui.render(), node => node.type === 'Letters' && node.props.style === 'spuit').props.onChange([{ id: 'test', style: 'spuit', chocolate: 'melk', letter: 'S', size: 'groot', quantity: 25, specialRequests: [] }]);
   find(ui.render(), node => node.type === 'button' && node.props.children === 'Bekijk offerteaanvraag').props.onClick();
   return { ...ui, calls,
@@ -308,4 +312,25 @@ test('Sint rejects short-notice delivery and only offers weeks beginning after t
   quote.field('Gewenste leverweek', '2026-11-30');
   await quote.submit();
   assert.equal(quote.calls.length, 1);
+});
+
+test('both 2027 forms require payment, carry it into the request, and keep store payment unpaid', async () => {
+  for (const season of ['sint','kerst']) {
+    const quote=season==='sint'?sintQuote(undefined,2027):christmasQuote(undefined,2027);
+    if(season==='sint') {
+      quote.field('Bedrijfsnaam','Voorbeeld BV');quote.field('E-mailadres','test@example.invalid');
+      quote.field('Gewenste leverdag','2027-11-30');quote.field('Gewenste afhaalvestiging','lent');
+    }
+    const payment=()=>find(quote.render(),node=>node.type==='@/app/BusinessFolderPayment');
+    assert.equal(payment().props.value,'');
+    await quote.submit();assert.equal(quote.calls.length,0);
+    assert.match(find(quote.render(),node=>node.props?.role==='alert').props.children,/op factuur of in de winkel/);
+    payment().props.onChange('store');await quote.submit();
+    assert.equal(quote.calls.length,1);assert.equal(quote.calls[0].body.paymentMethod,'store');
+    assert.notEqual(quote.calls[0].body.paidInStore,true);
+    assert.match(find(quote.render(),node=>node.type==='pre').props.children,/In de winkel betalen/);
+    payment().props.onChange('invoice');await quote.submit();
+    assert.equal(quote.calls[1].body.paymentMethod,'invoice');
+    assert.notEqual(quote.calls[0].body.requestId,quote.calls[1].body.requestId);
+  }
 });

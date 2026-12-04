@@ -52,3 +52,21 @@ foreach (array('sint', 'kerst', 'sint-kerst') as $season) {
     check(count($mail_calls) === 0, 'Administrative changes do not send mail.');
 }
 echo "PASS webshop persistence, independent payment, reminder exclusion and silent updates\n";
+
+foreach (array('sint','kerst') as $season) {
+    $saved=b2b_save(array_merge(final_fixture('store-choice-'.$season,$season),array('status'=>'akkoord','paymentMethod'=>'store','paidInStore'=>false)));
+    check($saved['paymentMethod']==='store' && !$saved['paidInStore'] && !$saved['entered'], 'Store payment does not mean paid or entered.');
+    $saved=mail_final($saved);$versions=$saved['confirmationMail'];reset_mails();
+    $saved=b2b_save(array('id'=>$saved['id'],'importantNotes'=>'Controle'));
+    check($saved['paymentMethod']==='store', 'Unrelated edits preserve the chosen payment method.');
+    $entry=strik_business_b2b_entry_help($saved)['entry'];
+    check($entry['paymentMethod']==='store', 'The entry helper receives the store payment choice.');
+    check(strpos(strik_business_b2b_confirmation_html($saved,true),'Transactie klaarzetten in de winkel.')!==false, 'Store transactions are highlighted internally.');
+    $saved=b2b_save(array('id'=>$saved['id'],'paidInStore'=>true));
+    check($saved['paymentMethod']==='store' && $saved['paidInStore'], 'Marking paid preserves the choice.');
+    $saved=b2b_save(array('id'=>$saved['id'],'paymentMethod'=>'invoice'));
+    check($saved['paidInStore'] && $saved['paymentMethod']==='invoice','Changing method never resets payment.');
+    check($saved['confirmationMail']===$versions && count($mail_calls)===0,'Payment administration does not send order emails.');
+    foreach(array('cash',true,array()) as $invalid) check(is_wp_error(b2b_save(array('id'=>$saved['id'],'paymentMethod'=>$invalid))),'Invalid methods are rejected.');
+}
+echo "PASS payment method, pending store transaction, entry helper and silent persistence\n";

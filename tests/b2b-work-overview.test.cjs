@@ -125,3 +125,13 @@ test('webshop source and payment remain independent in filters and printed work 
  }
  assert.equal(order().fromWebshop,false);
 });
+
+test('store payment is a pending transaction, not a pending invoice or a paid order',()=>{
+ const handling=load('app/sinterklaas/b2b/handling.ts');
+ const o=order({paymentMethod:'store',paidInStore:false,entered:false});
+ assert.equal(o.paymentMethod,'store');assert.equal(handling.b2bNeedsStorePayment(o),true);
+ assert.equal(handling.b2bNeedsInvoice(o),false);assert.equal(handling.b2bNeedsEntry(o),true);
+ assert.match(handling.b2bPaymentHint(o),/Transactie klaarzetten/);
+ assert.equal(work.compactWorkRow(rows([o])[0],options).payment,'Nog betalen in winkel · geen factuur');
+ assert.equal(handling.b2bNeedsStorePayment({...o,paidInStore:true}),false);
+});
