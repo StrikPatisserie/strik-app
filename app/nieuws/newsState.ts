@@ -52,6 +52,7 @@ export function isNewsletterPost(post: NewsPostPreview) {
 
 export function getNewsPlainText(value: string) {
   return value
+    .replace(/\[([^\]\n]+)\]\([^\s)]+\)/g, "$1")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|h[1-6]|li)>/gi, "\n")
     .replace(/<[^>]*>/g, " ")
