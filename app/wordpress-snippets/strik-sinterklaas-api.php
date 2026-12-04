@@ -2567,3 +2567,204 @@ function strik_holiday_season($request) {
     });
 }
 add_action('rest_api_init',function(){ register_rest_route('strik/v1','/holiday-season',array('methods'=>WP_REST_Server::CREATABLE,'callback'=>'strik_holiday_season','permission_callback'=>'strik_sinterklaas_permission')); });
+
+// B2B invoices from edition 2027. Separate immutable records, never payment tracking.
+function strik_invoice_error($message, $status = 409) { return new WP_Error('business_invoice', $message, array('status'=>$status)); }
+function strik_invoice_store($key, $value) {
+    update_option($key, $value, false);
+    if (get_option($key, null) !== $value) return strik_invoice_error('De factuur kon niet veilig worden opgeslagen. Er is niets verstuurd.', 503);
+    return true;
+}
+function strik_invoice_key($id) { return 'strik_b2b_invoice_' . hash('sha256', $id); }
+function strik_invoice_today() { return new DateTimeImmutable('today', new DateTimeZone('Europe/Amsterdam')); }
+function strik_invoice_date($text) {
+    $date = is_string($text) ? DateTimeImmutable::createFromFormat('!Y-m-d', $text, new DateTimeZone('Europe/Amsterdam')) : false;
+    return $date && $date->format('Y-m-d') === $text ? $date : false;
+}
+function strik_invoice_due_date($issue) {
+    $date = strik_invoice_date($issue);
+    // Contract: Monday-Friday, excluding the official Dutch public holidays.
+    for ($remaining = 14; $remaining > 0;) {
+        $date = $date->modify('+1 day'); $year = (int)$date->format('Y');
+        $a=$year%19; $b=intdiv($year,100); $c=$year%100; $d=intdiv($b,4); $e=$b%4; $f=intdiv($b+8,25); $g=intdiv($b-$f+1,3);
+        $h=(19*$a+$b-$d-$g+15)%30; $i=intdiv($c,4); $k=$c%4; $l=(32+2*$e+2*$i-$h-$k)%7; $m=intdiv($a+11*$h+22*$l,451);
+        $month=intdiv($h+$l-7*$m+114,31); $day=($h+$l-7*$m+114)%31+1;
+        $easter = new DateTimeImmutable(sprintf('%04d-%02d-%02d',$year,$month,$day), new DateTimeZone('Europe/Amsterdam'));
+        $kings = new DateTimeImmutable($year . '-04-27', new DateTimeZone('Europe/Amsterdam'));
+        if ($kings->format('N') === '7') $kings = $kings->modify('-1 day');
+        $holidays = array($year.'-01-01', $year.'-05-05', $year.'-12-25', $year.'-12-26', $kings->format('Y-m-d'));
+        foreach (array(-2, 0, 1, 39, 49, 50) as $offset) $holidays[] = $easter->modify(($offset >= 0 ? '+' : '') . $offset . ' days')->format('Y-m-d');
+        if ((int)$date->format('N') < 6 && !in_array($date->format('Y-m-d'), $holidays, true)) $remaining--;
+    }
+    return $date->format('Y-m-d');
+}
+function strik_invoice_seller() {
+    return array('name'=>'Strik Banketbakkerij BV', 'address'=>"Ambachtsweg 4\n6581 AX Malden", 'kvk'=>'09147975', 'vatId'=>'NL814243738B01', 'iban'=>'NL36RABO0167935798', 'email'=>'info@strik-patisserie.nl');
+}
+function strik_invoice_order_hash($order) {
+    $relevant = array();
+    foreach (array('id','year','season','customerName','contactName','customerEmail','invoiceInfo','status','cancelled','fromWebshop','paidInStore','paymentMethod','deliveryDate','deliveryDateEnd','deliveryWeek','deliveryWindowType','deliveryMethod','deliveryAddress','orderText','letterLines','totalExVat','priceAgreement','packaging','logo','sourceSheet') as $key) $relevant[$key] = isset($order[$key]) ? $order[$key] : null;
+    return hash('sha256', wp_json_encode($relevant));
+}
+function strik_invoice_eligible($order) {
+    if ((int)($order['year'] ?? 0) < 2027) return 'Facturatie vanuit de app geldt vanaf editie 2027.';
+    if (($order['status'] ?? '') !== 'akkoord' || !empty($order['cancelled'])) return 'Maak de bestelling eerst definitief.';
+    if (!empty($order['paidInStore']) || !empty($order['fromWebshop']) || ($order['paymentMethod'] ?? 'invoice') !== 'invoice') return 'Deze bestelling wordt elders betaald; geen app-factuur.';
+    if (($order['deliveryWindowType'] ?? 'date') !== 'date' || !strik_invoice_date($order['deliveryDate'] ?? '') || (int)substr($order['deliveryDate'],0,4) < 2027) return 'Kies eerst één vaste leverdatum vanaf 2027.';
+    if (empty($order['deliveryMethod']) || empty($order['deliveryAddress'])) return 'Vul de afhaalplek of het bezorgadres in.';
+    return '';
+}
+function strik_invoice_clean($value, $limit = 250) {
+    return is_string($value) && strlen($value) <= $limit ? sanitize_textarea_field($value) : '';
+}
+function strik_invoice_validate($input, $order) {
+    if (!is_array($input)) return strik_invoice_error('Controleer de factuurgegevens.');
+    $draft = array();
+    foreach (array('name','address','email','cc','reference') as $field) $draft[$field] = strik_invoice_clean($input[$field] ?? '', $field === 'address' ? 1000 : 250);
+    $draft['referenceRequired'] = ($input['referenceRequired'] ?? false) === true;
+    if (!$draft['name'] || !$draft['address'] || !is_email($draft['email']) || preg_match('/[\r\n]/', $draft['email']) || ($draft['cc'] && (!is_email($draft['cc']) || preg_match('/[\r\n]/', $draft['cc'])))) return strik_invoice_error('Vul de volledige factuurnaam, het adres en een geldig factuurmailadres in.');
+    if ($draft['referenceRequired'] && !$draft['reference']) return strik_invoice_error('Het verplichte PO-/inkoopnummer ontbreekt nog.');
+    if (!isset($input['rows']) || !is_array($input['rows']) || count($input['rows']) < 1 || count($input['rows']) > 150) return strik_invoice_error('Controleer de factuurregels (1 tot 150 regels).');
+    $draft['rows'] = array(); $net = 0; $taxable = array();
+    foreach ($input['rows'] as $row) {
+        if (!is_array($row)) return strik_invoice_error('Controleer de factuurregels.');
+        $description = strik_invoice_clean($row['description'] ?? '', 1000);
+        $quantity = $row['quantity'] ?? null; $unit = $row['unit'] ?? null; $vat = $row['vat'] ?? null;
+        if (!$description || !is_int($quantity) || $quantity < 1 || $quantity > 100000 || !is_string($unit) || !preg_match('/^-?\d{1,6}(?:[.,]\d{1,4})?$/D', $unit) || !in_array($vat, array(9,21), true)) return strik_invoice_error('Vul per regel een omschrijving, aantal, stuksprijs en btw-percentage in.');
+        $unitValue = (int)round((float)str_replace(',', '.', $unit) * 10000);
+        $total = (int)round($unitValue * $quantity / 100);
+        $net += $total; $taxable[$vat] = ($taxable[$vat] ?? 0) + $total;
+        $draft['rows'][] = array('description'=>$description, 'quantity'=>$quantity, 'unit'=>$unitValue, 'vat'=>$vat, 'net'=>$total);
+    }
+    $agreed = strik_business_b2b_amount($order['totalExVat'] ?? '');
+    if ($agreed === null || $net <= 0 || $net > 100000000 || $net !== $agreed) return strik_invoice_error('Het factuurtotaal exclusief btw moet exact overeenkomen met de afgesproken bonwaarde. Verwerk korting, logo, verpakking en bezorging in de regels.');
+    $draft['net'] = $net; $draft['tax'] = 0; $draft['taxes'] = array();
+    ksort($taxable);
+    foreach ($taxable as $rate=>$base) {
+        if ($base < 0) return strik_invoice_error('Controleer de korting en het btw-percentage.');
+        $amount = (int)round($base*$rate/100); $draft['tax'] += $amount;
+        $draft['taxes'][] = array('rate'=>$rate, 'base'=>$base, 'amount'=>$amount);
+    }
+    $draft['gross'] = $net + $draft['tax'];
+    return $draft;
+}
+function strik_invoice_seed($order) {
+    $entry = strik_business_b2b_entry_help($order)['entry']; $rows = array();
+    foreach ($entry['rows'] as $row) $rows[] = array('description'=>$row['description'], 'quantity'=>$row['quantity'], 'unit'=>$row['unit'] === null ? '' : number_format($row['unit']/100, 2, '.', ''), 'vat'=>9);
+    return array('name'=>$order['customerName'], 'address'=>'', 'email'=>$order['customerEmail'], 'cc'=>'', 'reference'=>'', 'referenceRequired'=>false, 'rows'=>$rows);
+}
+function strik_invoice_snapshot($order, $draft, $issueDate, $number = 'CONCEPT') {
+    return array('number'=>$number, 'orderId'=>$order['id'], 'issueDate'=>$issueDate, 'dueDate'=>strik_invoice_due_date($issueDate), 'deliveryDate'=>$order['deliveryDate'], 'deliveryMethod'=>$order['deliveryMethod'], 'deliveryAddress'=>$order['deliveryAddress'], 'contactName'=>$order['contactName'], 'seller'=>strik_invoice_seller(), 'billing'=>$draft, 'accountingEmail'=>'facturen@strik-banket.nl');
+}
+function strik_invoice_subject($invoice) { return $invoice['billing']['name'] . ' - factuur ' . $invoice['number'] . ' - bestelling morgen'; }
+function strik_invoice_html($invoice) {
+    $escape = function($s) { return esc_html((string)$s); };
+    $date = strik_business_quote_date_label($invoice['deliveryDate']);
+    $pickup = stripos($invoice['deliveryMethod'], 'afhal') !== false;
+    $intro = $pickup ? 'Morgen, '.$date.', ligt je bestelling voor je klaar bij '.$invoice['deliveryAddress'].'.' : 'Morgen, '.$date.', bezorgen wij je bestelling op '.$invoice['deliveryAddress'].'.';
+    $name = $invoice['contactName'] ?: $invoice['billing']['name'];
+    return '<div style="font-family:Arial,sans-serif;color:#27382e;max-width:620px;margin:auto"><div style="background:#c3d3bc;padding:24px"><b>STRIK PATISSERIE</b><h1 style="font-size:25px">Je bestelling komt eraan</h1></div><div style="padding:24px"><p>Beste '.$escape($name).',</p><p>'.$escape($intro).'</p><p>In de bijlage vind je alvast de factuur. Wil je het bedrag van <b>€ '.number_format($invoice['billing']['gross']/100,2,',','.').'</b> binnen <b>14 werkdagen</b> betalen? De uiterste betaaldatum is <b>'.$escape(strik_business_quote_date_label($invoice['dueDate'])).'</b>.</p><p>Je kunt betalen op <b>'.$escape($invoice['seller']['iban']).'</b> ten name van '.$escape($invoice['seller']['name']).', onder vermelding van <b>'.$escape($invoice['number']).'</b>.</p><p>Alvast bedankt en veel plezier met de bestelling!</p><p>Hartelijke groet,<br>Team Strik Patisserie</p></div></div>';
+}
+function strik_invoice_context($order, $record) {
+    $hash = strik_invoice_order_hash($order); $reason = strik_invoice_eligible($order);
+    $date = strik_invoice_date($order['deliveryDate'] ?? '');
+    $changed = $record && ($record['sourceHash'] ?? '') !== $hash;
+    return array('orderId'=>$order['id'], 'customer'=>$order['customerName'], 'sourceHash'=>$hash, 'reason'=>$reason, 'changed'=>(bool)$changed, 'agreedNet'=>strik_business_b2b_amount($order['totalExVat'] ?? ''), 'invoiceInfo'=>$order['invoiceInfo'], 'priceAgreement'=>$order['priceAgreement'], 'sendDate'=>$date ? $date->modify('-1 day')->format('Y-m-d') : '', 'draft'=>$record['draft'] ?? strik_invoice_seed($order), 'state'=>$record['state'] ?? 'draft', 'number'=>$record['snapshot']['number'] ?? '', 'sentAt'=>$record['sentAt'] ?? '', 'error'=>$record['error'] ?? '', 'snapshot'=>$record['snapshot'] ?? null);
+}
+function strik_invoice_process($input, $clock = null) {
+    // The optional clock is for isolated tests; REST clients cannot supply it.
+    $today = $clock instanceof DateTimeImmutable ? $clock : strik_invoice_today();
+    return strik_business_b2b_locked(function() use ($input, $today) {
+        $action = $input['action'] ?? 'get';
+        if ($action === 'due') {
+            $tomorrow = $today->modify('+1 day')->format('Y-m-d'); $ids = array(); $attention = array();
+            $orders = strik_sinterklaas_get_orders(STRIK_SINTERKLAAS_B2B_OPTION_NAME);
+            foreach ($orders as $order) {
+                if ((int)($order['year'] ?? 0) < 2027 || ($order['deliveryDate'] ?? '') !== $tomorrow || strik_invoice_eligible($order)) continue;
+                $record = get_option(strik_invoice_key($order['id']), array());
+                if (($record['state'] ?? '') === 'sent') continue;
+                if (in_array($record['state'] ?? '', array('scheduled','issued','failed'), true) && ($record['sourceHash'] ?? '') === strik_invoice_order_hash($order)) $ids[] = $order['id'];
+                else $attention[] = $order['id'];
+            }
+            return array('ids'=>array_slice($ids,0,20), 'remaining'=>max(0,count($ids)-20), 'attention'=>$attention, 'date'=>$today->format('Y-m-d'));
+        }
+        $id = $input['id'] ?? '';
+        if (!is_string($id) || !preg_match('/^[a-z0-9_-]{1,120}$/iD',$id)) return strik_invoice_error('Controleer het ordernummer.',400);
+        $orders = strik_sinterklaas_get_orders(STRIK_SINTERKLAAS_B2B_OPTION_NAME); $key = strik_sinterklaas_order_key($id);
+        if (!isset($orders[$key])) return strik_invoice_error('Bestelling niet gevonden.',404);
+        $order = $orders[$key]; $id = $order['id']; $storage = strik_invoice_key($id); $record = get_option($storage, array());
+        if ($action === 'get') return strik_invoice_context($order,$record);
+        if ($action === 'download') {
+            $pdf = get_option($storage.'_pdf', array());
+            return !empty($pdf['base64']) ? array('base64'=>$pdf['base64'], 'number'=>$record['snapshot']['number']) : strik_invoice_error('Er is nog geen definitieve PDF.');
+        }
+        if ($action === 'pause') {
+            if (isset($record['snapshot'])) return strik_invoice_error('Er bestaat al een factuur. Gebruik een correctie of creditnota via de administratie.');
+            $record['state'] = 'paused'; $stored = strik_invoice_store($storage,$record);
+            return is_wp_error($stored) ? $stored : strik_invoice_context($order,$record);
+        }
+        if ($action === 'preview' || $action === 'schedule') {
+            if (isset($record['snapshot'])) return strik_invoice_error('Deze factuur is al vastgesteld en kan niet worden overschreven.');
+            if (($input['sourceHash'] ?? '') !== strik_invoice_order_hash($order)) return strik_invoice_error('De bestelling is ondertussen gewijzigd. Open de factuur opnieuw.');
+            if ($reason = strik_invoice_eligible($order)) return strik_invoice_error($reason);
+            $draft = strik_invoice_validate($input['draft'] ?? null,$order); if (is_wp_error($draft)) return $draft;
+            $sendDate = strik_invoice_date($order['deliveryDate'])->modify('-1 day');
+            if ($sendDate < $today) return strik_invoice_error('Het automatische factuurmoment is al voorbij. Regel deze factuur via de administratie.');
+            $snapshot = strik_invoice_snapshot($order,$draft,$sendDate->format('Y-m-d'));
+            if ($action === 'preview') return array('snapshot'=>$snapshot, 'html'=>strik_invoice_html($snapshot),'subject'=>strik_invoice_subject($snapshot));
+            $record = array('state'=>'scheduled','sourceHash'=>strik_invoice_order_hash($order),'draft'=>$input['draft'],'approvedAt'=>gmdate(DATE_ATOM),'actor'=>strik_invoice_clean($input['_actor'] ?? ''));
+            $stored = strik_invoice_store($storage,$record);
+            return is_wp_error($stored) ? $stored : strik_invoice_context($order,$record);
+        }
+        if (!in_array($action,array('issue','send'),true)) return strik_invoice_error('Onbekende factuuractie.',400);
+        if (($record['state'] ?? '') === 'sent') return array('state'=>'sent','number'=>$record['snapshot']['number']);
+        if (!in_array($record['state'] ?? '',array('scheduled','issued','failed'),true)) return strik_invoice_error('De factuur is nog niet gecontroleerd, staat uit of heeft een onzekere verzendstatus.');
+        if ($reason = strik_invoice_eligible($order)) return strik_invoice_error($reason);
+        if (($record['sourceHash'] ?? '') !== strik_invoice_order_hash($order)) return strik_invoice_error('De bestelling is gewijzigd na de factuurcontrole. Controleer opnieuw.');
+        if ($today->modify('+1 day')->format('Y-m-d') !== $order['deliveryDate']) return strik_invoice_error('De factuur wordt uitsluitend één dag voor levering verstuurd.');
+        if (!strik_holiday_order_open($order,'business')) return strik_invoice_error('Dit seizoen staat uit.');
+        if ($action === 'issue') {
+            if (isset($record['snapshot'])) return array('state'=>$record['state'],'snapshot'=>$record['snapshot']);
+            $draft = strik_invoice_validate($record['draft'],$order); if (is_wp_error($draft)) return $draft;
+            $counterKey = 'strik_b2b_invoice_sequence_'.$today->format('Y');
+            $next = (int)get_option($counterKey,0) + 1;
+            $stored = strik_invoice_store($counterKey,$next); if (is_wp_error($stored)) return $stored;
+            $record['snapshot'] = strik_invoice_snapshot($order,$draft,$today->format('Y-m-d'),'B2B-'.$today->format('Y').'-'.str_pad((string)$next,5,'0',STR_PAD_LEFT));
+            $record['state'] = 'issued'; $stored = strik_invoice_store($storage,$record);
+            return is_wp_error($stored) ? $stored : array('state'=>'issued','snapshot'=>$record['snapshot']);
+        }
+        if (!isset($record['snapshot']) || ($input['number'] ?? '') !== $record['snapshot']['number']) return strik_invoice_error('Factuurnummer komt niet overeen.');
+        $pdf = get_option($storage.'_pdf',array());
+        if (empty($pdf['base64'])) {
+            $base64 = $input['pdf'] ?? ''; $bytes = is_string($base64) && strlen($base64) <= 3000000 ? base64_decode($base64,true) : false;
+            if (!$bytes || substr($bytes,0,5) !== '%PDF-' || strpos(substr($bytes,-100),'%%EOF') === false) return strik_invoice_error('Geen geldige factuur-PDF ontvangen.');
+            $pdf = array('base64'=>$base64,'sha256'=>hash('sha256',$bytes));
+            $stored = strik_invoice_store($storage.'_pdf',$pdf); if (is_wp_error($stored)) return $stored;
+        }
+        // Private temporary attachment; invoice archive lives in non-autoload DB options, not public uploads.
+        $dir = sys_get_temp_dir().'/strik-invoice-'.bin2hex(random_bytes(16));
+        $path = $dir.'/'.$record['snapshot']['number'].'.pdf';
+        if (!mkdir($dir,0700)) return strik_invoice_error('De PDF-bijlage kon niet worden klaargezet.',503);
+        $bytes = base64_decode($pdf['base64'],true);
+        if (file_put_contents($path,$bytes) !== strlen($bytes)) { @unlink($path); @rmdir($dir); return strik_invoice_error('De PDF-bijlage kon niet worden opgeslagen.',503); }
+        $record['state']='sending'; $record['error']='Verzending gestart; bij onderbreking eerst mailadministratie controleren.';
+        $stored = strik_invoice_store($storage,$record);
+        if (is_wp_error($stored)) { @unlink($path); @rmdir($dir); return $stored; }
+        $invoice=$record['snapshot']; $cc=array($invoice['accountingEmail']);
+        if ($invoice['billing']['cc']) $cc[]=$invoice['billing']['cc'];
+        $cc=array_values(array_diff(array_unique($cc),array($invoice['billing']['email'])));
+        $headers=array('Content-Type: text/html; charset=UTF-8','From: Strik Patisserie <info@strik-patisserie.nl>','Reply-To: info@strik-patisserie.nl');
+        if ($cc) $headers[]='Cc: '.implode(', ',$cc);
+        try { $sent=wp_mail($invoice['billing']['email'],strik_invoice_subject($invoice),strik_invoice_html($invoice),$headers,array($path)); }
+        catch (Throwable $e) { return strik_invoice_error('Verzending is onzeker; controleer de mailadministratie voordat je opnieuw verstuurt.',502); }
+        finally { @unlink($path); @rmdir($dir); }
+        $record['state']=$sent?'sent':'failed'; $record['error']=$sent?'':'De mailverbinding heeft de factuur niet geaccepteerd. Dezelfde factuur wordt opnieuw geprobeerd.';
+        if ($sent) $record['sentAt']=gmdate(DATE_ATOM);
+        $stored=strik_invoice_store($storage,$record);
+        if (is_wp_error($stored)) return strik_invoice_error('Verzendstatus onzeker. Controleer de mailadministratie; niet opnieuw versturen.',502);
+        return array('state'=>$record['state'],'number'=>$invoice['number'],'error'=>$record['error']);
+    });
+}
+add_action('rest_api_init',function(){
+    register_rest_route('strik/v1','/business-invoices',array('methods'=>WP_REST_Server::CREATABLE,'permission_callback'=>'strik_sinterklaas_permission','callback'=>function($request){ $input=$request->get_json_params(); return is_array($input)?rest_ensure_response(strik_invoice_process($input)):strik_invoice_error('Ongeldige invoer.',400); }));
+});

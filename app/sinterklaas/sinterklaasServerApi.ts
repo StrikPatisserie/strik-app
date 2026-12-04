@@ -272,3 +272,12 @@ export async function saveProductionB2BProgress(id:string,field:"productionDone"
  if(order[field]!==done)throw Error("De B2B-opslag bevestigde een andere voortgang. Ververs de bestelling.");
  return order;
 }
+
+// Server-only invoice transport. Callers must check management access or CRON_SECRET.
+export async function callBusinessInvoice(input: Record<string, unknown>) {
+  const url = getWordPressUrl("business-invoices", "https://app.strik-patisserie.nl/");
+  const response = await fetch(url, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input), signal: AbortSignal.timeout(45000) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.message || "De factuur kon niet worden verwerkt.");
+  return data;
+}

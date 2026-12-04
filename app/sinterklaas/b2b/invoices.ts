@@ -1,0 +1,21 @@
+export type InvoiceDraft = {
+  name: string; address: string; email: string; cc: string; reference: string; referenceRequired: boolean;
+  rows: { description: string; quantity: number; unit: string; vat: number }[];
+};
+export type InvoiceSnapshot = {
+  number: string; orderId: string; issueDate: string; dueDate: string; deliveryDate: string;
+  deliveryMethod: string; deliveryAddress: string; contactName: string; accountingEmail: string;
+  seller: { name: string; address: string; kvk: string; vatId: string; iban: string; email: string };
+  billing: Omit<InvoiceDraft, "rows"> & {
+    rows: { description: string; quantity: number; unit: number; vat: number; net: number }[];
+    net: number; tax: number; gross: number; taxes: { rate: number; base: number; amount: number }[];
+  };
+};
+export type InvoiceContext = {
+  orderId: string; customer: string; sourceHash: string; reason: string; changed: boolean;
+  agreedNet: number | null; invoiceInfo: string; priceAgreement: string; sendDate: string;
+  draft: InvoiceDraft; state: "draft" | "paused" | "scheduled" | "issued" | "sending" | "failed" | "sent";
+  number: string; sentAt: string; error: string; snapshot: InvoiceSnapshot | null;
+};
+export const invoiceEuro = (cents: number) => new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(cents / 100);
+export const invoiceDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.split("-").reverse().join("-") : date;

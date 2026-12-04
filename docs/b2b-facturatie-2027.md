@@ -10,26 +10,28 @@ Afgesproken met Feline op 4 december 2026 voor de Sint- en Kerstfolders.
 - **In de winkel betalen** betekent een transactie klaarzetten, nog niet **Al betaald**. Dat blijft een afzonderlijke registratie. Deze bestellingen horen niet in de selectie **Op factuur**.
 - De publieke folders van 2026 blijven de bestaande werkwijze gebruiken. Dit zet geen seizoen open.
 
-## Gewenste facturatiestroom — nog niet geactiveerd
+## Facturatie vanuit de app
 
-Feline bevestigt dat facturen in Bake-it nu eerst handmatig klaargezet worden. Pas daarna gaan ze automatisch naar Basecone. Alleen een productieboeking maakt volgens deze bevestiging dus nog geen verkoopfactuur aan.
+Afgesproken op 4 december 2026: geen betaalstatuskoppeling. De bestaande route van **facturen@strik-banket.nl** naar Basecone/Exact blijft gebruikt worden.
 
-1. De definitieve B2B-bestelling blijft de bron voor klant, factuuradres, factuurmail, PO/referentie, prijzen, logo, verpakking, korting en bezorgkosten.
-2. Voor **Op factuur** maakt de app een verkoopfactuur. Verzending naar het factuuradres van de klant, met een kopie aan **facturen@strik-banket.nl**. Een contactpersoon kan afzonderlijk een kopie ontvangen.
-3. Voor dezelfde bestelling in Bake-it uitsluitend een productieboeking onder **B2B productiebestelling**, voor productie en de Qlikview-aantallen. Niet ook een Bake-it-factuur klaarzetten.
-4. Voor **In de winkel betalen** de winkeltransactie klaarzetten en na afrekenen **Al betaald** vastleggen. Geen tweede B2B-factuur of tweede omzetboeking maken voor die winkelbetaling.
-5. Een bestelling met **Al betaald** wordt niet opnieuw gefactureerd. Ook webshopbetalingen blijven afzonderlijk herkenbaar.
+- Verkoper: **Strik Banketbakkerij BV**, Ambachtsweg 4, 6581 AX Malden. KvK **09147975**, btw **NL814243738B01**, IBAN **NL36RABO0167935798**.
+- Management krijgt vanaf editie 2027 per bestelling de knop **Factuur**. Controleer het volledige factuuradres, factuurmail, eventueel contact-CC en verplicht PO-/inkoopnummer. De bestaande factuurinformatie en prijsafspraak zijn erbij te raadplegen.
+- Regels worden voorgesteld vanuit het invoerhulpje. Controleer aantallen, prijzen, logo/verpakking, korting, bezorging en btw. Het totaal exclusief btw moet exact overeenkomen met de opgeslagen prijsafspraak. Een concept-PDF en mailvoorbeeld zijn beschikbaar voordat verzending wordt aangezet.
+- Na de controle wordt de factuur automatisch **één kalenderdag vóór de vaste leverdatum** verstuurd, vanaf circa 09:05 Nederlandse tijd. De controle loopt ieder uur tot 22:05; tijdelijke fouten worden binnen die dag opnieuw geprobeerd.
+- Verzending naar het gecontroleerde factuurmailadres, met CC aan **facturen@strik-banket.nl** en eventueel de contactpersoon. De tekst verschilt voor afhalen en bezorgen.
+- Betaling binnen **14 werkdagen**, gerekend vanaf de dag na de factuurdatum. Weekenden en officiële Nederlandse feestdagen tellen niet mee. De exacte uiterste betaaldatum staat in mail en PDF.
+- Alleen definitieve factuurbestellingen uit een open seizoen vanaf 2027 komen in aanmerking. Geen app-factuur voor winkelbetaling, al betaald of webshop. Voor periode-/weekbestellingen moet eerst een vaste leverdatum worden gekozen. Bestaande bestellingen uit 2026 worden niet gefactureerd.
+- Bake-it: uitsluitend invoeren onder **B2B productiebestelling** voor productie en Qlikview; niet nogmaals een factuur klaarzetten. Feline bevestigt dat Bake-it pas na handmatig klaarzetten naar Basecone stuurt.
 
-## Benodigd voor activering
+## Bewaren, wijzigingen en fouten
 
-- De daadwerkelijke doorstuurregel van facturen@strik-banket.nl controleren en met een testfactuur vaststellen dat deze als **verkoopfactuur** in de juiste Basecone/Exact-administratie terechtkomt. Een kopie-mail alleen bewijst de juiste boeking niet.
-- Eén factuurreeks en de juiste Strik-rechtspersoon, KvK-, btw- en bankgegevens vastleggen. Gebruik voor productieboekingen geen tweede boekingsroute voor dezelfde omzet. Eerst één factuurbetaling én één winkelbetaling van order tot administratie vergelijken.
-- Factuurmoment en betalingstermijn instellen; factuurnummer en inhoud definitief bewaren. Latere wijzigingen verwerken via correctie/creditnota, zonder een verzonden factuur stilzwijgend te herschrijven.
-- Een vaste koppeling tussen order en factuur voorkomt dubbele facturen. Verzending en de kopie naar Basecone apart registreren en herhaalpogingen zonder dubbele boeking uitvoeren.
-- Een factuurmail is **geen terugkoppeling van een betaling**. Voor een actuele betaalstatus in de app is nog een Exact-koppeling of een expliciete handmatige registratie nodig. Tot die tijd niet automatisch als betaald markeren.
-- Bij de seizoensstart van 2027 pas facturatie inschakelen nadat de volledige proef is gecontroleerd. De huidige wijziging maakt of verstuurt nog geen facturen.
+- Eigen reeks **B2B-JAAR-00001**. Nummer en inhoud worden bij het factuurmoment definitief bewaard, gekoppeld aan één bestelling. Het PDF-archief is privé en alleen via management te downloaden.
+- Prijs-, klant- of leveringswijzigingen na controle blokkeren verzending tot opnieuw is gecontroleerd. Operationele vinkjes zoals gemaakt/ingepakt blokkeren niet.
+- Automatische verzending kan vóór vaststelling worden uitgezet. Een vastgestelde factuur wordt niet overschreven: correcties en creditnota’s lopen via de administratie.
+- Herhaald verwerken geeft geen tweede factuur of tweede verzending na een bevestigde succesvolle verzending. Bij een onzekere mailuitkomst wordt automatisch opnieuw versturen geblokkeerd; controleer dan eerst de mailadministratie.
+- Het verstrijken van het factuurmoment leidt niet tot stilzwijgend te laat verzenden. Die bestelling moet de administratie afhandelen. Een fout of ontbrekende controle staat in het factuurvenster; de geplande controle meldt aandachtspunten ook als foutstatus.
+- **Verstuurd** betekent geaccepteerd door de bestaande mailverbinding, niet betaald of bewezen bezorgd. Er wordt geen betaalstatus uit Exact of Basecone opgehaald.
 
-Bronnen voor de mailroute (geraadpleegd 4 december 2026):
+## Validatie
 
-- [Basecone: aanleveren via e-mail](https://support.basecone.com/nl/articles/1336404-aanleveren-via-de-e-mail) — documentaanlevering en verkooplabel `[VRK]`.
-- [Basecone: een forward instellen](https://support.basecone.com/nl/articles/1656519-aanpassen-van-het-basecone-e-mailadres-of-het-instellen-van-een-forward) — eigen e-mailadres laten doorsturen.
+Geïsoleerde tests met fictieve orders en een nagebootste mailverbinding controleren bedragen, btw, werkdagen, uitzonderingen, wijzigingen, opslagfouten en dubbele verwerking. PDF en mail zijn visueel gecontroleerd. Tijdens de implementatie zijn geen echte facturen aangemaakt of klantmails verzonden.

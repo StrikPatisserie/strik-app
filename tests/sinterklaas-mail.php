@@ -28,9 +28,10 @@ function wp_json_encode($value) { return json_encode($value); }
 function get_option($name, $default = array()) { global $options; return isset($options[$name]) ? $options[$name] : $default; }
 function update_option($name, $value, $autoload = false) { global $options, $fail_option_key; if (isset($fail_option_key) && $fail_option_key === $name) return false; $options[$name] = $value; return true; }
 function rest_ensure_response($value) { return $value; }
-function wp_mail($to, $subject, $body, $headers) {
+function wp_mail($to, $subject, $body, $headers, $attachments = array()) {
     global $mail_calls, $mail_results, $mail_after_send;
-    $mail_calls[] = compact('to', 'subject', 'body', 'headers');
+    $attachment_content = array_map('file_get_contents', $attachments);
+    $mail_calls[] = compact('to', 'subject', 'body', 'headers', 'attachments', 'attachment_content');
     if (isset($mail_after_send) && is_callable($mail_after_send)) $mail_after_send();
     return count($mail_results) ? array_shift($mail_results) : true;
 }

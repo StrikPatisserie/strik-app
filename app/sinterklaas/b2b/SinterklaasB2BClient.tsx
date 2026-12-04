@@ -12,6 +12,7 @@ import GroupedLetterBreakdown from "./GroupedLetterBreakdown";
 import { parseLetterGroup, groupLetterSummary, groupLetterTotals, letterGroupMatchesOrder, letterGroupOrderFields, validateLetterGroup, type LetterOrderGroup } from "./groupedLetterOrders";
 import B2BProductText from "./B2BProductText";
 import B2BEntryHelp from "./B2BEntryHelp";
+import B2BInvoice from "./B2BInvoice";
 import { b2bNeedsStorePayment, b2bStorePayment, b2bNeedsEntry, b2bNeedsInvoice, b2bPaymentLabel, b2bPaymentHint } from "./handling";
 import B2BConfirmationDialog, { canMailQuotation, customerConfirmationSent, customerConfirmationNeedsUpdate, customerQuotationSent, shouldOfferCustomerConfirmation } from "./B2BConfirmationDialog";
 import B2BApprovalDialog from "./B2BApprovalDialog";
@@ -1839,11 +1840,12 @@ function B2BOrderEditor({ order, season, seasonYear, onClose, onSaved }: Readonl
   </>;
 }
 
-function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryConfirmation, onCustomerConfirmation, onQuotation, onApprove, onLogoCount, onEntryHelp }: Readonly<{
+function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryConfirmation, onCustomerConfirmation, onQuotation, onApprove, onLogoCount, onEntryHelp, onInvoice }: Readonly<{
   order: SinterklaasB2BOrder;
   updatingId: string;
   onToggle: (order: SinterklaasB2BOrder, key: B2BProgressField) => void;
   onEntryHelp: (order: SinterklaasB2BOrder) => void;
+  onInvoice?: (order: SinterklaasB2BOrder) => void;
   onEdit: (order: SinterklaasB2BOrder) => void;
   onDelete: (order: SinterklaasB2BOrder) => void;
   onRetryConfirmation: (order: SinterklaasB2BOrder) => void;
@@ -1921,6 +1923,7 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
       </div>
       <div className={styles.rowActions}>
         {!archived && <button type="button" className={styles.rowButton} onClick={() => onEntryHelp(order)} aria-label={`Invoerhulpje voor ${order.customerName}`}>Invoerhulpje</button>}
+        {!archived && Number(order.year) >= 2027 && onInvoice && <button type="button" className={styles.rowButton} onClick={() => onInvoice(order)}>Factuur</button>}
         <OrderPrintMenu data={buildB2BOrderPrintData(order, {
           delivery: compactDeliveryWindow(order),
           productLines: parsedOrder.productLines.map(line => ({
@@ -1993,7 +1996,7 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
   </article>;
 }
 
-export default function SinterklaasB2BClient({ season = "sint", canViewProduction = false, initialSearch = "", initialYear }: Readonly<{ season?: BusinessSeason; canViewProduction?: boolean; initialSearch?: string; initialYear?: string }>) {
+export default function SinterklaasB2BClient({ season = "sint", canViewProduction = false, canInvoice = false, initialSearch = "", initialYear }: Readonly<{ season?: BusinessSeason; canViewProduction?: boolean; canInvoice?: boolean; initialSearch?: string; initialYear?: string }>) {
   const excelInput=useRef<HTMLInputElement>(null);
   const [year, setYear] = useState(() => initialYear || currentYear());
   const [search, setSearch] = useState(initialSearch);
@@ -2010,6 +2013,7 @@ export default function SinterklaasB2BClient({ season = "sint", canViewProductio
   const [editingOrder, setEditingOrder] = useState<SinterklaasB2BOrder | null>(
     null
   );
+  const [invoiceTarget, setInvoiceTarget] = useState<SinterklaasB2BOrder | null>(null);
   const [entryHelpTarget, setEntryHelpTarget] = useState<SinterklaasB2BOrder | null>(null);
   const [confirmationTarget, setConfirmationTarget] = useState<SinterklaasB2BOrder | null>(null);
   const [confirmationIsUpdate, setConfirmationIsUpdate] = useState(false);
@@ -2349,7 +2353,7 @@ export default function SinterklaasB2BClient({ season = "sint", canViewProductio
             <div className={styles.month}><h2>{monthLabel(key)}</h2><span>{group.length} {group.length === 1 ? "bestelling" : "bestellingen"}</span></div>
             {group.map(order => <B2BOrderRow key={order.id} onLogoCount={(id,count,printed)=>setOrders(current=>current.map(item=>item.id===id?{...item,logoAttachmentCount:count,...(printed!==undefined?{logoPrintComplete:printed}:{})}:item))} order={order} updatingId={updatingId} onToggle={toggleStatus} onEdit={openEditOrderDialog}
               onDelete={nextOrder => { setError(""); setDeleteTarget(nextOrder); setDeleteReason(""); setDeleteReasonNote(""); }}
-              onRetryConfirmation={nextOrder => void resendConfirmation(nextOrder)} onCustomerConfirmation={nextOrder => { setConfirmationIsUpdate(customerConfirmationNeedsUpdate(nextOrder)); setConfirmationTarget(nextOrder); }} onQuotation={setQuotationTarget} onApprove={setApprovalTarget} onEntryHelp={setEntryHelpTarget} />)}
+              onRetryConfirmation={nextOrder => void resendConfirmation(nextOrder)} onCustomerConfirmation={nextOrder => { setConfirmationIsUpdate(customerConfirmationNeedsUpdate(nextOrder)); setConfirmationTarget(nextOrder); }} onQuotation={setQuotationTarget} onApprove={setApprovalTarget} onEntryHelp={setEntryHelpTarget} onInvoice={canInvoice ? setInvoiceTarget : undefined} />)}
           </section>)}
           {!loading && visibleOrders.length < 1 && <p className={styles.empty}>Geen B2B-bestellingen gevonden.</p>}
         </section>
@@ -2359,6 +2363,7 @@ export default function SinterklaasB2BClient({ season = "sint", canViewProductio
       {workOverviewOpen && <B2BWorkOverview key={year} year={year} buildEntry={workOverviewEntry} onClose={() => setWorkOverviewOpen(false)} />}
       {distributionOpen && <B2BDistributionList key={year} year={year} buildEntry={workOverviewEntry} onClose={() => setDistributionOpen(false)} />}
       {canViewProduction && productionTotalsOpen && <B2BProductionTotals key={`${season}:${year}`} onRefresh={() => void loadOrders(year)} totals={productionTotals} season={season} year={year} loading={loading} onClose={() => setProductionTotalsOpen(false)} />}
+      {invoiceTarget && <B2BInvoice key={invoiceTarget.id} orderId={invoiceTarget.id} onClose={() => setInvoiceTarget(null)} />}
       {entryHelpTarget && <B2BEntryHelp key={entryHelpTarget.id} orderId={entryHelpTarget.id} onClose={() => setEntryHelpTarget(null)} />}
       {confirmationTarget && <B2BConfirmationDialog key={confirmationTarget.id} order={confirmationTarget} updatedOrder={confirmationIsUpdate} onClose={() => setConfirmationTarget(null)} onEdit={nextOrder => { setConfirmationTarget(null); openEditOrderDialog(nextOrder); }} onUpdated={nextOrder => { setOrders(current => updateOrderList(current, nextOrder)); setSaveNotice(customerConfirmationSent(nextOrder) ? `Klantbevestiging voor ${nextOrder.customerName} verstuurd.` : `Mailstatus voor ${nextOrder.customerName} bijgewerkt.`); }}/>}
       {quotationTarget && <B2BConfirmationDialog key={`quotation-${quotationTarget.id}`} mode="quotation" order={quotationTarget} onClose={() => setQuotationTarget(null)} onEdit={nextOrder => { setQuotationTarget(null); openEditOrderDialog(nextOrder); }} onUpdated={nextOrder => { setOrders(current => updateOrderList(current, nextOrder)); setSaveNotice(customerQuotationSent(nextOrder) ? `${nextOrder.status === "offerte" ? "Offerte" : "Aanvraag"} voor ${nextOrder.customerName} verstuurd.` : `Mailstatus voor ${nextOrder.customerName} bijgewerkt.`); }}/>}
