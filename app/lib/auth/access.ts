@@ -518,7 +518,7 @@ export function canAccessPath(
     return canAccessWeddingCakes(profile);
   }
 
-  if (pathname === "/winkel/persoonlijke-noot" || pathname.startsWith("/winkel/persoonlijke-noot/")) {
+  if (pathname === "/winkel/persoonlijke-noot" || pathname.startsWith("/winkel/persoonlijke-noot/") || pathname === "/winkel/kerst-bestellijst" || pathname.startsWith("/winkel/kerst-bestellijst/")) {
     return canAccessLogistiek(profile) || role === "winkel" || hasPermission(profile, "winkel.view");
   }
 

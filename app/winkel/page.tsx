@@ -11,6 +11,13 @@ import { getCurrentProfile } from "../lib/auth/session";
 
 const winkelItems = [
   {
+    href: "/winkel/kerst-bestellijst",
+    title: "KERST BESTELLIJST",
+    description: "Klant, bestelnummer, tijdvak en betaalstatus. Snel invoeren en terugvinden.",
+    icon: strikIcons.kerst,
+    accent: "green" as const,
+  },
+  {
     href: "/winkel/presentatie",
     title: "Winkelpresentatie",
     description: "Bekijk waar de aanbieding deze week hoort te staan.",
