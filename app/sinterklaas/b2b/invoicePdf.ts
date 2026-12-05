@@ -40,7 +40,7 @@ export async function createBusinessInvoicePdf(invoice: InvoiceSnapshot): Promis
   text(invoice.number,40,y-52,12,true); y-=100;
   text("FACTUUR AAN",40,y,9,true); text("LEVERING",310,y,9,true); y-=20;
   const leftHeight=block(`${invoice.billing.name}${invoice.contactName ? `\nT.a.v. ${invoice.contactName}` : ""}\n${invoice.billing.address}`,40,245,y,11);
-  const rightHeight=block(`${invoiceDate(invoice.deliveryDate)} · ${invoice.deliveryMethod}\n${invoice.deliveryAddress}`,310,245,y,11);
+  const rightHeight=block(`${invoiceDate(invoice.deliveryDate)}${invoice.deliveryDateEnd && invoice.deliveryDateEnd !== invoice.deliveryDate ? ` t/m ${invoiceDate(invoice.deliveryDateEnd)}` : ""} · ${invoice.deliveryMethod}\n${invoice.deliveryAddress}`,310,245,y,11);
   y-=Math.max(leftHeight,rightHeight)+16;
   y-=block(`Factuurdatum: ${invoiceDate(invoice.issueDate)} · Uiterste betaaldatum: ${invoiceDate(invoice.dueDate)}`,40,515,y);
   if (invoice.billing.reference) y-=block(`PO / referentie: ${invoice.billing.reference}`,40,515,y,10,true);
@@ -57,7 +57,7 @@ export async function createBusinessInvoicePdf(invoice: InvoiceSnapshot): Promis
       if (y < 114) { newPage(); header(); text("(vervolg)",48,y,8); }
       text(value,95,y,10); y-=14;
     }
-    y-=Math.max(16, height-wrapped.length*14); rule(y+9);
+    y-=Math.max(16, height-wrapped.length*14); rule(y+15);
   }
   y-=16; space(110+invoice.billing.taxes.length*18);
   text("Totaal exclusief btw",310,y,10); right(invoiceEuro(invoice.billing.net),547,y,10); y-=22;

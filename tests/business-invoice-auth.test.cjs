@@ -56,3 +56,56 @@ test('cron handler repeats authentication and dry-run cannot issue or send invoi
   assert.deepEqual(calls, ['due']);
   assert.deepEqual((await response.json()).ids, ['fictitious-order']);
 });
+
+function manualRoute(options = {}) {
+  const calls = [];
+  const { POST, GET } = load('app/api/business-invoices/route.ts', {
+    '@/app/lib/auth/session': { getCurrentProfile: async () => ({ id: 'manager' }) },
+    '@/app/lib/auth/access': { hasFullAccess: () => options.authorized !== false },
+    '@/app/sinterklaas/sinterklaasServerApi': { callBusinessInvoice: async input => {
+      calls.push(input.action);
+      if (input.action === 'get') return { state: options.alreadySent ? 'sent' : 'draft' };
+      if (input.action === 'review-now') return { snapshot: { number: 'CONCEPT' }, reviewToken: 'reviewed' };
+      if (input.action === 'issue-now') {
+        assert.equal(input.confirmed, true); assert.equal(input.notPreviouslyInvoiced, true);
+        return { snapshot: { number: 'B2B-2026-00001' }, reviewToken: 'issued', state: 'issued' };
+      }
+      if (input.action === 'send-now') {
+        assert.equal(input.reviewToken, 'issued'); assert.equal(input.number, 'B2B-2026-00001');
+        assert.equal(Buffer.from(input.pdf, 'base64').toString(), '%PDF-numbered');
+        return { state: options.sendFailure ? 'failed' : 'sent', error: 'mail refused' };
+      }
+      assert.fail('Unexpected action ' + input.action);
+    } },
+    '@/app/sinterklaas/b2b/invoicePdf': { createBusinessInvoicePdf: async snapshot => {
+      calls.push('pdf:' + snapshot.number);
+      if (options.pdfFailure) throw Error('PDF generation failed');
+      return Buffer.from(snapshot.number === 'CONCEPT' ? '%PDF-concept' : '%PDF-numbered');
+    } },
+  });
+  const body = { action: 'send-now', id: 'example', sourceHash: 'order-hash', draft: {}, reviewToken: 'reviewed', confirmed: true, notPreviouslyInvoiced: true };
+  return { calls, GET, post: patch => POST(new Request('https://example.invalid/api/business-invoices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, ...patch }) })) };
+}
+
+test('manual invoice endpoint requires management and both review confirmations', async () => {
+  const denied = manualRoute({ authorized: false });
+  assert.equal((await denied.post({})).status, 403);
+  assert.equal((await denied.GET(new Request('https://example.invalid/api/business-invoices?id=example'))).status, 403);
+  assert.deepEqual(denied.calls, []);
+  for (const patch of [{ confirmed: false }, { notPreviouslyInvoiced: false }, { reviewToken: null }]) {
+    const route = manualRoute(); assert.equal((await route.post(patch)).status, 400); assert.deepEqual(route.calls, []);
+  }
+});
+test('manual send rejects stale review and unrenderable PDFs before allocating a number', async () => {
+  const stale = manualRoute(); assert.equal((await stale.post({ reviewToken: 'stale' })).status, 409);
+  assert.deepEqual(stale.calls, ['get', 'review-now']);
+  const broken = manualRoute({ pdfFailure: true }); assert.equal((await broken.post({})).status, 409);
+  assert.deepEqual(broken.calls, ['get', 'review-now', 'pdf:CONCEPT']);
+});
+test('manual send attaches the numbered PDF; sent retry never issues or emails again', async () => {
+  const route = manualRoute(); assert.equal((await route.post({})).status, 200);
+  assert.deepEqual(route.calls, ['get', 'review-now', 'pdf:CONCEPT', 'issue-now', 'pdf:B2B-2026-00001', 'send-now', 'get']);
+  const retry = manualRoute({ alreadySent: true }); assert.equal((await retry.post({})).status, 200);
+  assert.deepEqual(retry.calls, ['get']);
+  const failed = manualRoute({ sendFailure: true }); assert.equal((await failed.post({})).status, 409);
+});

@@ -1923,7 +1923,7 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
       </div>
       <div className={styles.rowActions}>
         {!archived && <button type="button" className={styles.rowButton} onClick={() => onEntryHelp(order)} aria-label={`Invoerhulpje voor ${order.customerName}`}>Invoerhulpje</button>}
-        {!archived && Number(order.year) >= 2027 && onInvoice && <button type="button" className={styles.rowButton} onClick={() => onInvoice(order)}>Factuur</button>}
+        {!archived && onInvoice && <button type="button" className={styles.rowButton} onClick={() => onInvoice(order)}>Facturatie</button>}
         <OrderPrintMenu data={buildB2BOrderPrintData(order, {
           delivery: compactDeliveryWindow(order),
           productLines: parsedOrder.productLines.map(line => ({

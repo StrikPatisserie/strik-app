@@ -4,6 +4,7 @@ import { callBusinessInvoice } from "@/app/sinterklaas/sinterklaasServerApi";
 import { createBusinessInvoicePdf } from "@/app/sinterklaas/b2b/invoicePdf";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 180;
 function pdfResponse(bytes: Uint8Array, name: string) {
   return new Response(new Uint8Array(bytes), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${name.replace(/[^a-zA-Z0-9_-]/g, "")}.pdf"`, "Cache-Control": "private, no-store" } });
 }
@@ -20,14 +21,33 @@ export async function POST(request: Request) {
   if (!hasFullAccess(profile)) return Response.json({ message: "Facturatie is beschikbaar voor management." }, { status: 403 });
   try {
     const input = await request.json();
-    if (!["preview", "schedule", "pause"].includes(input.action)) return Response.json({ message: "Ongeldige actie." }, { status: 400 });
+    if (!["preview", "review-now", "send-now", "schedule", "pause"].includes(input.action)) return Response.json({ message: "Ongeldige actie." }, { status: 400 });
+    if (input.action === "send-now") {
+      if (input.confirmed !== true || input.notPreviouslyInvoiced !== true || typeof input.reviewToken !== "string") {
+        return Response.json({ message: "Controleer en bevestig de factuur eerst." }, { status: 400 });
+      }
+      const current = await callBusinessInvoice({ action: "get", id: input.id });
+      if (current.state === "sent") return Response.json(current);
+      // Preflight printability before reserving a number. The backend rechecks the
+      // reviewed snapshot under its lock, so intervening edits cannot slip through.
+      const review = await callBusinessInvoice({ action: "review-now", id: input.id, sourceHash: input.sourceHash, draft: input.draft });
+      if (review.reviewToken !== input.reviewToken) throw new Error("De factuur is gewijzigd. Controleer het verzendoverzicht opnieuw.");
+      await createBusinessInvoicePdf(review.snapshot);
+      const issued = await callBusinessInvoice({ action: "issue-now", id: input.id, sourceHash: input.sourceHash, draft: input.draft, reviewToken: input.reviewToken, confirmed: true, notPreviouslyInvoiced: true, _actor: profile!.id });
+      if (issued.state !== "sent") {
+        const bytes = await createBusinessInvoicePdf(issued.snapshot);
+        const sent = await callBusinessInvoice({ action: "send-now", id: input.id, number: issued.snapshot.number, reviewToken: issued.reviewToken, pdf: Buffer.from(bytes).toString("base64") });
+        if (sent.state !== "sent") throw new Error(sent.error || "De factuur is nog niet verstuurd.");
+      }
+      return Response.json(await callBusinessInvoice({ action: "get", id: input.id }));
+    }
     // Validate printability before scheduling, without allocating an invoice number.
     if (input.action === "schedule") {
       const preview = await callBusinessInvoice({ action: "preview", id: input.id, sourceHash: input.sourceHash, draft: input.draft });
       await createBusinessInvoicePdf(preview.snapshot);
     }
     const data = await callBusinessInvoice({ action: input.action, id: input.id, sourceHash: input.sourceHash, draft: input.draft, _actor: profile!.id });
-    if (input.action === "preview" && input.pdf === true) return pdfResponse(await createBusinessInvoicePdf(data.snapshot), "concept-factuur");
+    if (["preview", "review-now"].includes(input.action) && input.pdf === true) return pdfResponse(await createBusinessInvoicePdf(data.snapshot), "concept-factuur");
     return Response.json(data);
   } catch (e) { return Response.json({ message: e instanceof Error ? e.message : "Opslaan is mislukt." }, { status: 409 }); }
 }
