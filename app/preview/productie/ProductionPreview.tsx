@@ -67,7 +67,7 @@ const DEPARTMENT_BADGES: Record<DepartmentId | "cleaning", { label: string; icon
   luxe: { label: "GBK", icon: "pastry" },
   kapsel: { label: "KPSL", icon: "cake" },
   slagroom: { label: "SLGR", icon: "cream" },
-  bruidstaarten: { label: "BRDS", icon: "wedding" },
+  bruidstaarten: { label: "TAARTEN", icon: "wedding" },
   bak: { label: "BAK", icon: "oven" },
   brood: { label: "BROOD", icon: "bread" },
   ijs: { label: "IJS", icon: "icecream" },

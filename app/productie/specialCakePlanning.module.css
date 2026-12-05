@@ -1,0 +1,29 @@
+.stack { display: grid; gap: 7px; width: 100%; min-width: 0; align-self: start; }
+.deadline { font-size: 10px; line-height: 1.35; color: #5c675c; }
+.card, .notice { --accent: #c3d3bc; --tint: #edf3e9; background: var(--tint); border: 1px solid var(--accent); border-left: 4px solid var(--accent); border-radius: 9px; color: #28382f; min-width: 0; }
+.yellow { --accent: #e6c138; --tint: #fff8d8; }
+.orange { --accent: #de965a; --tint: #fff0e2; }
+.green { --accent: #92ae86; --tint: #edf3e9; }
+.card summary { display: block; cursor: pointer; list-style: none; padding: 9px; }
+.card summary::-webkit-details-marker { display: none; }
+.card summary:focus-visible { outline: 2px solid #284b3a; outline-offset: 3px; border-radius: 7px; }
+.card summary > strong { display: flex; flex-wrap: wrap; gap: 4px; justify-content: space-between; font-size: 13px; line-height: 1.3; }
+.card summary > strong > span { font-size: 11px; font-weight: 500; }
+.card ul { list-style: none; margin: 7px 0; padding: 0; font-size: 12px; line-height: 1.6; }
+.provisional { display: block; font-size: 10px; margin-top: 4px; font-weight: 600; }
+.handoff { display: block; font-size: 10px; line-height: 1.4; font-weight: 650; }
+.expand { display: flex; justify-content: space-between; font-size: 9px; margin-top: 7px; color: #58664f; }
+.card[open] .expand span { transform: rotate(180deg); }
+.details { border-top: 1px solid var(--accent); padding: 0 9px 4px; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.details p { margin: 7px 0; }
+.notices:empty { display: none; }
+.notices { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; }
+.notice { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 12px; padding: 8px 10px; font-size: 12px; }
+.notice span { flex: 1; min-width: min(250px, 100%); }
+.error { font-size: 12px; color: #8d392f; margin: 0; }
+.laneHeading { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 16px; padding: 8px 12px; border-bottom: 1px solid #e3e7dd; background: #fafbf7; }
+.laneHeading h2 { font-size: 13px; line-height: 1.4; margin: 0; color: #28382f; }
+.laneHeading > small { font-size: 11px; color: #5c675c; }
+@media (min-width: 1700px) { .card summary > strong { font-size: 15px; } .card ul { font-size: 14px; } .handoff { font-size: 12px; } }
+@media (max-width: 800px) { .card summary > strong { font-size: 15px; } .card ul { font-size: 14px; } .handoff { font-size: 12px; } }
+@media print { .card, .notice { break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; } .expand { display: none; } }
