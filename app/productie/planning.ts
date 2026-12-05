@@ -5,7 +5,7 @@ export const DEPARTMENTS = [
   { id: "dessert", name: "Fruit", short: "Fruit", tone: "sage", board: "patisserie" },
   { id: "luxe", name: "Gebak", short: "Gebak", tone: "rose", board: "patisserie" },
   { id: "kapsel", name: "Kapsel", short: "Kapsel", tone: "honey", board: "patisserie" },
-  { id: "bruidstaarten", name: "Bruidstaarten", short: "Bruidstaarten", tone: "rose", board: "patisserie" },
+  { id: "bruidstaarten", name: "Bruidstaarten en bijzondere taarten", short: "Bijzondere taarten", tone: "rose", board: "patisserie" },
   { id: "bak", name: "Bakafdeling", short: "Bakafdeling", tone: "honey", board: "bak" },
   { id: "brood", name: "Brood", short: "Brood", tone: "sand", board: "bak" },
   { id: "ijs", name: "IJs", short: "IJs", tone: "blue", board: "ijs" },

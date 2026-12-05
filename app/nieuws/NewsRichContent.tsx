@@ -1,3 +1,6 @@
+import Link from 'next/link';
+import { safeNewsHref } from './newsLinks';
+
 type NewsBlock =
   | {
       type: "heading";
@@ -119,9 +122,25 @@ function parseNewsBlocks(content: string) {
 }
 
 function renderInline(text: string) {
-  const parts = text.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g);
+  const parts = text.split(/(\[[^\]\n]+\]\([^\s)]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g);
 
   return parts.map((part, index) => {
+    const link = part.match(/^\[([^\]\n]+)\]\(([^\s)]+)\)$/);
+    if (link) {
+      const href = safeNewsHref(link[2]);
+      if (!href) return link[1];
+      return (
+        <Link
+          key={`${part}-${index}`}
+          href={href}
+          prefetch={false}
+          className="font-bold text-[#9c392f] underline decoration-2 underline-offset-4 hover:text-[#6e2922] focus-visible:outline-2 focus-visible:outline-offset-4"
+        >
+          {link[1]}
+        </Link>
+      );
+    }
+
     if (/^\*\*[^*\n]+\*\*$/.test(part)) {
       return <strong key={`${part}-${index}`}>{part.slice(2, -2)}</strong>;
     }
