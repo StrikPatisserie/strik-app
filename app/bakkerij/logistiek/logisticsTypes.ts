@@ -81,6 +81,7 @@ export type LogisticsAcquisitionCampaign = {
 };
 
 export type LogisticsReceipt = {
+  businessOrderId?: string;
   id: string;
   receiptNumber: string;
   time: string;

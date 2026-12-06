@@ -152,8 +152,8 @@ export default function BusinessDeliveries({ date, today, reloadKey = 0, receipt
                       <span className={order.status === "akkoord" ? styles.ok : styles.warning}>
                         {order.status === "akkoord" ? "Definitief" : order.status === "offerte" ? "Offerte · akkoord controleren" : "Aanvraag · akkoord controleren"}
                       </span>
-                      <span className={order.entered || order.fromWebshop ? styles.muted : styles.warning}>
-                        {order.fromWebshop ? "Via webshop · niet invoeren" : order.entered ? "In Bake-it" : "! Nog in Bake-it zetten"}
+                      <span className={order.entered || order.fromWebshop || order.invoiceViaApp ? styles.muted : styles.warning}>
+                        {order.invoiceViaApp ? "Route via B2B · factuur via app" : order.fromWebshop ? "Via webshop · niet invoeren" : order.entered ? "In Bake-it" : "! Nog in Bake-it zetten"}
                       </span>
                     </span>
                     <svg aria-hidden="true" viewBox="0 0 20 20" className={styles.chevron}>

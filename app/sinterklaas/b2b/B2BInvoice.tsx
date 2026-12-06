@@ -20,6 +20,17 @@ export default function B2BInvoice({ orderId, onClose }: { orderId: string; onCl
       else {const data=await response.json();if(action==="preview"||action==="review-now"){if(confirm){setReview(data);setNotInvoiced(false);setMail("");}else setMail(data.html);}else{setContext(data);setDraft(data.draft);setReview(null);setChecked(false);setNotice(action==="pause"?"Automatische verzending uitgezet.":action==="send-now"?"Factuur verstuurd naar de klant, met een kopie naar facturen@strik-banket.nl.":"Factuur gecontroleerd. De app verstuurt deze één dag voor levering.");}}
     }catch(e){setError(e instanceof Error?e.message:"Verwerken mislukt.");if(action==="send-now"){setReview(null);setChecked(false);try{const response=await fetch(`/api/business-invoices?id=${encodeURIComponent(orderId)}`,{cache:"no-store"});if(response.ok){const data=await response.json();setContext(data);setDraft(data.draft);}else{setContext(null);}}catch{/* Reopen to read authoritative status before retrying. */setContext(null);}}}finally{sending.current=false;setBusy(false);}
   }
+  async function enableLogistics(enabled: boolean) {
+    if(!context||sending.current)return;
+    sending.current=true;setBusy(true);setError("");setNotice("");
+    try {
+      const response=await fetch("/api/business-invoices",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"logistics",id:orderId,sourceHash:context.sourceHash,enabled})});
+      const data=await response.json();if(!response.ok)throw Error(data.message||"Opslaan mislukt.");
+      setContext(data); // Keep the user's unsaved invoice draft and review intact.
+      setNotice(enabled?"Bezorging wordt op de leverdag meegenomen in de route, ook zonder Bake-it-bon.":"Facturatie en route via B2B uitgezet.");
+    }catch(e){setError(e instanceof Error?e.message:"Opslaan mislukt.");}
+    finally{sending.current=false;setBusy(false);}
+  }
   const locked=Boolean(context?.snapshot), disabled=busy||locked||Boolean(context?.reason)||Boolean(review);
   const manualReady=context?.manualAvailable===true&&!context.reason&&(!locked||!context.changed&&context.mode==="manual"&&["issued","failed"].includes(context.state));
   const previewAction=context?.manualAvailable?"review-now":"preview";
@@ -31,7 +42,10 @@ export default function B2BInvoice({ orderId, onClose }: { orderId: string; onCl
       {error&&<p role="alert" className={styles.warning}>{error}</p>}{notice&&<p role="status" className={styles.success}>{notice}</p>}
       {!context||!draft?<p>{error?"Sluit dit venster en probeer het opnieuw.":"Factuurgegevens ophalen…"}</p>:<>
         <h3>{context.customer}</h3><p className={styles.status}>{labels[context.state]}{context.number&&` · ${context.number}`}</p>
+        <p className={styles.small}>Eigen nummerreeks: STRI-jaar-001, 002, enzovoort. Het definitieve nummer wordt bij verzending toegekend; een concept gebruikt nog geen nummer.</p>
         <p>Betaaltermijn: <strong>14 werkdagen</strong>. Elke factuur krijgt automatisch een kopie naar <strong>facturen@strik-banket.nl</strong>.</p>
+        <label className={styles.check}><input type="checkbox" checked={Boolean(context.logisticsEnabled)} disabled={busy||locked||context.state==="scheduled"||Boolean(context.reason)||Boolean(review)} onChange={e=>void enableLogistics(e.target.checked)}/> Factuur via deze app · bezorging automatisch op de route, ook zonder Bake-it-bon</label>
+        <p className={styles.small}>Dit vinkje verstuurt nog geen factuur. Bij afhalen komt de bestelling niet op de bezorgroute.</p>
         {context.sentAt&&<p>Verstuurd op {new Intl.DateTimeFormat("nl-NL",{dateStyle:"long",timeStyle:"short",timeZone:"Europe/Amsterdam"}).format(new Date(context.sentAt))}.</p>}
         {context.reason&&<p className={styles.warning}>{context.reason}</p>}{context.changed&&<p className={styles.warning}>{locked?"De bestelling is gewijzigd nadat de factuur is vastgesteld. Laat de administratie een correctie of creditnota maken.":"De bestelling is gewijzigd. Controleer de regels opnieuw voordat je verzending aanzet."}</p>}{context.error&&<p className={styles.warning}>{context.error}</p>}
         {invoice&&review?<section className={styles.review} aria-labelledby="invoice-review-title">

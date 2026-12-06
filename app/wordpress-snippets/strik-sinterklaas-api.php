@@ -1379,6 +1379,10 @@ function strik_sinterklaas_b2b_get($request) {
         return rest_ensure_response(strik_business_b2b_entry_help($orders[$key]));
     }
     $filtered = strik_sinterklaas_filter_orders($orders, $request, 'deliveryDate');
+    foreach ($filtered as &$order) {
+        $order['invoiceViaApp'] = strik_invoice_logistics_enabled(get_option(strik_invoice_key($order['id']), array()));
+    }
+    unset($order);
 
     return rest_ensure_response(array(
         'orders' => array_values($filtered),
@@ -2675,11 +2679,14 @@ function strik_invoice_html($invoice) {
     $name = $invoice['contactName'] ?: $invoice['billing']['name'];
     return '<div style="font-family:Arial,sans-serif;color:#27382e;max-width:620px;margin:auto"><div style="background:#c3d3bc;padding:24px"><b>STRIK PATISSERIE</b><h1 style="font-size:25px">' . $escape($heading) . '</h1></div><div style="padding:24px"><p>Beste '.$escape($name).',</p><p>'.$escape($intro).'</p><p>In de bijlage vind je de factuur. Wil je het bedrag van <b>€ '.number_format($invoice['billing']['gross']/100,2,',','.').'</b> binnen <b>14 werkdagen</b> betalen? De uiterste betaaldatum is <b>'.$escape(strik_business_quote_date_label($invoice['dueDate'])).'</b>.</p><p>Je kunt betalen op <b>'.$escape($invoice['seller']['iban']).'</b> ten name van '.$escape($invoice['seller']['name']).', onder vermelding van <b>'.$escape($invoice['number']).'</b>.</p><p>Alvast bedankt en veel plezier met de bestelling!</p><p>Hartelijke groet,<br>Team Strik Patisserie</p></div></div>';
 }
+function strik_invoice_logistics_enabled($record) {
+    return !empty($record['logisticsEnabled']) || isset($record['snapshot']) || ($record['state'] ?? '') === 'scheduled';
+}
 function strik_invoice_context($order, $record) {
     $hash = strik_invoice_order_hash($order); $reason = strik_invoice_eligible($order, true);
     $date = strik_invoice_date($order['deliveryDate'] ?? '');
     $changed = $record && ($record['sourceHash'] ?? '') !== $hash;
-    return array('orderId'=>$order['id'], 'customer'=>$order['customerName'], 'sourceHash'=>$hash, 'reason'=>$reason, 'manualAvailable'=>true, 'mode'=>$record['mode'] ?? 'automatic', 'scheduleReason'=>strik_invoice_eligible($order), 'changed'=>(bool)$changed, 'agreedNet'=>strik_business_b2b_amount($order['totalExVat'] ?? ''), 'invoiceInfo'=>$order['invoiceInfo'], 'priceAgreement'=>$order['priceAgreement'], 'sendDate'=>$date ? $date->modify('-1 day')->format('Y-m-d') : '', 'draft'=>$record['draft'] ?? strik_invoice_seed($order), 'state'=>$record['state'] ?? 'draft', 'number'=>$record['snapshot']['number'] ?? '', 'sentAt'=>$record['sentAt'] ?? '', 'error'=>$record['error'] ?? '', 'snapshot'=>$record['snapshot'] ?? null);
+    return array('orderId'=>$order['id'], 'customer'=>$order['customerName'], 'sourceHash'=>$hash, 'reason'=>$reason, 'manualAvailable'=>true, 'mode'=>$record['mode'] ?? 'automatic', 'logisticsEnabled'=>strik_invoice_logistics_enabled($record), 'scheduleReason'=>strik_invoice_eligible($order), 'changed'=>(bool)$changed, 'agreedNet'=>strik_business_b2b_amount($order['totalExVat'] ?? ''), 'invoiceInfo'=>$order['invoiceInfo'], 'priceAgreement'=>$order['priceAgreement'], 'sendDate'=>$date ? $date->modify('-1 day')->format('Y-m-d') : '', 'draft'=>$record['draft'] ?? strik_invoice_seed($order), 'state'=>$record['state'] ?? 'draft', 'number'=>$record['snapshot']['number'] ?? '', 'sentAt'=>$record['sentAt'] ?? '', 'error'=>$record['error'] ?? '', 'snapshot'=>$record['snapshot'] ?? null);
 }
 // The review binds the recipients, amounts, dates and exact source version. It expires at midnight.
 function strik_invoice_review_token($order, $snapshot, $today) {
@@ -2723,6 +2730,17 @@ function strik_invoice_process($input, $clock = null) {
         if (!isset($orders[$key])) return strik_invoice_error('Bestelling niet gevonden.',404);
         $order = $orders[$key]; $id = $order['id']; $storage = strik_invoice_key($id); $record = get_option($storage, array());
         if ($action === 'get') return strik_invoice_context($order,$record);
+        if ($action === 'logistics') {
+            if (!is_bool($input['enabled'] ?? null)) return strik_invoice_error('Kies of de bezorging via B2B loopt.',400);
+            if (($input['sourceHash'] ?? '') !== strik_invoice_order_hash($order)) return strik_invoice_error('De bestelling is ondertussen gewijzigd. Open de factuur opnieuw.');
+            if ($input['enabled'] && ($reason = strik_invoice_eligible($order,true))) return strik_invoice_error($reason);
+            if (!$input['enabled'] && (isset($record['snapshot']) || ($record['state'] ?? '') === 'scheduled')) return strik_invoice_error('Deze bestelling heeft al een factuur of staat klaar voor facturatie vanuit de app. De bezorging blijft op de route.');
+            $record['logisticsEnabled'] = $input['enabled'];
+            if (!isset($record['sourceHash'])) $record['sourceHash'] = strik_invoice_order_hash($order);
+            $stored = strik_invoice_store($storage,$record);
+            return is_wp_error($stored) ? $stored : strik_invoice_context($order,$record);
+        }
+
         if ($action === 'download') {
             $pdf = get_option($storage.'_pdf', array());
             return !empty($pdf['base64']) ? array('base64'=>$pdf['base64'], 'number'=>$record['snapshot']['number']) : strik_invoice_error('Er is nog geen definitieve PDF.');
@@ -2742,7 +2760,7 @@ function strik_invoice_process($input, $clock = null) {
                 $counterKey = 'strik_b2b_invoice_sequence_'.$today->format('Y');
                 $next = (int)get_option($counterKey,0) + 1;
                 $stored = strik_invoice_store($counterKey,$next); if (is_wp_error($stored)) return $stored;
-                $snapshot = $review['snapshot']; $snapshot['number'] = 'B2B-'.$today->format('Y').'-'.str_pad((string)$next,5,'0',STR_PAD_LEFT);
+                $snapshot = $review['snapshot']; $snapshot['number'] = 'STRI-'.$today->format('Y').'-'.str_pad((string)$next,3,'0',STR_PAD_LEFT);
                 $record = array('mode'=>'manual','state'=>'issued','snapshot'=>$snapshot,'sourceHash'=>strik_invoice_order_hash($order),'draft'=>$input['draft'],'approvedAt'=>gmdate(DATE_ATOM),'actor'=>strik_invoice_clean($input['_actor'] ?? ''));
                 $stored = strik_invoice_store($storage,$record); if (is_wp_error($stored)) return $stored;
             }
@@ -2757,7 +2775,7 @@ function strik_invoice_process($input, $clock = null) {
             if ($sendDate < $today) return strik_invoice_error('Het automatische factuurmoment is al voorbij. Regel deze factuur via de administratie.');
             $snapshot = strik_invoice_snapshot($order,$draft,$sendDate->format('Y-m-d'));
             if ($action === 'preview') return array('snapshot'=>$snapshot, 'html'=>strik_invoice_html($snapshot),'subject'=>strik_invoice_subject($snapshot));
-            $record = array('mode'=>'automatic','state'=>'scheduled','sourceHash'=>strik_invoice_order_hash($order),'draft'=>$input['draft'],'approvedAt'=>gmdate(DATE_ATOM),'actor'=>strik_invoice_clean($input['_actor'] ?? ''));
+            $record = array('logisticsEnabled'=>true,'mode'=>'automatic','state'=>'scheduled','sourceHash'=>strik_invoice_order_hash($order),'draft'=>$input['draft'],'approvedAt'=>gmdate(DATE_ATOM),'actor'=>strik_invoice_clean($input['_actor'] ?? ''));
             $stored = strik_invoice_store($storage,$record);
             return is_wp_error($stored) ? $stored : strik_invoice_context($order,$record);
         }
@@ -2777,7 +2795,7 @@ function strik_invoice_process($input, $clock = null) {
             $counterKey = 'strik_b2b_invoice_sequence_'.$today->format('Y');
             $next = (int)get_option($counterKey,0) + 1;
             $stored = strik_invoice_store($counterKey,$next); if (is_wp_error($stored)) return $stored;
-            $record['snapshot'] = strik_invoice_snapshot($order,$draft,$today->format('Y-m-d'),'B2B-'.$today->format('Y').'-'.str_pad((string)$next,5,'0',STR_PAD_LEFT));
+            $record['snapshot'] = strik_invoice_snapshot($order,$draft,$today->format('Y-m-d'),'STRI-'.$today->format('Y').'-'.str_pad((string)$next,3,'0',STR_PAD_LEFT));
             $record['state'] = 'issued'; $stored = strik_invoice_store($storage,$record);
             return is_wp_error($stored) ? $stored : array('state'=>'issued','snapshot'=>$record['snapshot']);
         }

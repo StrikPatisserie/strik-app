@@ -13,7 +13,7 @@ export type InvoiceSnapshot = {
 };
 export type InvoiceContext = {
   orderId: string; customer: string; sourceHash: string; reason: string; changed: boolean;
-  mode?: "manual" | "automatic"; manualAvailable?: boolean; scheduleReason?: string; agreedNet: number | null; invoiceInfo: string; priceAgreement: string; sendDate: string;
+  mode?: "manual" | "automatic"; manualAvailable?: boolean; logisticsEnabled?: boolean; scheduleReason?: string; agreedNet: number | null; invoiceInfo: string; priceAgreement: string; sendDate: string;
   draft: InvoiceDraft; state: "draft" | "paused" | "scheduled" | "issued" | "sending" | "failed" | "sent";
   number: string; sentAt: string; error: string; snapshot: InvoiceSnapshot | null;
 };

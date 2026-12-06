@@ -1,5 +1,6 @@
 "use client";
 
+import { mergeBusinessRouteReceipts } from "../../lib/businessRouteReceipts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {roadLegMinutes,roadStopAddress,renameRoadPoint,routeFingerprint,DEPOT_ID,NEW_STOP_ID,type AddressLocation,type RoadRoute,type SmartStopInsertion} from "./roadRouting";
@@ -9786,6 +9787,7 @@ export default function BakkerijLogistiekDashboard() {
   const [dateState, setDateState] = useState<DateState>(createDateState);
   const [fileSnapshot, setFileSnapshot] = useState<FileSnapshot | null>(null);
   const [importedBatch, setImportedBatch] = useState<LogisticsBatch | null>(null);
+  const [businessData, setBusinessData] = useState<{date: string; receipts: LogisticsReceipt[]; warnings: string[]; available: boolean}>({date:"",receipts:[],warnings:[],available:false});
   const [batchByDate, setBatchByDate] = useState<
     Record<string, LogisticsBatch | null>
   >({});
@@ -9874,9 +9876,10 @@ export default function BakkerijLogistiekDashboard() {
   } | null>(null);
   const activeImportedBatch =
     importedBatch?.date === dateState.selectedDate ? importedBatch : null;
+  const activeBusinessData = businessData.date === dateState.selectedDate ? businessData : null;
   const futureGateMessage = futurePlanGateMessage(
     dateState,
-    Boolean(activeImportedBatch || fileSnapshot)
+    Boolean(activeImportedBatch || fileSnapshot || activeBusinessData?.receipts.length)
   );
   const futureGateLoading = Boolean(futureGateMessage && batchLoadState === "loading");
   const futureGateError = Boolean(futureGateMessage && batchLoadState === "error");
@@ -9886,8 +9889,8 @@ export default function BakkerijLogistiekDashboard() {
     [dateState, fileSnapshot, activeImportedBatch]
   );
   const baseReceiptSummaries = useMemo(
-    () => buildReceiptSummaries(selectedPlan, activeImportedBatch),
-    [selectedPlan, activeImportedBatch]
+    () => mergeBusinessRouteReceipts(buildReceiptSummaries(selectedPlan, activeImportedBatch), (activeBusinessData?.receipts || []).map(normalizeImportedReceipt)),
+    [selectedPlan, activeImportedBatch, activeBusinessData]
   );
   const excludedSourcesKey = JSON.stringify(routeDraft?.excludedSourceIds || []);
   const routeExcludedSourceIds = useMemo(() => JSON.parse(excludedSourcesKey) as string[], [excludedSourcesKey]);
@@ -10288,6 +10291,9 @@ export default function BakkerijLogistiekDashboard() {
         );
         const data = (await response.json()) as {
           batch?: LogisticsBatch | null;
+          businessReceipts?: LogisticsReceipt[];
+          businessWarnings?: string[];
+          businessAvailable?: boolean;
           dayFeedback?: DayFeedbackSummary | null;
           recentDayFeedback?: DayFeedbackSummary[];
           webshopImages?: WebshopImageSummary[];
@@ -10316,6 +10322,14 @@ export default function BakkerijLogistiekDashboard() {
           return;
         }
 
+        setBusinessData(current => ({
+          date: dateState.selectedDate,
+          receipts: data.businessAvailable === true
+            ? data.businessReceipts || []
+            : current.date === dateState.selectedDate ? current.receipts : [],
+          warnings: data.businessWarnings || [],
+          available: data.businessAvailable === true,
+        }));
         setImportedBatch(data.batch || null);
         setBatchByDate((current) => ({
           ...current,
@@ -10454,6 +10468,11 @@ export default function BakkerijLogistiekDashboard() {
     excludedSourceIds = excludedRouteStopSourceIds
   ) {
     const date = selectedPlan.date;
+    if (batchLoadState !== "ready" || !activeBusinessData?.available) {
+      setRouteSaveState("error");
+      setRouteSaveMessage("Haal eerst de bonnen en B2B-bezorgingen opnieuw op voordat je de route opslaat. Zo blijven alle bezorgingen behouden.");
+      return false;
+    }
     pendingRouteDateRef.current = date;
     setRouteSaveState("saving");
     setRouteSaveMessage(learn ? "route opslaan en routegeheugen bijwerken..." : "routeconcept opslaan...");
@@ -11561,6 +11580,7 @@ export default function BakkerijLogistiekDashboard() {
         description="Ochtendregie, pakbonnen, routes en tweede rondes."
       />
 
+      {activeBusinessData?.warnings.map(message => <p role="alert" key={message}>{message}</p>)}
       <BusinessDeliveries
         date={selectedPlan.date}
         today={dateState.today}

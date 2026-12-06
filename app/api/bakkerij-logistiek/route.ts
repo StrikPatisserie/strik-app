@@ -1,3 +1,4 @@
+import { readBusinessRouteReceipts } from "@/app/lib/businessRouteReceipts.server";
 import { NextResponse } from "next/server";
 import { canAccessLogisticsRequest } from "@/app/lib/bakeryLogisticsAuth";
 import { withCatalogArticleNumbers } from "@/app/bakkerij/logistiek/catalogMatching";
@@ -48,6 +49,7 @@ export async function GET(request: Request) {
       fixedCustomers,
       preparationProducts,
       acquisitionCampaign,
+      business,
     ] =
       await Promise.all([
         getLogisticsBatchForDate(date),
@@ -60,6 +62,7 @@ export async function GET(request: Request) {
         getLogisticsFixedCustomers(),
         getLogisticsPreparationProducts(),
         getLogisticsAcquisitionCampaign(),
+        readBusinessRouteReceipts(date),
       ]);
 
     if (debug) {
@@ -102,6 +105,9 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json({
+      businessReceipts: business.receipts,
+      businessWarnings: business.warnings,
+      businessAvailable: business.available,
       batch: batch ? withCatalogArticleNumbers({ ...batch, receipts: batch.receipts.map(normalizeReceiptDelivery) }) : null,
       webshopImages,
       receiptOverrides,

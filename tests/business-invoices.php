@@ -48,7 +48,7 @@ check(in_array($o['id'],inv('due',$o)['ids'],true),'Packing status cannot invali
 $options[STRIK_SINTERKLAAS_B2B_OPTION_NAME][$key]['totalExVat']='249.00';
 check(is_wp_error(inv('issue',$o))&&inv('get',$o)['changed'],'Commercial edit invalidates approval.');
 $options[STRIK_SINTERKLAAS_B2B_OPTION_NAME][$key]=$o;
-$issued=inv('issue',$o);check(!is_wp_error($issued)&&$issued['snapshot']['number']==='B2B-2027-00001','Invoice number allocated once.');
+$issued=inv('issue',$o);check(!is_wp_error($issued)&&$issued['snapshot']['number']==='STRI-2027-001','Invoice number allocated once.');
 check(inv('issue',$o)['snapshot']===$issued['snapshot'],'Retry keeps immutable snapshot.');
 check(is_wp_error(inv('schedule',$o))&&is_wp_error(inv('pause',$o)),'Issued invoice cannot be overwritten.');
 check(is_wp_error(inv('send',$o,array('number'=>'wrong','pdf'=>'')))&&count($mail_calls)===0,'Number mismatch never sends.');
@@ -86,7 +86,7 @@ $d=invoice_draft();$d['email']='changed@example.invalid';check(is_wp_error(inv('
 check(is_wp_error(inv('issue-now',$m,$confirm,$manualDate->modify('+1 day'))),'Review expires across midnight.');
 check(get_option('strik_b2b_invoice_sequence_2026',0)===0,'Invalid reviews never consume a number.');
 $mi=inv('issue-now',$m,$confirm,$manualDate);
-check(!is_wp_error($mi)&&$mi['snapshot']['number']==='B2B-2026-00001'&&count($mail_calls)===0,'Manual confirmation fixes identity without sending yet.');
+check(!is_wp_error($mi)&&$mi['snapshot']['number']==='STRI-2026-001'&&count($mail_calls)===0,'Manual confirmation fixes identity without sending yet.');
 check(is_wp_error(inv('issue',$m,array(),$manualDate))&&is_wp_error(inv('send',$m,array(),$manualDate)),'Automatic issue/send cannot act on a manual invoice.');
 $ms=array('number'=>$mi['snapshot']['number'],'pdf'=>$pdf,'reviewToken'=>$mi['reviewToken']);
 check(is_wp_error(inv('send-now',$m,array_merge($ms,array('reviewToken'=>'stale')),$manualDate))&&count($mail_calls)===0,'Send independently verifies review.');
@@ -111,5 +111,24 @@ check(inv('get',$mu)['state']==='sending'&&is_wp_error(inv('review-now',$mu,arra
 $future=invoice_order('manual-2027');$fr=inv('review-now',$future);inv('issue-now',$future,array('confirmed'=>true,'notPreviouslyInvoiced'=>true,'reviewToken'=>$fr['reviewToken']));
 check(!in_array($future['id'],inv('due',$future)['ids'],true),'Automatic cron excludes manual invoices even when due in 2027.');
 foreach(array(array('status'=>'aanvraag'),array('paidInStore'=>true),array('fromWebshop'=>true),array('paymentMethod'=>'store'),array('deliveryWindowType'=>'week'),array('cancelled'=>true)) as $bad)check(strik_invoice_eligible(array_merge($m,$bad),true)!=='','Manual still requires a definitive invoice-payable order and known dates.');
+// Logistics opt-in neither creates an invoice nor sends mail, and remains independent of draft edits.
+$log=invoice_order('route-opt-in',array('year'=>'2026','deliveryDate'=>'2026-12-07'));
+reset_mails();$seq=get_option('strik_b2b_invoice_sequence_2026',0);
+check(!inv('get',$log)['logisticsEnabled'],'Unreviewed invoice drafts do not automatically add deliveries.');
+check(inv('logistics',$log,array('enabled'=>true),$manualDate)['logisticsEnabled'],'Explicit route opt-in works before invoicing.');
+check(count($mail_calls)===0&&get_option('strik_b2b_invoice_sequence_2026',0)===$seq&&inv('get',$log)['state']==='draft','Route opt-in does not allocate or mail an invoice.');
+check(is_wp_error(inv('logistics',$log,array('enabled'=>false,'sourceHash'=>'stale'),$manualDate)),'Stale route toggle rejected.');
+check(!inv('logistics',$log,array('enabled'=>false),$manualDate)['logisticsEnabled'],'Route opt-in can be undone before invoicing.');
+check(inv('get',$m)['logisticsEnabled']&&is_wp_error(inv('logistics',$m,array('enabled'=>false),$manualDate)),'Issued invoice deliveries remain linked to logistics.');
+// Three digits are minimum padding: invoice 1000 never wraps or collides.
+$options['strik_b2b_invoice_sequence_2027']=998;
+foreach(array('STRI-2027-999','STRI-2027-1000') as $expected){
+    $edge=invoice_order('sequence-'.$expected);inv('schedule',$edge);
+    check(inv('issue',$edge)['snapshot']['number']===$expected,'Sequential number remains unique at three-digit boundary.');
+}
+$old=invoice_order('old-prefix');inv('schedule',$old);$prior=inv('issue',$old);
+$oldKey=strik_invoice_key($old['id']);$options[$oldKey]['snapshot']['number']='B2B-2027-00023';
+$seq=get_option('strik_b2b_invoice_sequence_2027',0);
+check(inv('issue',$old)['snapshot']['number']==='B2B-2027-00023'&&get_option('strik_b2b_invoice_sequence_2027',0)===$seq,'Already issued invoice numbers are immutable after prefix change.');
 $options['strik_holiday_seasons']['kerst:2026']['state']='closed';check(is_wp_error(inv('review-now',$retry,array(),$manualDate)),'Closed seasons cannot be invoiced manually.');
 echo "PASS invoices: automatic and manual review, eligibility, totals, VAT, due dates, PO, immutable identity, PDFs, accounting copies, concurrency and safe retries. No real emails sent.\n";

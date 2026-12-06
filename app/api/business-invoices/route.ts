@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   if (!hasFullAccess(profile)) return Response.json({ message: "Facturatie is beschikbaar voor management." }, { status: 403 });
   try {
     const input = await request.json();
-    if (!["preview", "review-now", "send-now", "schedule", "pause"].includes(input.action)) return Response.json({ message: "Ongeldige actie." }, { status: 400 });
+    if (!["preview", "review-now", "send-now", "schedule", "pause", "logistics"].includes(input.action)) return Response.json({ message: "Ongeldige actie." }, { status: 400 });
     if (input.action === "send-now") {
       if (input.confirmed !== true || input.notPreviouslyInvoiced !== true || typeof input.reviewToken !== "string") {
         return Response.json({ message: "Controleer en bevestig de factuur eerst." }, { status: 400 });
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
       const preview = await callBusinessInvoice({ action: "preview", id: input.id, sourceHash: input.sourceHash, draft: input.draft });
       await createBusinessInvoicePdf(preview.snapshot);
     }
-    const data = await callBusinessInvoice({ action: input.action, id: input.id, sourceHash: input.sourceHash, draft: input.draft, _actor: profile!.id });
+    const data = await callBusinessInvoice({ action: input.action, id: input.id, sourceHash: input.sourceHash, draft: input.draft, enabled: input.enabled, _actor: profile!.id });
     if (["preview", "review-now"].includes(input.action) && input.pdf === true) return pdfResponse(await createBusinessInvoicePdf(data.snapshot), "concept-factuur");
     return Response.json(data);
   } catch (e) { return Response.json({ message: e instanceof Error ? e.message : "Opslaan is mislukt." }, { status: 409 }); }

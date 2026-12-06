@@ -68,10 +68,10 @@ function manualRoute(options = {}) {
       if (input.action === 'review-now') return { snapshot: { number: 'CONCEPT' }, reviewToken: 'reviewed' };
       if (input.action === 'issue-now') {
         assert.equal(input.confirmed, true); assert.equal(input.notPreviouslyInvoiced, true);
-        return { snapshot: { number: 'B2B-2026-00001' }, reviewToken: 'issued', state: 'issued' };
+        return { snapshot: { number: 'STRI-2026-001' }, reviewToken: 'issued', state: 'issued' };
       }
       if (input.action === 'send-now') {
-        assert.equal(input.reviewToken, 'issued'); assert.equal(input.number, 'B2B-2026-00001');
+        assert.equal(input.reviewToken, 'issued'); assert.equal(input.number, 'STRI-2026-001');
         assert.equal(Buffer.from(input.pdf, 'base64').toString(), '%PDF-numbered');
         return { state: options.sendFailure ? 'failed' : 'sent', error: 'mail refused' };
       }
@@ -104,7 +104,7 @@ test('manual send rejects stale review and unrenderable PDFs before allocating a
 });
 test('manual send attaches the numbered PDF; sent retry never issues or emails again', async () => {
   const route = manualRoute(); assert.equal((await route.post({})).status, 200);
-  assert.deepEqual(route.calls, ['get', 'review-now', 'pdf:CONCEPT', 'issue-now', 'pdf:B2B-2026-00001', 'send-now', 'get']);
+  assert.deepEqual(route.calls, ['get', 'review-now', 'pdf:CONCEPT', 'issue-now', 'pdf:STRI-2026-001', 'send-now', 'get']);
   const retry = manualRoute({ alreadySent: true }); assert.equal((await retry.post({})).status, 200);
   assert.deepEqual(retry.calls, ['get']);
   const failed = manualRoute({ sendFailure: true }); assert.equal((await failed.post({})).status, 409);

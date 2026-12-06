@@ -34,10 +34,20 @@ export async function createBusinessInvoicePdf(invoice: InvoiceSnapshot): Promis
   const space = (height: number) => { if (y-height < 100) newPage(); };
   const block = (value: string, x: number, width: number, top: number, size=10, heavy=false) => { const wrapped=lines(value,width,size,heavy); wrapped.forEach((v,i)=>text(v,x,top-i*(size+4),size,heavy)); return wrapped.length*(size+4); };
   const right = (value: string, x: number, top: number, size=10, heavy=false) => text(value,x-(heavy?bold:regular).widthOfTextAtSize(value,size),top,size,heavy);
-  page.drawRectangle({ x:40,y:807,width:515,height:6,color:green });
-  text(invoice.number === "CONCEPT" ? "CONCEPTFACTUUR" : "FACTUUR",40,y-28,27,true);
-  const scale=68/Math.max(logo.width,logo.height); page.drawImage(logo,{x:480,y:720,width:logo.width*scale,height:logo.height*scale});
-  text(invoice.number,40,y-52,12,true); y-=100;
+  // Same familiar invoice structure, with Strik's original logo and house mint.
+  page.drawRectangle({ x:40,y:700,width:515,height:113,color:green });
+  const scale=88/Math.max(logo.width,logo.height);
+  page.drawImage(logo,{x:60,y:713,width:logo.width*scale,height:logo.height*scale});
+  page.drawLine({start:{x:288,y:715},end:{x:288,y:798},color:ink,thickness:1});
+  let sellerY=789;
+  sellerY-=block(invoice.seller.name,306,235,sellerY,11,true);
+  sellerY-=block(invoice.seller.address.replace(/\n/g," · "),306,235,sellerY,9);
+  sellerY-=block(`IBAN ${invoice.seller.iban}`,306,235,sellerY,9);
+  sellerY-=block(`KvK ${invoice.seller.kvk} · Btw ${invoice.seller.vatId}`,306,235,sellerY,8);
+  block(invoice.seller.email,306,235,sellerY,9);
+  text(invoice.number === "CONCEPT" ? "CONCEPTFACTUUR" : "FACTUUR",40,663,24,true);
+  if(invoice.number !== "CONCEPT") right(invoice.number,555,665,12,true);
+  y=630;
   text("FACTUUR AAN",40,y,9,true); text("LEVERING",310,y,9,true); y-=20;
   const leftHeight=block(`${invoice.billing.name}${invoice.contactName ? `\nT.a.v. ${invoice.contactName}` : ""}\n${invoice.billing.address}`,40,245,y,11);
   const rightHeight=block(`${invoiceDate(invoice.deliveryDate)}${invoice.deliveryDateEnd && invoice.deliveryDateEnd !== invoice.deliveryDate ? ` t/m ${invoiceDate(invoice.deliveryDateEnd)}` : ""} · ${invoice.deliveryMethod}\n${invoice.deliveryAddress}`,310,245,y,11);
@@ -59,12 +69,13 @@ export async function createBusinessInvoicePdf(invoice: InvoiceSnapshot): Promis
     }
     y-=Math.max(16, height-wrapped.length*14); rule(y+15);
   }
-  y-=16; space(110+invoice.billing.taxes.length*18);
+  const payment=`Graag betalen binnen 14 werkdagen, uiterlijk ${invoiceDate(invoice.dueDate)}, op ${invoice.seller.iban} ten name van ${invoice.seller.name}, onder vermelding van ${invoice.number}. Weekenden en officiële Nederlandse feestdagen tellen niet mee.`;
+  const paymentLines=lines(payment,515,10);
+  y-=16; space(22+invoice.billing.taxes.length*18+48+paymentLines.length*14+10);
   text("Totaal exclusief btw",310,y,10); right(invoiceEuro(invoice.billing.net),547,y,10); y-=22;
   for(const tax of invoice.billing.taxes) { text(`Btw ${tax.rate}% over ${invoiceEuro(tax.base)}`,310,y,10); right(invoiceEuro(tax.amount),547,y,10); y-=18; }
-  page.drawRectangle({x:300,y:y-19,width:255,height:35,color:green}); text("Totaal te betalen",310,y-5,11,true); right(invoiceEuro(invoice.billing.gross),547,y-5,14,true); y-=60;
-  const payment=`Graag betalen binnen 14 werkdagen, uiterlijk ${invoiceDate(invoice.dueDate)}, op ${invoice.seller.iban} ten name van ${invoice.seller.name}, onder vermelding van ${invoice.number}. Weekenden en officiële Nederlandse feestdagen tellen niet mee.`;
-  const paymentLines=lines(payment,515,10); space(paymentLines.length*14+10); block(payment,40,515,y);
+  page.drawRectangle({x:300,y:y-19,width:255,height:35,color:green}); text("Totaal te betalen",310,y-5,11,true); right(invoiceEuro(invoice.billing.gross),547,y-5,14,true); y-=48;
+  block(payment,40,515,y);
   const pages=pdf.getPages();
   pages.forEach((p,i)=>{ page=p; rule(82); text(invoice.seller.name,40,65,10,true); text(invoice.seller.address.replace(/\n/g," · "),40,50,9); text(`KvK ${invoice.seller.kvk} · Btw ${invoice.seller.vatId}`,40,36,9); text(invoice.seller.email,340,50,9); right(`${i+1} / ${pages.length}`,555,36,9); p.drawLine({start:{x:40,y:82},end:{x:555,y:82},color:grey,thickness:.3}); });
   pdf.setTitle(`Factuur ${invoice.number} - ${invoice.billing.name}`); pdf.setAuthor(invoice.seller.name);
