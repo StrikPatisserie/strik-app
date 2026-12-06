@@ -49,6 +49,14 @@ test('latest order changes flow through, cancellations disappear, and production
  const updated={...ccc,status:'akkoord',orderText:ccc.orderText.replace('08-12: 1 / 1 / 3 / 0 / 0 = 5','08-12: 2 / 1 / 3 / 0 / 0 = 6').replace('Totaal: 15 / 8 / 12 / 1 / 1 = 37','Totaal: 16 / 8 / 12 / 1 / 1 = 38')};
  const changed=cakes.specialCakeWeek([updated],'2026-12-07').days[0];assert.equal(changed.total,6);assert.equal(changed.provisional,false);
 });
+test('a dated pickup exception and pending size proposal stay on their own days',()=>{
+ const order={...ccc,deliveryDate:'2026-12-07',importantNotes:'Dinsdag t/m vrijdag vroeg afhalen.\nAfhalen 07-12: vanaf 10:00.\nMatenvoorstel 08-12: akkoord CCC nodig.',orderText:ccc.orderText.replace('08-12: 1','07-12: 0 / 0 / 0 / 1 / 0 = 1 taarten.\n08-12: 1').replace('Totaal: 15 / 8 / 12 / 1 / 1 = 37','Totaal: 15 / 8 / 12 / 2 / 1 = 38')};
+ const result=cakes.specialCakeWeek([order],'2026-12-07');assert.equal(result.notices.length,0);
+ const mon=result.days.find(d=>d.date==='2026-12-07'),tue=result.days.find(d=>d.date==='2026-12-08'),wed=result.days.find(d=>d.date==='2026-12-09');
+ assert.equal(mon.handoff,'Afhalen vanaf 10:00');assert(!mon.notes.includes('Matenvoorstel · akkoord CCC nodig'));
+ assert.equal(tue.handoff,'Vroeg afhalen · Malden');assert(tue.notes.includes('Matenvoorstel · akkoord CCC nodig'));assert(!wed.notes.includes('Matenvoorstel · akkoord CCC nodig'));
+ const invalid=cakes.specialCakeWeek([{...order,importantNotes:order.importantNotes.replace('10:00','25:90')}],'2026-12-07');assert(!invalid.days.some(d=>d.handoff.includes('25:90')));
+});
 const access=load('app/lib/auth/access.ts');
 const prodAccess=load('app/productie/access.ts',{'../lib/auth/access':access,'./planning':planning});
 function api(profile,fail=false){let reads=0;return{reads:()=>reads,route:load('app/api/productie/special-cakes/route.ts',{'@/app/lib/auth/session':{getCurrentProfile:async()=>profile},'@/app/productie/access':prodAccess,'@/app/productie/planning':planning,'@/app/productie/specialCakePlanning':cakes,'@/app/sinterklaas/sinterklaasServerApi':{loadProductionB2BOrders:async()=>{reads++;if(fail)throw Error('private upstream token');return[ccc,b2];}}})};}

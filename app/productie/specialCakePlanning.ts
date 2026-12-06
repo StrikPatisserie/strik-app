@@ -62,12 +62,17 @@ function relevant(order: SinterklaasB2BOrder, week: string, end: string) {
   return week.slice(0, 4) === order.year && (!weeks.length || weeks.includes(weekNumber(week)));
 }
 
-function operationalDetails(order: SinterklaasB2BOrder) {
+function operationalDetails(order: SinterklaasB2BOrder, date: string) {
   const text = `${order.deliveryAddress}\n${order.importantNotes}\n${order.orderText}`;
-  const time = text.match(/uiterlijk\s+(?:om\s+)?(\d{1,2}[:.]\d{2})/i)?.[1]?.replace(".", ":");
+  const generalText = text.replace(/^Afhalen \d{2}-\d{2}:.*$/gim, "");
+  const time = generalText.match(/uiterlijk\s+(?:om\s+)?(\d{1,2}[:.]\d{2})/i)?.[1]?.replace(".", ":");
   const pickup = /^afhalen/i.test(order.deliveryMethod);
-  const handoff = time ? `${pickup ? "Afhalen" : "Leveren"} uiterlijk ${time}` : pickup && /vroeg/i.test(text) ? "Vroeg afhalen · Malden" : `${pickup ? "Afhalen" : "Leveren"} · tijd afstemmen`;
+  const day = `${date.slice(8, 10)}-${date.slice(5, 7)}`;
+  // An explicit pickup exception applies only to its own day, never the whole order.
+  const pickupTime = text.match(new RegExp(`^Afhalen ${day}:\\s*(vanaf|uiterlijk)\\s+([01]?\\d|2[0-3]):([0-5]\\d)\\.?\\s*$`, "im"));
+  const handoff = pickup && pickupTime ? `Afhalen ${pickupTime[1].toLowerCase()} ${pickupTime[2].padStart(2, "0")}:${pickupTime[3]}` : time ? `${pickup ? "Afhalen" : "Leveren"} uiterlijk ${time}` : pickup && /vroeg/i.test(text) ? "Vroeg afhalen · Malden" : `${pickup ? "Afhalen" : "Leveren"} · tijd afstemmen`;
   const notes: string[] = [];
+  if (new RegExp(`^Matenvoorstel ${day}: akkoord CCC nodig\\.?$`, "im").test(text)) notes.push("Matenvoorstel · akkoord CCC nodig");
   // Explicit operational facts only: no whole free-text order, prices, contact or invoice fields.
   if (/oranje\s+marsepein/i.test(text)) notes.push("Oranje marsepein");
   if (/kersen-bitterkoekjes/i.test(text)) notes.push("Kersen-bitterkoekjesvulling");
@@ -100,8 +105,7 @@ export function specialCakeWeek(orders: SinterklaasB2BOrder[], week: string): Sp
         continue;
       }
       if (/geen levering op vrijdag/i.test(order.orderText) && table.some(day => new Date(`${day.date}T12:00:00Z`).getUTCDay() === 5)) throw Error("Vrijdag uitgesloten");
-      const details = operationalDetails(order);
-      for (const day of table) if (day.date >= week && day.date <= end && day.total > 0) result.days.push({ id: `${order.id}:${day.date}`, ...group, ...day, ...details, provisional: order.status !== "akkoord", done: order.productionDone, });
+      for (const day of table) if (day.date >= week && day.date <= end && day.total > 0) result.days.push({ id: `${order.id}:${day.date}`, ...group, ...day, ...operationalDetails(order, day.date), provisional: order.status !== "akkoord", done: order.productionDone, });
     } catch {
       if (relevant(order, week, end)) result.notices.push({ id: order.id, ...group, message: "Dagverdeling controleren in B2B · aantallen of data zijn niet eenduidig. Niet in de dagtotalen." });
     }
