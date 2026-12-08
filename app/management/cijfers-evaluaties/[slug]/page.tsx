@@ -29,6 +29,7 @@ import { getCustomHolidayEvaluation } from "../customEvaluationData";
 import EvaluationDocumentEditor from "./EvaluationDocumentEditor";
 import EvaluationPrintButton from "./EvaluationPrintButton";
 import EvaluationRecipeLinks from "./EvaluationRecipeLinks";
+import EvaluationFiles from "./EvaluationFiles";
 
 export const dynamic = "force-dynamic";
 
@@ -36,14 +37,6 @@ export function generateStaticParams() {
   return holidayEvaluations.map((holiday) => ({
     slug: holiday.slug,
   }));
-}
-
-function EmptyState({ label }: Readonly<{ label: string }>) {
-  return (
-    <div className="border border-dashed border-[#d8d0c5] bg-[#faf8f5] px-3 py-3 text-center text-xs font-bold text-[#8b8278]">
-      {label}
-    </div>
-  );
 }
 
 function formatCount(value: number) {
@@ -277,7 +270,6 @@ export default async function ManagementHolidayEvaluationPage({
     seasonDefinition ? readSeasonFiles(seasonDefinition.id, Number(holiday.year)) : Promise.resolve([]),
   ]);
   const seasonHref = seasonDefinition ? `/feestdagen/${seasonDefinition.id}?jaar=${holiday.year}` : null;
-  const documentsHref = seasonDefinition ? `/feestdagen/${seasonDefinition.id}/documenten?jaar=${holiday.year}` : null;
   const files = [...holiday.files, ...seasonFiles.map(f => ({ title: f.name, kind: f.name.split('.').at(-1)?.toUpperCase() || 'BESTAND', detail: 'Bewaard bij deze editie', href: `/api/feestdagen/bestanden/${f.id}`, size: `${Math.max(1, Math.round(f.size / 1024))} kB` }))];
   const pageTitle = `${holiday.title} ${holiday.year}`;
   const recipeSummary = recipeFinancialSummary(recipeLinks);
@@ -374,42 +366,7 @@ export default async function ManagementHolidayEvaluationPage({
         {report ? <details className="rounded-2xl bg-white/95 p-4"><summary className="cursor-pointer font-bold text-base">Volledige evaluatie, tips en eigen notities</summary><div className="mt-4"><EvaluationDocumentEditor slug={holiday.slug} document={document} /></div></details> : <EvaluationDocumentEditor slug={holiday.slug} document={document} />}
 
         {files.length || holiday.group === "feestdag" ? (
-          <section id="bestanden" className="rounded-xl border border-[#e5ded5] bg-white shadow-sm">
-            <details open>
-              <summary className="evaluation-summary flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-sm font-black text-[#1a1815]">
-                <span>Bestanden</span>
-                <span className="text-[0.62rem] text-[#756d64]">
-                  {files.length} gekoppeld
-                </span>
-              </summary>
-              {documentsHref && <p className="px-4 pb-3 text-sm"><Link className="font-semibold underline underline-offset-2" href={documentsHref}>Bestand toevoegen, bijvoorbeeld de over-lijst →</Link><span className="mt-1 block text-xs text-[#625b53]">Dit zijn dezelfde documenten als bij {holiday.title} {holiday.year}.</span></p>}
-              <div className="grid gap-1.5 border-t border-[#e5ded5] p-2.5 sm:grid-cols-2">
-                {files.length ? (
-                  files.map((file) => (
-                    <Link
-                      key={file.href}
-                      href={file.href}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="grid grid-cols-[2rem_1fr_auto] items-center gap-2 border border-[#eee7de] bg-[#faf8f5] px-2 py-1.5"
-                    >
-                      <span className="flex h-7 w-7 items-center justify-center bg-[#ecf4ed] text-[0.55rem] font-black text-[#36533a]">
-                        {file.kind}
-                      </span>
-                      <span className="min-w-0 break-words text-sm font-black text-[#1a1815]">
-                        {file.title}
-                      </span>
-                      <span className="text-[0.58rem] font-black text-[#8b8278]">
-                        {file.size}
-                      </span>
-                    </Link>
-                  ))
-                ) : (
-                  <EmptyState label="Nog geen bestanden gekoppeld." />
-                )}
-              </div>
-            </details>
-          </section>
+          <EvaluationFiles files={files} season={seasonDefinition?.id} year={Number(holiday.year)} />
         ) : null}
       </div>
     </StrikShell>
