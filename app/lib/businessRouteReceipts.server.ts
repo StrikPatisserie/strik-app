@@ -15,6 +15,6 @@ export async function readBusinessRouteReceipts(date: string) {
     if (data.orders.some((order: Record<string, unknown>) => typeof order.invoiceViaApp !== "boolean")) throw Error("Missing invoice projection");
     return { ...businessRouteReceipts(data.orders, date), available: true };
   } catch {
-    return { available: false, receipts: [], warnings: ["B2B-bezorgingen konden niet worden opgehaald. Controleer de B2B-lijst vóór vertrek en probeer opnieuw."] };
+    return { available: false, receipts: [], valueExclusions: [], warnings: ["B2B-bezorgingen konden niet worden opgehaald. Controleer de B2B-lijst vóór vertrek en probeer opnieuw."] };
   }
 }

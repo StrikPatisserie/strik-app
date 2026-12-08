@@ -1,6 +1,7 @@
 "use client";
 
 import { mergeBusinessRouteReceipts } from "../../lib/businessRouteReceipts";
+import { isBusinessReceiptForValue, type BusinessValueExclusion } from "../../lib/businessReceiptValue";
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {roadLegMinutes,roadStopAddress,renameRoadPoint,routeFingerprint,DEPOT_ID,NEW_STOP_ID,type AddressLocation,type RoadRoute,type SmartStopInsertion} from "./roadRouting";
@@ -107,6 +108,8 @@ type DayPlan = {
   batchLabel: string;
   orderCount: number;
   orderValue: number;
+  /** Displayed bon value excludes B2B; operational load keeps the full value. */
+  bonValue?: number;
   orderPressure: string;
   iceTubs: number;
   tempexBoxes: number;
@@ -1193,13 +1196,18 @@ function buildDayPlan(
 
 function dayPlanWithReceiptTotals(
   plan: DayPlan,
-  receipts: ReceiptSummary[]
+  receipts: ReceiptSummary[],
+  businessOrders: BusinessValueExclusion[] = []
 ): DayPlan {
   const orderValue = receipts
     .filter(
       (receipt) =>
         !receipt.tags.includes("intern") && !receipt.tags.includes("ijs")
     )
+    .reduce((total, receipt) => total + (receipt.value || 0), 0);
+  const bonValue = receipts
+    .filter(receipt => !receipt.tags.includes("intern") && !receipt.tags.includes("ijs")
+      && !isBusinessReceiptForValue(receipt, businessOrders))
     .reduce((total, receipt) => total + (receipt.value || 0), 0);
   const orderCount = receipts.length;
   const iceTubs = calculateIceTubTotal(receipts);
@@ -1214,6 +1222,7 @@ function dayPlanWithReceiptTotals(
     ...plan,
     orderCount,
     orderValue,
+    bonValue,
     orderPressure,
     iceTubs,
     tempexBoxes: Math.ceil(iceTubs / 3),
@@ -1248,8 +1257,8 @@ function buildStats(
   return [
     {
       label: "Bonwaarde",
-      value: formatCompactCurrency(plan.orderValue),
-      alert: showPressureSignals && plan.orderValue >= 2500,
+      value: formatCompactCurrency(plan.bonValue ?? plan.orderValue),
+      alert: showPressureSignals && (plan.bonValue ?? plan.orderValue) >= 2500,
     },
     {
       label: "Pakbonnen",
@@ -9787,7 +9796,7 @@ export default function BakkerijLogistiekDashboard() {
   const [dateState, setDateState] = useState<DateState>(createDateState);
   const [fileSnapshot, setFileSnapshot] = useState<FileSnapshot | null>(null);
   const [importedBatch, setImportedBatch] = useState<LogisticsBatch | null>(null);
-  const [businessData, setBusinessData] = useState<{date: string; receipts: LogisticsReceipt[]; warnings: string[]; available: boolean}>({date:"",receipts:[],warnings:[],available:false});
+  const [businessData, setBusinessData] = useState<{date: string; receipts: LogisticsReceipt[]; valueExclusions: BusinessValueExclusion[]; warnings: string[]; available: boolean}>({date:"",receipts:[],valueExclusions:[],warnings:[],available:false});
   const [batchByDate, setBatchByDate] = useState<
     Record<string, LogisticsBatch | null>
   >({});
@@ -9921,8 +9930,8 @@ export default function BakkerijLogistiekDashboard() {
     ]
   );
   const operationalPlan = useMemo(
-    () => dayPlanWithReceiptTotals(selectedPlan, receiptSummaries),
-    [receiptSummaries, selectedPlan]
+    () => dayPlanWithReceiptTotals(selectedPlan, receiptSummaries, activeBusinessData?.valueExclusions),
+    [receiptSummaries, selectedPlan, activeBusinessData]
   );
   const logisticsReceiptSummaries = useMemo(
     () =>
@@ -10292,6 +10301,7 @@ export default function BakkerijLogistiekDashboard() {
         const data = (await response.json()) as {
           batch?: LogisticsBatch | null;
           businessReceipts?: LogisticsReceipt[];
+          businessValueExclusions?: BusinessValueExclusion[];
           businessWarnings?: string[];
           businessAvailable?: boolean;
           dayFeedback?: DayFeedbackSummary | null;
@@ -10327,6 +10337,9 @@ export default function BakkerijLogistiekDashboard() {
           receipts: data.businessAvailable === true
             ? data.businessReceipts || []
             : current.date === dateState.selectedDate ? current.receipts : [],
+          valueExclusions: data.businessAvailable === true
+            ? data.businessValueExclusions || []
+            : current.date === dateState.selectedDate ? current.valueExclusions : [],
           warnings: data.businessWarnings || [],
           available: data.businessAvailable === true,
         }));

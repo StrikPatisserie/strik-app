@@ -1,6 +1,7 @@
 import type { LogisticsReceipt } from "../bakkerij/logistiek/logisticsTypes";
 import { businessDeliveriesForWeek } from "./businessOrderDeliveries";
 import { cakeDailyTable } from "../productie/specialCakePlanning";
+import { businessValueExclusions } from "./businessReceiptValue";
 
 /** A delivery projection only: invoice addresses, amounts and email never reach logistics. */
 export function businessRouteReceipts(raw: unknown[], date: string) {
@@ -34,7 +35,7 @@ export function businessRouteReceipts(raw: unknown[], date: string) {
       note: order.packaging, customerNote: order.packaging,
       internalNote: "Factuur via Strik-app · geen Bake-it-bon nodig", lines });
   }
-  return { receipts, warnings };
+  return { receipts, warnings, valueExclusions: businessValueExclusions(raw, date) };
 }
 
 const normalized = (value: string) => value.toLocaleLowerCase("nl-NL").replace(/\b(?:b\.?v\.?|n\.?v\.?)\b/g, "").replace(/[^\p{L}\p{N}]/gu, "");

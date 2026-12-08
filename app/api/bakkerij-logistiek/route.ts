@@ -106,6 +106,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       businessReceipts: business.receipts,
+      businessValueExclusions: business.valueExclusions,
       businessWarnings: business.warnings,
       businessAvailable: business.available,
       batch: batch ? withCatalogArticleNumbers({ ...batch, receipts: batch.receipts.map(normalizeReceiptDelivery) }) : null,

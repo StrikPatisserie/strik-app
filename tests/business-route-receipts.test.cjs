@@ -3,7 +3,8 @@ const fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript');
 function load(file,imports={},globals={}){const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,URL,AbortSignal,...globals,require:name=>imports[name]||{}});return exports;}
 const dates=load('app/lib/businessOrderDeliveries.ts',{'./businessSeasons':load('app/lib/businessSeasons.ts')});
 const cake=load('app/productie/specialCakePlanning.ts');
-const model=load('app/lib/businessRouteReceipts.ts',{'./businessOrderDeliveries':dates,'../productie/specialCakePlanning':cake});
+const values=load('app/lib/businessReceiptValue.ts',{'./businessOrderDeliveries':dates});
+const model=load('app/lib/businessRouteReceipts.ts',{'./businessOrderDeliveries':dates,'../productie/specialCakePlanning':cake,'./businessReceiptValue':values});
 const order=(extra={})=>({id:'pro-rail',customerName:'ProRail BV',year:'2026',status:'akkoord',invoiceViaApp:true,deliveryDate:'2026-12-07',deliveryWindowType:'date',deliveryMethod:'Bezorgen',deliveryAddress:'Van Schaeck Mathonsingel 4, 6512 AN Nijmegen',orderText:'200× bonbondoosjes · € 8,30',invoiceInfo:'PRIVATE',customerEmail:'PRIVATE',importantNotes:'PRIVATE',...extra});
 test('Monday ProRail delivery is available without a Bake-it batch, never Tuesday or for pickup',()=>{
 const result=model.businessRouteReceipts([order()],'2026-12-07');assert.equal(result.receipts.length,1);assert.equal(result.receipts[0].fulfillment,'bezorgen');assert.ok(!JSON.stringify(result).includes('PRIVATE'));assert.ok(!JSON.stringify(result).includes('8,30'));assert.equal(model.businessRouteReceipts([order()],'2026-12-08').receipts.length,0);
