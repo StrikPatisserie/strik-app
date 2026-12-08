@@ -1,7 +1,7 @@
 import type { SinterklaasB2BOrder } from "../sinterklaas/types";
 import { addDays, weekNumber } from "./planning";
 
-export type CakeColour = "yellow" | "orange" | "green";
+export type CakeColour = "yellow" | "orange" | "green" | "purple";
 export type SpecialCakeDay = {
   id: string; customer: string; colour: CakeColour; date: string;
   sizes: { size: string; quantity: number }[]; total: number;
@@ -14,6 +14,7 @@ function family(order: SinterklaasB2BOrder): { customer: string; colour: CakeCol
   if (/\bccc\s+projects\b/i.test(order.customerName)) return { customer: "CCC", colour: "yellow" };
   if (/\bb2works\b/i.test(order.customerName)) return { customer: "B2Works", colour: "orange" };
   if (/\bmilien\b/i.test(order.contactName) && /\bsint\s*anna\b/i.test(order.customerName)) return { customer: "Milien Phan", colour: "green" };
+  if (/\bvan\s+eldik\b/i.test(order.customerName) && /\bmarsepeintaart(?:en)?\b/i.test(order.orderText)) return { customer: "Van Eldik", colour: "purple" };
   return null;
 }
 
@@ -82,6 +83,9 @@ function operationalDetails(order: SinterklaasB2BOrder, date: string) {
   if (/vestigingslabel/i.test(text)) notes.push("Vestigingslabel en kaartje per taart");
   if (/vulling\/afwerking.*ontbreken/i.test(text)) notes.push("Vulling, afwerking en logo/tekst nog afstemmen");
   if (/25p.*capaciteit|capaciteit.*25p/i.test(text)) notes.push("Capaciteit voor bijzondere formaten controleren");
+  if (/\bchipolata(?:vulling)?\b/i.test(order.orderText)) notes.push("Chipolatavulling");
+  if (/standaard groene XMAS-uitvoering/i.test(order.orderText)) notes.push("Groene XMAS-marsepein · eventuele andere kleur nog afstemmen");
+  if (/voorlopig zonder logo/i.test(order.logo)) notes.push("Voorlopig zonder logo · eventuele print nog afstemmen");
   return { handoff, location: pickup ? order.deliveryMethod : order.deliveryAddress.split(/\r?\n/).slice(0, 3).join(" · "), notes };
 }
 

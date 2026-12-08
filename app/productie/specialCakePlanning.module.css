@@ -4,6 +4,7 @@
 .yellow { --accent: #e6c138; --tint: #fff8d8; }
 .orange { --accent: #de965a; --tint: #fff0e2; }
 .green { --accent: #92ae86; --tint: #edf3e9; }
+.purple { --accent: #a27a8e; --tint: #f5eef2; }
 .card summary { display: block; cursor: pointer; list-style: none; padding: 9px; }
 .card summary::-webkit-details-marker { display: none; }
 .card summary:focus-visible { outline: 2px solid #284b3a; outline-offset: 3px; border-radius: 7px; }

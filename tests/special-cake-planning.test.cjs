@@ -58,6 +58,28 @@ test('a dated pickup exception and pending size proposal stay on their own days'
  const invalid=cakes.specialCakeWeek([{...order,importantNotes:order.importantNotes.replace('10:00','25:90')}],'2026-12-07');assert(!invalid.days.some(d=>d.handoff.includes('25:90')));
 });
 const access=load('app/lib/auth/access.ts');
+test('Van Eldik shows the quoted cakes once on each delivery date, with operational details only',()=>{
+ const order={...base,id:'eldik',customerName:'Van Eldik & Van Eldik Notarissen',deliveryDate:'2026-12-16',deliveryDateEnd:'2026-12-17',deliveryMethod:'Bezorgen',deliveryAddress:'Van Eldik\nRijksweg 66\n6581 EP Malden',importantNotes:'Logo €4 nog navragen. private@example.invalid',logo:'Voorlopig zonder logo geoffreerd.',orderText:`31 × Xmas marsepeintaart 6–8 personen · chipolata · € 22,66 p.s. ex btw · € 702,46
+Alle taarten met chipolatavulling in de standaard groene XMAS-uitvoering.
+Volgorde aantallen: 6–8p = totaal taarten.
+Wo 16-12: 16 = 16 taarten.
+Do 17-12: 15 = 15 taarten.
+Totaal: 31 = 31 taarten.`};
+ const week=cakes.specialCakeWeek([order],'2026-12-14');
+ assert.equal(week.notices.length,0);
+ assert.deepEqual(JSON.parse(JSON.stringify(week.days.map(d=>({date:d.date,total:d.total,sizes:d.sizes})))),[
+  {date:'2026-12-16',total:16,sizes:[{size:'6–8p',quantity:16}]},
+  {date:'2026-12-17',total:15,sizes:[{size:'6–8p',quantity:15}]},
+ ]);
+ assert(week.days.every(d=>d.customer==='Van Eldik'&&d.colour==='purple'&&d.provisional));
+ assert(week.days.every(d=>d.notes.includes('Chipolatavulling')&&d.notes.some(n=>n.includes('Groene XMAS'))&&d.notes.some(n=>n.includes('zonder logo'))));
+ assert(week.days.every(d=>d.handoff==='Leveren · tijd afstemmen'));
+ assert(!JSON.stringify(week).includes('€'));assert(!JSON.stringify(week).includes('private@example.invalid'));
+ assert.equal(cakes.specialCakeWeek([order],'2026-12-07').days.length,0);
+ assert.equal(cakes.specialCakeWeek([{...order,cancelled:true}],'2026-12-14').days.length,0);
+ assert(cakes.specialCakeWeek([{...order,status:'akkoord'}],'2026-12-14').days.every(d=>!d.provisional));
+ assert.equal(cakes.specialCakeWeek([{...order,orderText:'31 kerststollen'}],'2026-12-14').days.length,0);
+});
 const prodAccess=load('app/productie/access.ts',{'../lib/auth/access':access,'./planning':planning});
 function api(profile,fail=false){let reads=0;return{reads:()=>reads,route:load('app/api/productie/special-cakes/route.ts',{'@/app/lib/auth/session':{getCurrentProfile:async()=>profile},'@/app/productie/access':prodAccess,'@/app/productie/planning':planning,'@/app/productie/specialCakePlanning':cakes,'@/app/sinterklaas/sinterklaasServerApi':{loadProductionB2BOrders:async()=>{reads++;if(fail)throw Error('private upstream token');return[ccc,b2];}}})};}
 test('production endpoint checks permissions before source reads and returns only projected production fields',async()=>{
