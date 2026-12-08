@@ -1,3 +1,4 @@
+import { HOLIDAYS } from '@/app/feestdagen/model';
 import Link from "next/link";
 import DepartmentHub from "../../DepartmentHub";
 import { strikIcons } from "../../StrikUI";
@@ -106,7 +107,7 @@ export default async function ManagementCijfersEvaluatiesPage({
       feastDayIconStyles[baseSlug] || defaultFeastDayIconStyle;
 
     return {
-      href: `/management/cijfers-evaluaties/${holiday.slug}?jaar=${selectedYear}`,
+      href: HOLIDAYS.some(h => h.slug === baseSlug) ? `/feestdagen/${HOLIDAYS.find(h => h.slug === baseSlug)!.id}/evaluatie?jaar=${selectedYear}` : `/management/cijfers-evaluaties/${holiday.slug}?jaar=${selectedYear}`,
       title: holiday.title,
       description: holiday.periodLabel || "",
       icon: holiday.icon,

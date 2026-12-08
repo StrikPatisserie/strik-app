@@ -1,3 +1,7 @@
+import { requireAdminProfile } from '@/app/lib/auth/session';
+import { readSeasonFiles } from '@/app/feestdagen/assortment.server';
+import { getEvaluationReport } from '../report.server';
+import EvaluationReportView from './EvaluationReportView';
 import { getSeasonArchive } from "@/app/feestdagen/server";
 import { HOLIDAYS } from "@/app/feestdagen/model";
 import SeasonArchivePanel from "@/app/feestdagen/SeasonArchivePanel";
@@ -248,6 +252,7 @@ export default async function ManagementHolidayEvaluationPage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
+  await requireAdminProfile();
   const { slug } = await params;
   const holiday =
     getHolidayEvaluation(slug) || (await getCustomHolidayEvaluation(slug));
@@ -267,7 +272,14 @@ export default async function ManagementHolidayEvaluationPage({
     ]);
   const seasonDefinition = HOLIDAYS.find(h => `${h.slug}-${holiday.year}` === holiday.slug);
   const seasonArchive = seasonDefinition ? await getSeasonArchive(seasonDefinition.id, Number(holiday.year)) : null;
-  const pageTitle = holiday.title;
+  const [report, seasonFiles] = await Promise.all([
+    getEvaluationReport(holiday.slug),
+    seasonDefinition ? readSeasonFiles(seasonDefinition.id, Number(holiday.year)) : Promise.resolve([]),
+  ]);
+  const seasonHref = seasonDefinition ? `/feestdagen/${seasonDefinition.id}?jaar=${holiday.year}` : null;
+  const documentsHref = seasonDefinition ? `/feestdagen/${seasonDefinition.id}/documenten?jaar=${holiday.year}` : null;
+  const files = [...holiday.files, ...seasonFiles.map(f => ({ title: f.name, kind: f.name.split('.').at(-1)?.toUpperCase() || 'BESTAND', detail: 'Bewaard bij deze editie', href: `/api/feestdagen/bestanden/${f.id}`, size: `${Math.max(1, Math.round(f.size / 1024))} kB` }))];
+  const pageTitle = `${holiday.title} ${holiday.year}`;
   const recipeSummary = recipeFinancialSummary(recipeLinks);
   const recipeMargin =
     recipeSummary.netRevenue > 0
@@ -286,9 +298,14 @@ export default async function ManagementHolidayEvaluationPage({
   return (
     <StrikShell
       extraWide
-      backHref={`/management/cijfers-evaluaties?jaar=${holiday.year}`}
+      backHref={seasonHref || `/management/cijfers-evaluaties?jaar=${holiday.year}`}
     >
-      <div className="evaluation-print-report space-y-2.5">
+      <div className="evaluation-print-report mx-auto max-w-[90rem] space-y-4 text-[#302d29]">
+        <nav aria-label="Kruimelpad" className="flex flex-wrap gap-2 text-sm evaluation-no-print">
+          {seasonHref && <><Link className="underline underline-offset-2" href={seasonHref}>{holiday.title} {holiday.year}</Link><span aria-hidden="true">/</span></>}
+          <span>Evaluatie</span>
+          <Link className="ml-auto underline underline-offset-2" href={`/management/cijfers-evaluaties?jaar=${holiday.year}`}>Alle evaluaties</Link>
+        </nav>
         <header className="flex flex-wrap items-center gap-2 px-0.5 py-0.5">
           <div className="flex min-w-0 items-center gap-1.5">
             <span
@@ -306,13 +323,13 @@ export default async function ManagementHolidayEvaluationPage({
             <span className="min-w-0">
               <h1
                 className="truncate font-black leading-tight text-[#49342d]"
-                style={{ fontSize: "0.82rem" }}
+                style={{ fontSize: "1.5rem" }}
               >
                 {pageTitle}
               </h1>
               {holiday.periodLabel ? (
                 <span className="mt-0.5 block text-[0.58rem] font-medium italic text-[#71685f]">
-                  {holiday.periodLabel}
+                  {report?.period || holiday.periodLabel}
                 </span>
               ) : null}
             </span>
@@ -320,7 +337,8 @@ export default async function ManagementHolidayEvaluationPage({
           <EvaluationPrintButton />
         </header>
 
-        {summaryMetrics.length ? (
+        {report && <><p className="text-sm font-medium">{report.status}</p><EvaluationReportView report={report} /></>}
+        {!report && summaryMetrics.length ? (
           <section className="grid grid-cols-2 overflow-hidden rounded-[1.35rem] border border-[#8d657a] bg-[#a27a8e] shadow-md sm:grid-cols-4">
             {summaryMetrics.map(([label, value], index) => (
               <div
@@ -345,6 +363,7 @@ export default async function ManagementHolidayEvaluationPage({
           <SpeculaasArchivePanel check={speculaasArchiveCheck} />
         ) : null}
 
+        {report && <p className="px-1 text-sm leading-relaxed">Receptberekening: alleen de gekoppelde producten. Verpakking, arbeid, onverkochte productie en overige kosten zijn nog niet volledig meegerekend.</p>}
         <EvaluationRecipeLinks
           slug={holiday.slug}
           initialLinks={recipeLinks}
@@ -352,20 +371,21 @@ export default async function ManagementHolidayEvaluationPage({
         />
 
         {seasonArchive && <SeasonArchivePanel archive={seasonArchive} />}
-        <EvaluationDocumentEditor slug={holiday.slug} document={document} />
+        {report ? <details className="rounded-2xl bg-white/95 p-4"><summary className="cursor-pointer font-bold text-base">Volledige evaluatie, tips en eigen notities</summary><div className="mt-4"><EvaluationDocumentEditor slug={holiday.slug} document={document} /></div></details> : <EvaluationDocumentEditor slug={holiday.slug} document={document} />}
 
-        {holiday.files.length || holiday.group === "feestdag" ? (
+        {files.length || holiday.group === "feestdag" ? (
           <section id="bestanden" className="rounded-xl border border-[#e5ded5] bg-white shadow-sm">
-            <details>
+            <details open>
               <summary className="evaluation-summary flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-sm font-black text-[#1a1815]">
                 <span>Bestanden</span>
                 <span className="text-[0.62rem] text-[#756d64]">
-                  {holiday.files.length} gekoppeld
+                  {files.length} gekoppeld
                 </span>
               </summary>
+              {documentsHref && <p className="px-4 pb-3 text-sm"><Link className="font-semibold underline underline-offset-2" href={documentsHref}>Bestand toevoegen, bijvoorbeeld de over-lijst →</Link><span className="mt-1 block text-xs text-[#625b53]">Dit zijn dezelfde documenten als bij {holiday.title} {holiday.year}.</span></p>}
               <div className="grid gap-1.5 border-t border-[#e5ded5] p-2.5 sm:grid-cols-2">
-                {holiday.files.length ? (
-                  holiday.files.map((file) => (
+                {files.length ? (
+                  files.map((file) => (
                     <Link
                       key={file.href}
                       href={file.href}
@@ -376,7 +396,7 @@ export default async function ManagementHolidayEvaluationPage({
                       <span className="flex h-7 w-7 items-center justify-center bg-[#ecf4ed] text-[0.55rem] font-black text-[#36533a]">
                         {file.kind}
                       </span>
-                      <span className="min-w-0 truncate text-[0.68rem] font-black text-[#1a1815]">
+                      <span className="min-w-0 break-words text-sm font-black text-[#1a1815]">
                         {file.title}
                       </span>
                       <span className="text-[0.58rem] font-black text-[#8b8278]">

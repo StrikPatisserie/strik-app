@@ -162,9 +162,10 @@ function EvaluationTextCard({
       {isOpen ? (
         children
       ) : (
-        <p className="mt-1.5 line-clamp-5 whitespace-pre-line text-[0.74rem] font-normal leading-relaxed text-[#493f38]">
-          {value || "Nog geen tekst ingevuld."}
-        </p>
+        <div className="mt-3 text-sm leading-relaxed text-[#493f38]">
+          <p className="whitespace-pre-line">{value.length > 450 ? `${value.slice(0, 450)}…` : value || "Nog geen tekst ingevuld."}</p>
+          {value.length > 450 && <details className="mt-3"><summary className="cursor-pointer font-semibold underline underline-offset-2">Lees de volledige tekst</summary><p className="mt-3 whitespace-pre-wrap">{value}</p></details>}
+        </div>
       )}
     </article>
   );
