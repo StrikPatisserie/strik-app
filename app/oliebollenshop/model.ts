@@ -17,6 +17,7 @@ export type Order = {
   status: 'open' | 'collected' | 'cancelled'; source: 'online' | 'winkel';
   createdAt: string; updatedAt: string; collectedAt: string | null; pickupHours: string; slot: string;
   mailId: string; mailStatus: 'pending' | 'sent' | 'failed' | 'uncertain' | 'none';
+  reminderStatus?: 'sent' | 'failed' | 'uncertain'; reminderSentAt?: string | null; reminderAttempts?: number;
 };
 export type StockEvent = { id: string; at: string; actor: string; kind: string; description: string };
 export type StoreState = {

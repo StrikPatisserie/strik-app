@@ -38,6 +38,7 @@ const PUBLIC_API_PATHS = new Set([
   "/api/business-folder-quote",
   "/api/lettershop/checkout",
   "/api/oliebollenshop/checkout",
+  "/api/oliebollenshop/reminders",
   "/api/lettershop/mail-retry",
   "/api/bakkerij-logistiek",
   "/api/bakkerij-logistiek/import",

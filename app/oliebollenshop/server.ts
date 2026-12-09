@@ -36,7 +36,16 @@ export const mailConfigured = () => Boolean((process.env.WORDPRESS_MEDIA_USERNAM
 export async function sendOrderConfirmation(year: number, store: string, id: string) {
   const state = await readStore(year, store), order = state.orders.find(o => o.id === id);
   if (!order || order.status !== 'open' || !order.email || ['sent', 'none', 'uncertain'].includes(order.mailStatus)) return order?.mailStatus ?? 'none';
-  let status: Order['mailStatus'] = 'failed';
+  const status = await sendShopMail(order.mailId, order.email, orderMail(order, state));
+  await mutateStore(year, store, null, before => {
+    const current = before.orders.find(o => o.id === id);
+    if (!current || current.mailStatus === 'sent' || current.mailStatus === 'uncertain') return before;
+    return { ...before, revision: before.revision + 1, orders: before.orders.map(o => o.id === id ? { ...o, mailStatus: status } : o) };
+  });
+  return status;
+}
+export async function sendShopMail(id: string, email: string, content: { subject: string; html: string }) {
+  let status: 'sent' | 'failed' | 'uncertain' = 'failed';
   try {
     if (!mailConfigured()) throw new Error('Mail niet ingesteld.');
     const username = process.env.WORDPRESS_MEDIA_USERNAME || process.env.WORDPRESS_USERNAME;
@@ -46,16 +55,11 @@ export async function sendOrderConfirmation(year: number, store: string, id: str
     const response = await fetch('https://strik-patisserie.nl/wp-json/strik/v1/wedding-appointments/mail', {
       method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(15000),
       headers: { 'Content-Type': 'application/json', Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}` },
-      body: JSON.stringify({ id: order.mailId, template: 'CUSTOMER_REMINDER', email: order.email, ...orderMail(order, state) }),
+      body: JSON.stringify({ id, template: 'CUSTOMER_REMINDER', email, subject: content.subject, html: content.html }),
     });
     const data = await response.json();
     status = response.ok && data.sent === true ? 'sent' : response.status === 409 && ['wedding_mail_uncertain', 'wedding_mail_changed'].includes(data.code) ? 'uncertain' : 'failed';
   } catch { status = 'failed'; }
-  await mutateStore(year, store, null, before => {
-    const current = before.orders.find(o => o.id === id);
-    if (!current || current.mailStatus === 'sent' || current.mailStatus === 'uncertain') return before;
-    return { ...before, revision: before.revision + 1, orders: before.orders.map(o => o.id === id ? { ...o, mailStatus: status } : o) };
-  });
   return status;
 }
 export async function rateLimit(request: Request) {

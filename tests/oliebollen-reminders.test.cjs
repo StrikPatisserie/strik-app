@@ -1,0 +1,137 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+const { randomUUID } = require('node:crypto');
+function loader(file, stubs = {}, cache = {}, env = {}) {
+  file = path.resolve(file); if (cache[file]) return cache[file];
+  const exports = {}; cache[file] = exports;
+  const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  vm.runInNewContext(code, { exports, URL, Request, Response, Buffer, Date: stubs.Date || Date, Intl, AbortSignal, structuredClone, setTimeout, process: { env }, fetch: stubs.fetch || fetch, require(name) {
+    if (name in stubs) return stubs[name]; if (name === 'server-only') return {};
+    if (name.startsWith('.')) return loader(path.resolve(path.dirname(file), name + '.ts'), stubs, cache, env);
+    return require(name);
+  } }, { filename: file }); return exports;
+}
+const m = loader('app/oliebollenshop/model.ts');
+const rules = loader('app/oliebollenshop/reminders.ts');
+const mail = loader('app/oliebollenshop/mail.ts');
+const sendingTime = new Date('2026-12-30T19:15:00Z');
+const config = { ...m.emptyConfig(2026), enabled: true };
+function state(store = 'lent', patch = {}) {
+  const s = m.addOrder(m.emptyStore(2026, store), { name: 'Testklant <test>', email: 'reminder@example.invalid', phone: '0612345678', quantities: { naturel: 5, rozijnen: 5, appelbeignet: 4 }, slot: '10-12', bonusProductId: 'rozijnen' }, config, { id: randomUUID(), mailId: randomUUID(), fingerprint: randomUUID(), source: 'online', actor: 'Test', at: '2026-12-30T18:59:00Z' });
+  Object.assign(s.orders[0], patch); return s;
+}
+class StoreError extends Error { constructor(status) { super('Storage unavailable'); this.status = status; } }
+function harness(initial = [state()], options = {}) {
+  const data = new Map(initial.map(s => [`oliebollen:orders:2026:${s.store}`, structuredClone(s)]));
+  const calls = [], receipts = new Map(); let delivered = 0, collisions = 0;
+  const stubs = {
+    '../lib/supabase/admin': { createAdminClient: () => { throw Error('Must use mocked storage'); } },
+    '../productie/documents.server': { ProductionStoreError: StoreError },
+    '../productie/operationalStore.server': {
+      readOperational: async (key, empty) => { if (options.read) await options.read(key); return structuredClone(data.get(key) || empty); },
+      saveOperational: async (key, revision, next) => {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        if (options.write) await options.write(key, next, data);
+        if ((data.get(key)?.revision || 0) !== revision) { collisions++; throw new StoreError(409); }
+        data.set(key, structuredClone(next));
+        if (options.afterWrite) options.afterWrite(key, next, data);
+      }
+    },
+    fetch: async (_url, init) => {
+      const payload = JSON.parse(init.body); calls.push(payload);
+      assert([...data.values()].some(j => j.id === payload.id && j.html === payload.html), 'Persist message before sending');
+      assert.equal(Object.keys(payload).sort().join(','), 'email,html,id,subject,template');
+      if (options.transport) { const result = await options.transport(payload, calls.length); if (result) return result; }
+      if (receipts.has(payload.id)) assert.equal(receipts.get(payload.id), JSON.stringify(payload));
+      else { receipts.set(payload.id, JSON.stringify(payload)); delivered++; }
+      if (options.timeoutAfterAcceptance && calls.length === 1) throw Error('Response lost after delivery');
+      return Response.json({ sent: true });
+    }
+  };
+  const api = loader('app/oliebollenshop/reminders.server.ts', stubs, {}, { WORDPRESS_USERNAME: 'local-test', WORDPRESS_APPLICATION_PASSWORD: 'local-test' });
+  return { api, data, calls, receipts, get delivered() { return delivered; }, get collisions() { return collisions; }, order: (shop='lent') => data.get(`oliebollen:orders:2026:${shop}`).orders[0], send: (shop='lent', now=sendingTime) => api.sendOrderReminder(2026, shop, data.get(`oliebollen:orders:2026:${shop}`).orders[0].id, now) };
+}
+test('reminders start at 20:15 Amsterdam on 30 December, including the next year', () => {
+  for (const date of ['2026-12-29T20:00:00Z', '2026-12-30T19:14:59Z', '2026-12-30T23:00:00Z', '2026-12-31T12:00:00Z']) assert.equal(rules.reminderYear(new Date(date)), null);
+  for (const date of ['2026-12-30T19:15:00Z', '2026-12-30T22:59:59Z']) assert.equal(rules.reminderYear(new Date(date)), 2026);
+  assert.equal(rules.reminderYear(new Date('2027-12-30T19:15:00Z')), 2027);
+  const cron = JSON.parse(fs.readFileSync('vercel.json')).crons.find(c => c.path === '/api/oliebollenshop/reminders');
+  assert.equal(cron.schedule, rules.REMINDER_CRON);
+});
+test('email shows exact pickup address, slot, physical quantities, free item, amount and escaped name', () => {
+  const s = state(), result = mail.reminderMail(s.orders[0], s);
+  for (const text of ['31 december 2026', 'Oranje Marieplein 11', 'Tussen 10:00 en 12:00', '6 × Oliebollen met rozijnen (1 gratis)', '26,40', 'Te betalen bij afhalen', 'op deze mail te antwoorden']) assert(result.html.includes(text), text);
+  assert(result.subject.includes(s.orders[0].number)); assert(!result.html.includes('<test>'));
+  assert(result.html.includes('Testklant &lt;test&gt;'));
+});
+test('skip no email, cancelled, collected, sent and uncertain; online and shop orders eligible', async () => {
+  for (const patch of [{ email: '' }, { status: 'cancelled' }, { status: 'collected' }, { reminderStatus: 'sent' }, { reminderStatus: 'uncertain' }]) {
+    const h = harness([state('lent', patch)]); assert.equal(await h.send(), 'skipped'); assert.equal(h.calls.length, 0); assert.equal(h.data.size, 1);
+  }
+  for (const source of ['online', 'winkel']) { const h = harness([state('lent', { source })]); assert.equal(await h.send(), 'sent'); assert.equal(h.delivered, 1); }
+  const h = harness(); assert.equal(await h.send('lent', new Date('2026-12-09T12:00:00Z')), 'skipped'); assert.equal(h.data.size, 1);
+});
+test('durable receipt and status are stored; repeated runs send no duplicate or confirmation UUID', async () => {
+  const h = harness(), confirmationId = h.order().mailId;
+  assert.equal(await h.send(), 'sent'); assert.equal(h.order().reminderStatus, 'sent'); assert.equal(h.order().reminderSentAt, sendingTime.toISOString());
+  assert.notEqual(h.calls[0].id, confirmationId); assert.equal(await h.send(), 'skipped'); assert.equal(h.calls.length, 1);
+});
+test('SMTP failure retries the same UUID, recipient and exact message', async () => {
+  const h = harness(undefined, { transport: (_p, n) => n === 1 ? Response.json({ sent: false }, { status: 502 }) : null });
+  assert.equal(await h.send(), 'failed'); assert.equal(h.order().reminderAttempts, 1);
+  assert.equal(await h.send(), 'sent'); assert.equal(h.order().reminderAttempts, 2);
+  assert.deepEqual(h.calls[0], h.calls[1]); assert.equal(h.delivered, 1);
+});
+test('timeout after delivery and overlapping cron calls reuse the relay receipt', async () => {
+  const lost = harness(undefined, { timeoutAfterAcceptance: true });
+  assert.equal(await lost.send(), 'failed'); assert.equal(await lost.send(), 'sent'); assert.equal(lost.delivered, 1);
+  const concurrent = harness(); await Promise.all([concurrent.send(), concurrent.send()]);
+  assert.equal(concurrent.order().reminderStatus, 'sent'); assert.equal(concurrent.delivered, 1); assert(concurrent.collisions > 0);
+  assert.equal(new Set(concurrent.calls.map(p => p.id)).size, 1);
+});
+test('uncertain receipt is shown for manual attention and never blindly resent', async () => {
+  const h = harness(undefined, { transport: () => Response.json({ code: 'wedding_mail_uncertain' }, { status: 409 }) });
+  assert.equal(await h.send(), 'uncertain'); assert.equal(await h.send(), 'skipped'); assert.equal(h.calls.length, 1);
+  assert.match(rules.reminderLabel(h.order()), /onzeker/);
+});
+test('storage failure before durable message prevents sending; missing local order receipt repairs without resending', async () => {
+  const broken = harness(undefined, { write: key => { if (key.includes(':reminder:')) throw new StoreError(503); } });
+  await assert.rejects(broken.send()); assert.equal(broken.calls.length, 0);
+  let fail = true;
+  const h = harness(undefined, { write: key => { if (key.includes(':orders:') && fail) { fail = false; throw new StoreError(503); } } });
+  await assert.rejects(h.send()); assert.equal(h.delivered, 1); assert.equal(await h.send(), 'sent'); assert.equal(h.calls.length, 1); assert.equal(h.order().reminderStatus, 'sent');
+});
+test('cancellation while preparing message is checked again before sending', async () => {
+  const h = harness(undefined, { afterWrite: (key, _next, data) => { if (key.includes(':reminder:')) data.get('oliebollen:orders:2026:lent').orders[0].status = 'cancelled'; } });
+  assert.equal(await h.send(), 'skipped'); assert.equal(h.calls.length, 0);
+});
+test('one unavailable store does not prevent other stores from receiving reminders', async () => {
+  const h = harness(m.SHOPS.map(shop => state(shop.id)), { read: key => { if (key === 'oliebollen:orders:2026:ziekerstraat') throw new StoreError(503); } });
+  const r = await h.api.runOrderReminders(sendingTime);
+  assert.equal(r.results.filter(s => s.sent === 1).length, 3); assert.equal(r.results.find(s => s.store === 'ziekerstraat').unavailable, true); assert.equal(h.delivered, 3);
+});
+function routeHarness(profile = null, secret = 'local-cron-test') {
+  let runs = 0, reads = 0;
+  const api = loader('app/api/oliebollenshop/reminders/route.ts', {
+    Date: class extends Date { constructor(value) { super(value === undefined ? '2026-12-09T12:00:00Z' : value); } },
+    '../../../lib/auth/session': { getCurrentProfile: async () => profile },
+    '../../../oliebollenshop/server': { json: (b, status=200) => Response.json(b, { status, headers: { 'Cache-Control': 'private, no-store' } }), readStore: async (_year, store) => { reads++; return state(store); }, mailConfigured: () => true },
+    '../../../oliebollenshop/reminders.server': { runOrderReminders: async () => { runs++; return { skipped: 'Outside window' }; } }
+  }, {}, { CRON_SECRET: secret });
+  return { get: (query='', bearer) => api.GET(new Request('https://app.test/api/oliebollenshop/reminders' + query, { headers: bearer ? { Authorization: 'Bearer ' + bearer } : {} })), get runs() { return runs; }, get reads() { return reads; } };
+}
+test('cron requires exact secret; normal logged-in users cannot trigger sending, admin dry run is read-only', async () => {
+  const no = routeHarness(); for (const [q, token] of [['', undefined], ['', 'wrong'], ['?dryRun=1', undefined]]) assert.equal((await no.get(q, token)).status, 403);
+  assert.equal(no.runs + no.reads, 0);
+  assert.equal((await no.get('', 'local-cron-test')).status, 200); assert.equal(no.runs, 1);
+  const staff = routeHarness({ active: true, role: 'winkel', store: 'lent', permissions: {} }); assert.equal((await staff.get('?dryRun=1')).status, 403);
+  const admin = routeHarness({ active: true, role: 'management', permissions: {} });
+  assert.equal((await admin.get()).status, 403);
+  const response = await admin.get('?dryRun=1'); assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  const body = await response.json(); assert.equal(body.reminderTime, '20:15'); assert.equal(body.inWindow, false); assert.equal(body.stores.length, 4); assert.equal(admin.runs, 0);
+  assert(!JSON.stringify(body).includes('example.invalid')); assert(!JSON.stringify(body).includes('Testklant'));
+});

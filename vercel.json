@@ -44,6 +44,10 @@
     {
       "path": "/api/business-invoices/cron",
       "schedule": "5 7-21 * * *"
+    },
+    {
+      "path": "/api/oliebollenshop/reminders",
+      "schedule": "*/15 19-22 30 12 *"
     }
   ]
 }
