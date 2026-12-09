@@ -4,7 +4,37 @@ export function orderMail(order: Order, state: Pick<StoreState, 'year' | 'store'
   const store = SHOPS.find(s => s.id === state.store)!;
   return {
     subject: `Je oliebollenbestelling bij Strik · ${order.number}`,
-    html: `<html lang="nl"><body style="margin:0;padding:24px;background:#c3d3bc;color:#3e312c;font:16px Arial,sans-serif"><table role="presentation" style="background:#fffdf8;max-width:600px;width:100%;margin:auto;border-collapse:collapse"><tr><td style="padding:28px"><p style="letter-spacing:2px">STRIK PATISSERIE</p><h1>Een heerlijke jaarwisseling</h1><p>Beste ${esc(order.name)},</p><p>Bedankt voor je bestelling! Je haalt deze op <b>31 december ${state.year}</b> bij <b>${esc(store.name)}</b>, ${esc(store.address)}.</p><p>Afhalen: ${esc(order.pickupHours)}<br>Bestelnummer: <b>${esc(order.number)}</b></p><table style="width:100%;border-collapse:collapse">${order.lines.map(l => `<tr><td style="padding:10px 0;border-bottom:1px solid #e2e2da">${l.quantity} × ${esc(l.name)}${l.freeQuantity ? ` (${l.paidQuantity} betaald + ${l.freeQuantity} gratis)` : ''}</td><td style="text-align:right;border-bottom:1px solid #e2e2da">${esc(money(l.paidQuantity * l.priceCents))}</td></tr>`).join('')}</table><p><b>Te betalen bij afhalen: ${esc(money(order.totalCents))}</b><br><small>Inclusief btw.</small></p><p>Noem je naam of bestelnummer in de winkel. We pakken je bestelling daar voor je in.</p><p>Wil je iets wijzigen of annuleren? Antwoord op deze mail en vermeld je bestelnummer.</p><p>Alvast een fijne jaarwisseling!<br>Team Strik</p></td></tr></table></body></html>`,
+    html: `<!doctype html>
+<html lang="nl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Je bestelling bij Strik</title></head>
+<body style="margin:0;padding:12px 10px;background:#c3d3bc;color:#132337;font:15px/1.45 Arial,sans-serif;-webkit-text-size-adjust:100%">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">Je bestelling is bevestigd. Afhalen op 31 december bij ${esc(store.name)} · ${esc(order.pickupHours)}.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;margin:0 auto;border-collapse:collapse;background:#fffaf0">
+  <tr><td style="padding:14px 20px;background:#132337;border-bottom:3px solid #e4c57e">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse"><tr>
+      <td width="64" valign="middle" style="width:64px"><img src="https://app.strik-patisserie.nl/strik-logo.png" alt="Strik Patisserie" width="64" height="64" style="display:block;width:64px;height:64px;background:#fffaf0;border:0"></td>
+      <td valign="middle" style="padding-left:16px;color:#fffaf0"><p style="margin:0 0 5px;color:#e4c57e;font-size:10px;font-weight:bold;letter-spacing:1.6px">OUD &amp; NIEUW <span aria-hidden="true">✦</span></p><h1 style="margin:0;font:normal 24px/1.12 Georgia,serif;color:#fffaf0">Een gouden jaarwisseling</h1></td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:14px 20px 16px">
+    <p style="margin:0 0 12px;overflow-wrap:anywhere">Bedankt voor je bestelling, ${esc(order.name)}!</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;background:#f1eee4;border-left:3px solid #b7964c"><tr><td style="padding:10px 12px">
+      <p style="margin:0 0 5px;font-size:11px;color:#655b49;letter-spacing:.5px">AFHALEN · <b>${esc(order.number)}</b></p>
+      <p style="margin:0 0 6px"><b>31 december ${state.year}</b><br>${esc(order.pickupHours)}</p>
+      <p style="margin:0;font-size:14px"><b>${esc(store.name)}</b><br>${esc(store.address)}</p>
+    </td></tr></table>
+    <table aria-label="Je bestelling" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin:10px 0 0;font-size:14px">
+      ${order.lines.map(l => `<tr><td style="padding:9px 10px 9px 0;border-bottom:1px solid #e4dccb">${l.quantity} × ${esc(l.name)}${l.freeQuantity ? `<br><span style="font-size:12px;color:#655b49">${l.paidQuantity} betaald + ${l.freeQuantity} gratis</span>` : ''}</td><td valign="top" style="padding:9px 0;text-align:right;white-space:nowrap;border-bottom:1px solid #e4dccb">${esc(money(l.paidQuantity * l.priceCents))}</td></tr>`).join('')}
+    </table>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin-top:12px;background:#132337;color:#fffaf0"><tr>
+      <td style="padding:12px;font-size:13px"><b>Te betalen bij afhalen</b><br><span style="font-size:11px;color:#e4c57e">Inclusief btw</span></td>
+      <td style="padding:12px 12px 12px 0;text-align:right;white-space:nowrap;font-size:22px;font-weight:bold;color:#e4c57e">${esc(money(order.totalCents))}</td>
+    </tr></table>
+    <p style="margin:14px 0 8px;font-size:13px">Noem je naam of bestelnummer. We pakken je bestelling <b>vers voor je in</b>.</p>
+    <p style="margin:0;font-size:12px;color:#655b49">Wijzigen of annuleren? Antwoord op deze mail.</p>
+  </td></tr>
+</table>
+</body></html>`,
   };
 }
 
