@@ -249,9 +249,9 @@
   .date { grid-column: 1; grid-row: 1; display: flex; flex-wrap: wrap; gap: 5px; color: var(--b2b-muted); font-size: 11px; }
   .date small { margin-top: 0; }
   .customer { grid-column: 1/-1; grid-row: 2; }
-  .rowStatus { grid-column: 1; grid-row: 3; }
+  .rowStatus { grid-column: 1/-1; grid-row: 3; }
   .amount { grid-column: 2; grid-row: 1; }
-  .rowActions { grid-column: 2; grid-row: 3; justify-content: flex-end; }
+  .rowActions { grid-column: 1/-1; grid-row: 4; justify-content: flex-start; }
   .detail { padding: 17px 14px; }
   .detailGrid { grid-template-columns: 1fr; gap: 18px; }
   .formGrid { grid-template-columns: 1fr; }
