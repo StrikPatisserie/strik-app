@@ -1947,7 +1947,11 @@ function strik_sinterklaas_b2b_save_unlocked($request) {
     if (!strik_business_b2b_store_confirmed($order)) return new WP_Error('b2b_storage_failed', 'De bestelling kon niet worden opgeslagen. Er is geen mail verstuurd.', array('status' => 503));
     $retry_requested = !empty($params['resendConfirmation']) && $order['status'] === 'akkoord';
     $skip_historical_import = empty($existing) && $order['source'] === 'excel';
-    if ($order['status'] === 'akkoord' && empty($order['cancelled']) && !$skip_historical_import && ($became_confirmed || $details_changed || $retry_requested)) {
+    // Administrative registration of an already completed order may explicitly omit the internal notification.
+    $skip_completed_registration = empty($existing) && !empty($params['skipCompletedOrderNotification'])
+        && !empty($order['productionDone']) && !empty($order['delivered'])
+        && $order['deliveryDate'] !== '' && $order['deliveryDate'] < wp_date('Y-m-d');
+    if ($order['status'] === 'akkoord' && empty($order['cancelled']) && !$skip_historical_import && !$skip_completed_registration && ($became_confirmed || $details_changed || $retry_requested)) {
         $order = strik_business_b2b_send_confirmation($order, 'backup', !$became_confirmed);
         if (!strik_business_b2b_store_confirmed($order)) return new WP_Error('confirmation_receipt_storage', 'Bestelling opgeslagen; de mailstatus kon niet worden bijgewerkt. Probeer opnieuw; dezelfde versie wordt niet dubbel verstuurd.', array('status' => 503));
     }
