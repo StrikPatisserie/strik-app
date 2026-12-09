@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { money, pricedLines, SLOTS, type OrderInput, type ShopConfig } from './model';
 import QuantityPicker from './QuantityPicker';
 import styles from './shop.module.css';
-export default function OrderForm({ config, disabled = false, internal = false, photos = false, onSubmit }: { config: ShopConfig; disabled?: boolean; internal?: boolean; photos?: boolean; onSubmit: (data: OrderInput, id: string) => Promise<void> }) {
+export default function OrderForm({ config, disabled = false, internal = false, photos = false, compact = false, onSubmit }: { config: ShopConfig; disabled?: boolean; internal?: boolean; photos?: boolean; compact?: boolean; onSubmit: (data: OrderInput, id: string) => Promise<void> }) {
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [bonusProductId, setBonusProductId] = useState('naturel');
   const [name, setName] = useState(''), [phone, setPhone] = useState(''), [email, setEmail] = useState(''), [slot, setSlot] = useState('');
@@ -23,8 +23,8 @@ export default function OrderForm({ config, disabled = false, internal = false, 
       setError(e instanceof Error ? e.message : 'Versturen is niet bevestigd. Probeer opnieuw; je bestelling wordt niet dubbel aangemaakt.');
     } finally { setBusy(false); }
   }
-  return <form onSubmit={submit} className={styles.orderForm}>
-    <div className={styles.promo}><strong>10 oliebollen + 1 gratis</strong><span>Naturel en rozijnen mag je combineren. De gratis oliebollen tellen we hieronder automatisch erbij op.</span></div>
+  return <form onSubmit={submit} className={`${styles.orderForm} ${compact ? styles.compactForm : ''}`}>
+    <div className={styles.promo}><strong>10 oliebollen + 1 gratis</strong><span>{compact ? 'Ook bij gemengd. De gratis oliebollen tellen we erbij.' : 'Naturel en rozijnen mag je combineren. De gratis oliebollen tellen we hieronder automatisch erbij op.'}</span></div>
     <QuantityPicker photos={photos} products={config.products} quantities={quantities} onChange={setQuantities} disabled={locked} />
     {free > 0 && <label className={styles.field}>Je {free === 1 ? 'gratis oliebol' : `${free} gratis oliebollen`}<select disabled={locked} value={bonusProductId} onChange={e => setBonusProductId(e.target.value)}>{config.products.filter(p => p.active && ['naturel', 'rozijnen'].includes(p.id)).map(p => <option value={p.id} key={p.id}>{p.name}</option>)}</select></label>}
     <div className={styles.checkoutGrid}><section className={styles.detailsPanel}><h2>{internal ? "Klant & afhalen" : "Waar mogen we je bestelling klaarzetten?"}</h2>

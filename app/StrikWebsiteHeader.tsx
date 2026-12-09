@@ -28,7 +28,7 @@ function HeaderPanel({ search = false, onClose, children }: { search?: boolean; 
   }}>{children}</dialog>;
 }
 
-export default function StrikWebsiteHeader({ active = "bridal", bridalHref = `${site}/bruidstaarten`, businessHref = `${site}/zakelijk/`, booking = false }: { active?: "bridal" | "business"; bridalHref?: string; businessHref?: string; booking?: boolean }) {
+export default function StrikWebsiteHeader({ active = "bridal", bridalHref = `${site}/bruidstaarten`, businessHref = `${site}/zakelijk/`, booking = false, seasonalLink }: { active?: "bridal" | "business" | "none"; bridalHref?: string; businessHref?: string; booking?: boolean; seasonalLink?: { label: string; href: string } }) {
   const [panel, setPanel] = useState<"menu" | "search" | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [mobileAboutOpen, setMobileAboutOpen] = useState(false);
@@ -38,13 +38,15 @@ export default function StrikWebsiteHeader({ active = "bridal", bridalHref = `${
   const links = [["IJs", `${site}/ijs/`], ["Bruidstaarten", bridalHref], ["Zakelijk", businessHref], ["Vacatures", `${site}/vacatures/`], ["Contact", `${site}/contact/`]];
   const openPanel = (next: "menu" | "search") => { panelOpener.current = (next === "menu" ? menuButton : searchButton).current; setPanel(next); };
   const closePanel = () => { setPanel(null); requestAnimationFrame(() => panelOpener.current?.focus()); };
-  const navigation = links.map(([label, href]) => <a key={label} href={href} aria-current={label === (active === "business" ? "Zakelijk" : "Bruidstaarten") ? booking ? "location" : "page" : undefined}>{label}</a>);
+  const activeLabel = active === "business" ? "Zakelijk" : active === "bridal" ? "Bruidstaarten" : null;
+  const navigation = links.map(([label, href]) => <a key={label} href={href} aria-current={label === activeLabel ? booking ? "location" : "page" : undefined}>{label}</a>);
 
   return <header className={styles.header}>
     <div className={styles.container}><div className={styles.row}>
       <div className={styles.mobileControl}><button ref={menuButton} type="button" className={styles.menuButton} aria-label="Menu openen" aria-haspopup="dialog" onClick={() => openPanel("menu")}><Image src={`${site}/wp-content/themes/pc/assets/images/icons/hamburger-black.svg`} width={30} height={16} alt="" unoptimized /></button></div>
       <div className={styles.brandCell}><a className={styles.brand} href={`${site}/`} aria-label="Strik Patisserie, naar de website"><Image src={`${site}/wp-content/uploads/2020/09/strik.png`} alt="Strik Patisserie" width={100} height={100} unoptimized loading="eager" /></a></div>
       <nav className={styles.desktopNav} aria-label="Hoofdnavigatie Strik">
+        {seasonalLink && <a href={seasonalLink.href}>{seasonalLink.label}</a>}
         <div className={styles.about} onMouseEnter={() => setAboutOpen(true)} onMouseLeave={() => setAboutOpen(false)} onFocusCapture={() => setAboutOpen(true)} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setAboutOpen(false); }} onKeyDown={event => { if (event.key === "Escape") { event.currentTarget.querySelector("button")?.focus(); setAboutOpen(false); } }}>
           <button type="button" aria-expanded={aboutOpen} aria-controls="strik-about-menu" onClick={() => setAboutOpen(true)}>Over Strik</button>
           <div id="strik-about-menu" className={styles.submenu} hidden={!aboutOpen}>{aboutLinks.map(([label, href]) => <a key={label} href={`${site}${href}`}>{label}</a>)}</div>
@@ -59,6 +61,7 @@ export default function StrikWebsiteHeader({ active = "bridal", bridalHref = `${
       <div className={styles.menuHeading}>Menu<button type="button" aria-label="Menu sluiten" onClick={closePanel}><CloseIcon /></button></div>
       <button type="button" className={styles.menuSearch} aria-label="Zoeken op de website" onClick={() => setPanel("search")}><SearchIcon /></button>
       <nav className={styles.mobileNav} aria-label="Mobiele hoofdnavigatie Strik">
+        {seasonalLink && <a href={seasonalLink.href}>{seasonalLink.label}</a>}
         <button type="button" className={styles.mobileAbout} aria-expanded={mobileAboutOpen} aria-controls="strik-mobile-about" onClick={() => setMobileAboutOpen(open => !open)}>Over Strik<span aria-hidden="true">{mobileAboutOpen ? "−" : "+"}</span></button>
         <div id="strik-mobile-about" className={styles.mobileSubmenu} hidden={!mobileAboutOpen}>{aboutLinks.map(([label, href]) => <a key={label} href={`${site}${href}`}>{label}</a>)}</div>
         {navigation}
