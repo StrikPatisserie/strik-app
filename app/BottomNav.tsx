@@ -14,15 +14,13 @@ import type { UserProfile } from "./lib/supabase/types";
 
 const items = [
   { href: "/", label: "Home", icon: "/strik-logo.png" },
+  { href: "/feestdagen", label: "Feestdagen", icon: strikIcons.feestdagen },
   { href: "/winkel", label: "Winkel", icon: strikIcons.winkel },
   { href: "/ijs", label: "IJssalons", icon: strikIcons.ijs },
   { href: "/bakkerij/logistiek", label: "Logistiek", icon: strikIcons.logistiek },
   { href: "/bakkerij/productie", label: "STRAK gepland", icon: strikIcons.productie },
   { href: "/management", label: "Management", icon: strikIcons.management },
   { href: "/persoonlijk", label: "Mijn to-do’s", icon: strikIcons.personalTodo },
-  { href: "/vierdaagse", label: "Vierdaagse", icon: strikIcons.strikAgenda },
-  { href: "/sinterklaas", label: "Sinterklaas", icon: strikIcons.sinterklaas },
-  { href: "/kerst", label: "Kerst", icon: strikIcons.kerst },
 ];
 
 function isLogistiekPath(pathname: string) {
@@ -74,15 +72,9 @@ function isActivePath(pathname: string, href: string) {
       !isLogistiekPath(pathname)
     );
   }
-  if (href === "/vierdaagse") {
-    return (
-      pathname === "/vierdaagse" ||
-      pathname.startsWith("/vierdaagse/") ||
-      pathname === "/kraamrekenaar"
-    );
-  }
-  if (href === "/sinterklaas") {
-    return pathname === "/sinterklaas" || pathname.startsWith("/sinterklaas/");
+  if (href === "/feestdagen") {
+    return pathname === "/kraamrekenaar" ||
+      ["/feestdagen", "/sinterklaas", "/kerst", "/vierdaagse"].some(path => pathname === path || pathname.startsWith(`${path}/`));
   }
   if (href === "/management") return isManagementPath(pathname);
 
@@ -132,6 +124,7 @@ export default function BottomNav({
               key={item.href}
               href={item.href}
               data-active={active ? "true" : undefined}
+              aria-current={active ? "page" : undefined}
               className={`flex h-[4.25rem] min-w-[4.45rem] shrink-0 snap-start flex-col items-center justify-center gap-0.5 rounded-2xl px-1.5 py-1 text-center text-[0.6rem] font-bold transition ${
                 item.href === "/bakkerij/productie" ? "ml-2 !min-w-[6rem] border-l-4 border-white !bg-[#e5eddf] !text-[#1b3344]" : active
                   ? "bg-[#ecf4ed] text-[#214456] shadow-sm"
