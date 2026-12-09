@@ -9,3 +9,40 @@
 @media print{.workflowNav,.manageMenu{display:none!important}}
 
 .counters small{display:block;line-height:1.45}.filters{scroll-margin-top:12px}@media(max-width:600px){.counters>div{padding:14px 10px}.stock>.small{line-height:1.45}.filters{position:sticky;top:8px;z-index:2;background:#faf8f4;border-radius:12px;padding:8px 0}}
+
+/* Compact pickup desk: keep the shared staff ordering page unchanged. */
+.compactDesk{max-width:1220px;padding:20px 24px 48px}
+.compactDesk .header{align-items:center;gap:12px;margin-bottom:16px;flex-direction:row}
+.deskTitle{min-width:0}.deskTitle>.back{display:inline-block;font-size:12px;line-height:1.4;margin-bottom:8px}.deskTitle>div{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.compactDesk .header h1{font-size:23px;line-height:1.25;letter-spacing:-.025em}
+.deskTitle>div>span{font-size:12px;line-height:1.4;color:#6b6259}.shopStatus{font-size:10px;line-height:1.4;padding:3px 7px;background:#eee7dd;border-radius:4px;color:#6b6259}
+.compactDesk .header>.tools{flex-shrink:0;gap:6px;align-self:flex-end}
+.compactDesk .tools a,.compactDesk .tools button,.compactDesk .manageMenu>summary{font-size:12px;padding:8px 11px;min-height:36px;border-radius:7px;line-height:1.4}
+.compactDesk .tools .newOrderLink{background:#3e312c;border-color:#3e312c;color:#fffdf8}
+.compactDesk .manageMenu[open]>div{top:42px;min-width:220px;padding:10px;display:grid;gap:5px}
+.compactDesk .manageMenu[open]>div>*{text-align:left}
+.demoNote{background:#fff0a5;color:#3e312c;padding:7px 10px;border-radius:6px;font-size:11px;line-height:1.5;margin:0 0 10px}
+.compactDesk .stock{display:flex;align-items:center;gap:20px;padding:12px 16px;margin-bottom:14px;border-radius:10px;background:#fffdf8;overflow:visible}
+.stockHeading{flex-shrink:0}.compactDesk .stock h2{font-size:12px;line-height:1.4;font-weight:700;margin:0 0 3px}.stockHeading p{font-size:12px;line-height:1.4;color:#6b6259}.stockHeading b{color:#3e312c}
+.compactDesk .counters{display:flex;align-items:center;justify-content:space-around;flex:1;gap:16px;background:none;border-left:1px solid #d5d9cd;padding-left:18px}
+.compactDesk .counters>div{display:flex;align-items:baseline;gap:7px;padding:0;border:0}
+.compactDesk .counters strong{font-size:22px;line-height:1.2;font-weight:800;margin:0}
+.compactDesk .counters span{font-size:12px;font-weight:500;line-height:1.4}
+.compactDesk .filters{display:grid;grid-template-columns:145px minmax(200px,1fr) 175px 145px;gap:9px;align-items:end;padding:0;background:transparent;position:static}
+.compactDesk .filters label{font-size:11px;gap:4px;line-height:1.4;min-width:0}
+.compactDesk .filters :is(input,select){min-height:38px;height:38px;padding:8px 10px;border-radius:7px;font-size:13px;width:100%;font-weight:400;line-height:1.3}
+.compactDesk .filters .search{min-width:0}
+.compactDesk .orderCount{font-size:11px;line-height:1.4;margin:11px 0 8px;gap:8px}.compactDesk .orderCount span{font-size:10px;max-width:none}
+.compactDesk .orders{gap:6px}.compactDesk .order{padding:10px 13px;border-radius:8px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;column-gap:14px}
+.compactDesk .customer h3{font-size:15px;line-height:1.35;margin-bottom:2px}.compactDesk .customer span,.compactDesk .customer small{font-size:10px;line-height:1.45}
+.compactDesk .sourceBadge{float:right;padding:1px 5px;margin:0 5px 0 0}
+.compactDesk .lines{font-size:12px;line-height:1.5;gap:0}.compactDesk .lines small{font-size:10px;margin-left:5px}
+.compactDesk .orderAction{display:flex;align-items:center;gap:12px;margin:0;grid-column:auto}.compactDesk .orderAction>b{font-size:15px;white-space:nowrap}.compactDesk .orderAction button{font-size:11px;min-height:36px;padding:8px 10px;border-radius:7px;line-height:1.4}
+.compactDesk .orderDetails{margin-top:4px;font-size:10px;line-height:1.5}.compactDesk .orderDetails summary{width:fit-content;padding:3px 0}
+.compactDesk .empty{padding:22px 14px;border-radius:8px;font-size:13px}
+.compactDesk .production{border-radius:8px;margin:14px 0}.compactDesk .production>summary{padding:10px 13px;font-size:12px;line-height:1.5}.stockHelp{padding:0 13px 12px;display:flex;align-items:center;gap:16px}.stockHelp p{font-size:12px;line-height:1.55;flex:1;color:#6b6259}.stockHelp button{border:1px solid #d5d3c9;border-radius:7px;background:#fffdf8;padding:8px 11px;font-size:12px;font-weight:700;cursor:pointer;min-height:36px}
+.compactDesk .notice{font-size:11px;padding:5px 0}
+@media(max-width:900px){.compactDesk .header{align-items:flex-start}.deskTitle>div{gap:5px 10px}.compactDesk .filters{grid-template-columns:125px minmax(150px,1fr) 145px 120px}.compactDesk .filters :is(input,select){font-size:12px}.compactDesk .order{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.compactDesk .orderAction{grid-column:1/-1;justify-content:space-between;margin-top:8px}.compactDesk .counters{gap:10px;padding-left:12px}.compactDesk .counters>div{display:block}.compactDesk .counters span{font-size:11px}.compactDesk .stock{gap:12px}}
+@media(max-width:700px){.compactDesk .filters{grid-template-columns:1fr 1fr}.compactDesk .filters .search{grid-column:1/-1;grid-row:1}.compactDesk .storeFilter{grid-column:1/-1}.compactDesk .filters .storeFilter{display:flex;align-items:center;gap:10px}.compactDesk .storeFilter select{flex:1}.compactDesk .filters :is(input,select){font-size:16px;height:44px;min-height:44px}.compactDesk .filters{position:sticky;top:0;z-index:2;background:#c3d3bc;border-radius:0;padding:6px 0;gap:6px}}
+@media(max-width:600px){.compactDesk{padding:14px 12px 80px}.compactDesk .header{display:grid;grid-template-columns:1fr;gap:10px;margin-bottom:12px}.compactDesk .header h1{font-size:21px}.deskTitle>.back{margin-bottom:5px}.deskTitle>div>span{font-size:11px}.compactDesk .header>.tools{justify-self:stretch}.compactDesk .newOrderLink{flex:1;text-align:center}.compactDesk .tools a,.compactDesk .tools button,.compactDesk .manageMenu>summary{min-height:42px;padding:11px;font-size:12px}.compactDesk .manageMenu[open]>div{right:0;left:auto;top:48px}.compactDesk .stock{display:block;padding:10px 12px;margin-bottom:8px}.stockHeading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.compactDesk .stock h2{margin:0;font-size:12px}.stockHeading p{font-size:11px}.compactDesk .counters{padding:8px 0 0;margin-top:8px;border-left:0;border-top:1px solid #d5d9cd;justify-content:space-between;gap:12px}.compactDesk .counters>div{display:flex;gap:5px}.compactDesk .counters strong{font-size:20px}.compactDesk .counters span{font-size:10px}.compactDesk .order{padding:10px 12px;column-gap:8px}.compactDesk .customer h3{font-size:15px}.compactDesk .lines{font-size:12px}.compactDesk .lines small{margin-left:0}.compactDesk .orderAction button{min-height:44px;font-size:12px}.compactDesk .orderDetails summary{padding:8px 0;min-height:32px}.compactDesk .sourceBadge{float:none;margin-bottom:2px}.compactDesk .stockHelp{display:block}.compactDesk .stockHelp button{margin-top:10px;min-height:44px}.compactDesk .orderCount span{text-align:right;font-size:10px}.compactDesk .production>summary{min-height:44px;padding:12px}.compactDesk .demoNote{font-size:10px}}
+@media print{.compactDesk{padding:0;max-width:none}.compactDesk .header{display:block}.compactDesk .header h1{font-size:21px}.compactDesk .stock,.shopStatus,.demoNote{display:none!important}.compactDesk .production{border:0}.compactDesk .stockHelp{display:none!important}}
