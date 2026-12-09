@@ -33,6 +33,7 @@ export default function AppChrome({
     pathname === "/sint-voor-bedrijven" ||
     pathname === "/kerst-voor-bedrijven" ||
     pathname === "/lettershop" ||
+    pathname === "/oliebollenshop" ||
     pathname === "/menu-preview" ||
     pathname === "/zakelijk" ||
     pathname === "/zakelijk/voorbeeld" ||
@@ -42,6 +43,7 @@ export default function AppChrome({
     pathname === "/bruidstaarten/agenda/voorbeeld/bevestiging" ||
     pathname === "/bruidstaarten/voorbeeld";
   const isWelcomeArea = pathname === "/";
+  if (process.env.NODE_ENV === "development" && pathname === "/preview/oliebollen") return <>{children}</>;
   if (process.env.NODE_ENV === "development" && (pathname === "/preview/b2b-productie" || pathname === "/preview/b2b-invoer")) return <>{children}</>;
   if (pathname === "/persoonlijk/mini") return <>{children}</>;
 

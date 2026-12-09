@@ -1,0 +1,168 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+const vm = require('node:vm');
+const { randomUUID } = require('node:crypto');
+function loader(file, stubs = {}, cache = {}, env = {}) {
+  file = path.resolve(file); if (cache[file]) return cache[file];
+  const exports = {}; cache[file] = exports;
+  const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  vm.runInNewContext(code, { exports, URL, Request, Response, Buffer, Date: stubs.Date || Date, Intl, AbortSignal, structuredClone, setTimeout, process: { env }, fetch: stubs.fetch || fetch, require(name) {
+    if (name in stubs) return stubs[name]; if (name === 'server-only') return {};
+    if (name.startsWith('.')) return loader(path.resolve(path.dirname(file), name + '.ts'), stubs, cache, env);
+    return require(name);
+  } }, { filename: file }); return exports;
+}
+const m = loader('app/oliebollenshop/model.ts');
+const access = loader('app/oliebollenshop/access.ts');
+const auth = loader('app/lib/auth/access.ts');
+const mail = loader('app/oliebollenshop/mail.ts');
+const config = () => ({ ...m.emptyConfig(2026), enabled: true });
+const input = (patch = {}) => ({ name: 'Sám Jansen', phone: '06 12345678', email: 'sam@example.invalid', quantities: { naturel: 5, rozijnen: 5, appelbeignet: 4 }, slot: '10-12', bonusProductId: 'rozijnen', ...patch });
+function orderState(patch = {}) {
+  return m.addOrder(m.emptyStore(2026, 'lent'), input(patch), config(), { id: randomUUID(), fingerprint: 'same', mailId: randomUUID(), actor: 'Test', source: 'online', at: '2026-12-29T12:00:00Z' });
+}
+const at = '2026-12-31T09:00:00Z';
+test('mixed 5+5 produces 11, charges 10 and never discounts beignets', () => {
+  const state = orderState(); const o = state.orders[0];
+  assert.equal(o.totalCents, 2640); assert.equal(o.lines.find(l => l.productId === 'rozijnen').quantity, 6);
+  assert.equal(o.lines.find(l => l.productId === 'appelbeignet').freeQuantity, 0);
+  const twenty = m.pricedLines(input({ quantities: { naturel: 20, appelbeignet: 10 } }), config());
+  assert.equal(twenty.filter(l => ['naturel', 'rozijnen'].includes(l.productId)).reduce((n, l) => n + l.quantity, 0), 22);
+  assert.equal(twenty.reduce((n, l) => n + l.paidQuantity * l.priceCents, 0), 5850);
+});
+test('customer can choose the free other flavour; 9 gives none; 30 gives 3', () => {
+  for (const [q, free] of [[9, 0], [10, 1], [30, 3]]) {
+    const lines = m.pricedLines(input({ quantities: { naturel: q }, bonusProductId: 'rozijnen' }), config());
+    assert.equal(lines.reduce((n, l) => n + l.freeQuantity, 0), free);
+    if (free) assert.equal(lines.find(l => l.productId === 'rozijnen').paidQuantity, 0);
+  }
+});
+test('extra shop stock is additive to orders and replacing 100 by 120 adds only 20', () => {
+  let s = orderState(); const change = (n) => { s = m.applyCommand(s, { kind: 'extra', revision: s.revision, quantities: { naturel: n } }, config(), randomUUID(), at, 'Store'); };
+  change(100); assert.equal(m.inventory(s, config().products).find(r => r.id === 'naturel').total, 105);
+  change(120); assert.equal(m.inventory(s, config().products).find(r => r.id === 'naturel').total, 125);
+  change(0); assert.equal(m.inventory(s, config().products).find(r => r.id === 'naturel').total, 5);
+});
+test('collection decreases reservations but leaves production and extra unchanged; undo restores reservations', () => {
+  const before = orderState(); const o = before.orders[0], id = randomUUID();
+  const after = m.applyCommand(before, { kind: 'collect', orderId: o.id, orderRevision: 1 }, config(), id, at, 'Store');
+  const r = m.inventory(after, config().products).find(r => r.id === 'rozijnen');
+  assert.equal(r.reserved, 0); assert.equal(r.ordered, 6); assert.equal(r.collected, 6);
+  assert.equal(m.applyCommand(after, { kind: 'collect', orderId: o.id, orderRevision: 1 }, config(), id, at, 'Store'), after);
+  assert.throws(() => m.applyCommand(after, { kind: 'collect', orderId: o.id, orderRevision: 1 }, config(), randomUUID(), at, 'Store'), /intussen gewijzigd/);
+  const undo = m.applyCommand(after, { kind: 'reopen', orderId: o.id, orderRevision: 2 }, config(), randomUUID(), at, 'Store');
+  assert.equal(m.inventory(undo, config().products).find(r => r.id === 'rozijnen').reserved, 6);
+  assert.throws(() => m.applyCommand(before, { kind: 'collect', orderId: o.id, orderRevision: 1 }, config(), randomUUID(), '2026-12-09T12:00:00Z', 'Store'), /afhaaldag/);
+});
+test('cancellation removes order from production and reservations, never the extra stock', () => {
+  let s = orderState(); s.extra.naturel = 100;
+  s = m.applyCommand(s, { kind: 'cancel', orderId: s.orders[0].id, orderRevision: 1 }, config(), randomUUID(), at, 'Store');
+  const r = m.inventory(s, config().products).find(r => r.id === 'naturel');
+  assert.equal(r.ordered, 0); assert.equal(r.reserved, 0); assert.equal(r.total, 100);
+});
+test('no negative, fractional, unknown product, missing slot or oversized orders', () => {
+  for (const patch of [{ quantities: { naturel: -1 } }, { quantities: { naturel: 1.5 } }, { quantities: { unknown: 1 } }, { quantities: {} }, { quantities: { naturel: 1000 } }, { slot: '' }, { phone: '123' }, { email: '<bad>' }, { bonusProductId: 'appelbeignet' }]) assert.throws(() => m.normalizeInput(input(patch), config(), true));
+  assert.equal(m.normalizeInput(input({ email: '' }), config(), false).email, '');
+  assert.throws(() => m.normalizeInput(input({ email: '' }), config(), true));
+});
+test('deadline is 30 December 20:00 Amsterdam, not UTC; empty future-year prices keep next year closed', () => {
+  assert(m.takingOrders(config(), new Date('2026-12-30T18:59:59Z')));
+  assert(!m.takingOrders(config(), new Date('2026-12-30T19:00:00Z')));
+  assert(!m.takingOrders({ ...config(), enabled: false }, new Date('2026-12-09T12:00:00Z')));
+  assert(!m.takingOrders({ ...m.emptyConfig(2027), enabled: true }, new Date('2027-12-01T12:00:00Z')));
+});
+test('idempotent order retry preserves number; changing its payload is rejected', () => {
+  const first = orderState(), o = first.orders[0];
+  const meta = { id: o.id, fingerprint: 'same', mailId: randomUUID(), actor: 'Test', source: 'online', at };
+  assert.equal(m.addOrder(first, input(), config(), meta), first);
+  assert.throws(() => m.addOrder(first, input(), config(), { ...meta, fingerprint: 'changed' }), /andere gegevens/);
+});
+test('search ignores accents/case and searches number and normalized telephone', () => {
+  const o = orderState().orders[0];
+  for (const q of ['sam', 'JANSEN', '0612345678', o.number]) assert(m.matchesOrder(o, q));
+  assert(!m.matchesOrder(o, 'no match'));
+});
+test('mail contains full physical quantities, free item, exact slot, payment on pickup, escaped name', () => {
+  const s = orderState({ name: '<img src=x>' }); const result = mail.orderMail(s.orders[0], s);
+  assert(result.html.includes('6 × Oliebollen met rozijnen (1 gratis)'));
+  assert(result.html.includes('Tussen 10:00 en 12:00')); assert(result.html.includes('Oranje Marieplein 11'));
+  assert(result.html.includes('26,40')); assert(!result.html.includes('<img src=x>'));
+  assert(result.html.includes('Te betalen bij afhalen'));
+});
+test('access respects store scope, inactive accounts, manager and production access', () => {
+  const p = { active: true, role: 'winkel', store: 'lent', permissions: {} };
+  assert.equal(access.shopStores(p).join(','), 'lent'); assert.equal(access.shopStores({ ...p, active: false }).length, 0);
+  assert.equal(access.shopStores({ ...p, role: 'management' }).length, 4);
+  assert(auth.canAccessPath(p, '/winkel/oliebollen'));
+  assert(!access.canManageShop(p)); assert(access.canManageShop({ ...p, role: 'management' }));
+});
+test('API denies cross-store writes before touching storage', async () => {
+  let writes = 0;
+  const api = loader('app/api/oliebollenshop/manage/route.ts', {
+    '../../../lib/auth/session': { getCurrentProfile: async () => ({ active: true, role: 'winkel', store: 'lent', permissions: {} }) },
+    '../../../oliebollenshop/server': { readConfig: async () => config(), mutateStore: async () => { writes++; }, json: (b, status=200) => Response.json(b,{status}), errorResponse: e => Response.json({message:e.message},{status:e.status||503}), requestBody: r => r.json() }
+  });
+  const response = await api.POST(new Request('https://app.test/api/oliebollenshop/manage', { method:'POST', body:JSON.stringify({year:2026,store:'daalseweg',action:'command',command:{kind:'collect'}}) }));
+  assert.equal(response.status,403); assert.equal(writes,0);
+});
+test('shared storage retries a concurrent collision, retaining both separate orders', async () => {
+  let saved = m.emptyStore(2026, 'lent'); let collisions = 0;
+  class StoreError extends Error { constructor(msg, status) { super(msg); this.status=status; } }
+  const server = loader('app/oliebollenshop/server.ts', {
+    '../lib/supabase/admin': { createAdminClient: () => ({}) },
+    '../productie/documents.server': { ProductionStoreError: StoreError },
+    '../productie/operationalStore.server': {
+      readOperational: async () => structuredClone(saved),
+      saveOperational: async (_key, previous, next) => { await new Promise(r=>setTimeout(r,1)); if (previous!==saved.revision) {collisions++; throw new StoreError('conflict',409);} saved=structuredClone(next); }
+    }
+  });
+  await Promise.all(['One','Two'].map(name=>server.createOrder(config(),'lent',input({name}),randomUUID(),'online',null,'Online')));
+  assert.equal(saved.orders.length,2); assert.equal(new Set(saved.orders.map(o=>o.number)).size,2); assert(collisions>0);
+});
+test('stale extra-stock revision cannot overwrite another iPad update', () => {
+  const s=orderState(); const changed=m.applyCommand(s,{kind:'extra',revision:s.revision,quantities:{naturel:100}},config(),randomUUID(),at,'One');
+  assert.throws(()=>m.applyCommand(changed,{kind:'extra',revision:s.revision,quantities:{naturel:20}},config(),randomUUID(),at,'Two'),/intussen gewijzigd/);
+});
+function checkoutHarness(conf, existing = null) {
+  const calls = { orders: 0, mail: 0, rate: 0 };
+  const fingerprint = i => JSON.stringify([i.name, i.phone, i.email, i.slot, i.quantities, i.bonusProductId]);
+  const api = loader('app/api/oliebollenshop/checkout/route.ts', {
+    Date: class extends Date { constructor(value) { super(value === undefined ? '2026-12-09T12:00:00Z' : value); } },
+    '../../../oliebollenshop/server': {
+      requestBody: r => r.json(), readConfig: async () => conf,
+      readStore: async () => ({ orders: existing ? [existing] : [] }),
+      inputFingerprint: fingerprint, mailConfigured: () => true,
+      rateLimit: async () => { calls.rate++; },
+      createOrder: async (c, store, i, id) => { calls.orders++; return m.addOrder(m.emptyStore(c.year, store), i, c, { id, fingerprint: fingerprint(i), mailId: randomUUID(), source: 'online', actor: 'Test', at }).orders[0]; },
+      sendOrderConfirmation: async () => { calls.mail++; return 'sent'; },
+      json: (body, status=200) => Response.json(body,{status}),
+      errorResponse: e => Response.json({message:e.message},{status:e.status||503})
+    }
+  });
+  const send = (patch = {}) => api.POST(new Request('https://app.test/api/oliebollenshop/checkout', {method:'POST',body:JSON.stringify({id:randomUUID(),store:'lent',configRevision:conf.revision,order:input(),...patch})}));
+  return { calls, fingerprint, send };
+}
+test('closed checkout creates no order and sends no mail', async () => {
+  const h=checkoutHarness({...config(),enabled:false});
+  assert.equal((await h.send()).status,409); assert.equal(h.calls.orders,0); assert.equal(h.calls.mail,0);
+});
+test('public checkout prices on the server and rejects a stale price revision', async () => {
+  const h=checkoutHarness(config());
+  assert.equal((await h.send({configRevision:99})).status,409);
+  const response=await h.send({order:input({totalCents:1})});
+  assert.equal(response.status,200); assert.equal((await response.json()).totalCents,2640);
+  assert.equal(h.calls.orders,1); assert.equal(h.calls.rate,1); assert.equal(h.calls.mail,1);
+});
+test('lost checkout response is recoverable after closure; different payload cannot reuse its key', async () => {
+  const h=checkoutHarness({...config(),enabled:false});
+  const normalized=m.normalizeInput(input(),config(),true);
+  const o=orderState().orders[0]; o.fingerprint=h.fingerprint(normalized);
+  const recover=checkoutHarness({...config(),enabled:false},o);
+  const response=await recover.send({id:o.requestKey});
+  assert.equal(response.status,200); assert.equal((await response.json()).number,o.number);
+  assert.equal(recover.calls.orders,0); assert.equal(recover.calls.rate,0);
+  assert.equal((await recover.send({id:o.requestKey,order:input({name:'Other Person'})})).status,409);
+});

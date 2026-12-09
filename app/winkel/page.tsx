@@ -13,6 +13,13 @@ import { getCurrentProfile } from "../lib/auth/session";
 
 const winkelItems = [
   {
+    href: "/winkel/oliebollen",
+    title: "Oliebollen & afhalen",
+    description: "31 december: bestellingen zoeken, afvinken en extra winkelvoorraad.",
+    icon: strikIcons.winkel,
+    accent: "yellow" as const,
+  },
+  {
     href: "/winkel/presentatie",
     title: "Winkelpresentatie",
     description: "Bekijk waar de aanbieding deze week hoort te staan.",

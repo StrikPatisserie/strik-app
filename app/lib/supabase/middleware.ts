@@ -22,6 +22,7 @@ const PUBLIC_PATHS = new Set([
   "/Kerst/tulband-zo-maken-we-hem.mp4",
   "/Kerst/bonbons-zo-maken-we-ze.mp4",
   "/lettershop",
+  "/oliebollenshop",
   "/menu-preview",
   "/zakelijk",
   "/zakelijk/voorbeeld",
@@ -36,6 +37,7 @@ const PUBLIC_API_PATHS = new Set([
   "/api/business-folder-signup",
   "/api/business-folder-quote",
   "/api/lettershop/checkout",
+  "/api/oliebollenshop/checkout",
   "/api/lettershop/mail-retry",
   "/api/bakkerij-logistiek",
   "/api/bakkerij-logistiek/import",
@@ -56,6 +58,7 @@ const PUBLIC_API_PATHS = new Set([
 
 function isPublicPath(pathname: string) {
   return (
+    (process.env.NODE_ENV === "development" && pathname === "/preview/oliebollen") ||
     (process.env.NODE_ENV === "development" && pathname === "/preview/lent-emballage") ||
     (process.env.NODE_ENV === "development" && pathname === "/preview/winkelpresentatie") ||
     (process.env.NODE_ENV === "development" && pathname === "/preview/productie") ||
