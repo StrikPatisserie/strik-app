@@ -52,8 +52,8 @@ function harness(initial = [state()], options = {}) {
       return Response.json({ sent: true });
     }
   };
-  const api = loader('app/oliebollenshop/reminders.server.ts', stubs, {}, { WORDPRESS_USERNAME: 'local-test', WORDPRESS_APPLICATION_PASSWORD: 'local-test' });
-  return { api, data, calls, receipts, get delivered() { return delivered; }, get collisions() { return collisions; }, order: (shop='lent') => data.get(`oliebollen:orders:2026:${shop}`).orders[0], send: (shop='lent', now=sendingTime) => api.sendOrderReminder(2026, shop, data.get(`oliebollen:orders:2026:${shop}`).orders[0].id, now) };
+  const api = loader(options.large ? 'app/oliebollenshop/largeOrders.server.ts' : 'app/oliebollenshop/reminders.server.ts', stubs, {}, { WORDPRESS_USERNAME: 'local-test', WORDPRESS_APPLICATION_PASSWORD: 'local-test' });
+  return { api, data, calls, receipts, get delivered() { return delivered; }, get collisions() { return collisions; }, order: (shop='lent') => data.get(`oliebollen:orders:2026:${shop}`).orders[0], send: (shop='lent', now=sendingTime) => api[options.large ? 'sendLargeOrderAlert' : 'sendOrderReminder'](2026, shop, data.get(`oliebollen:orders:2026:${shop}`).orders[0].id, now) };
 }
 test('reminders start at 20:15 Amsterdam on 30 December, including the next year', () => {
   for (const date of ['2026-12-29T20:00:00Z', '2026-12-30T19:14:59Z', '2026-12-30T23:00:00Z', '2026-12-31T12:00:00Z']) assert.equal(rules.reminderYear(new Date(date)), null);
@@ -114,12 +114,13 @@ test('one unavailable store does not prevent other stores from receiving reminde
   const r = await h.api.runOrderReminders(sendingTime);
   assert.equal(r.results.filter(s => s.sent === 1).length, 3); assert.equal(r.results.find(s => s.store === 'ziekerstraat').unavailable, true); assert.equal(h.delivered, 3);
 });
-function routeHarness(profile = null, secret = 'local-cron-test') {
+function routeHarness(profile = null, secret = 'local-cron-test', large = false) {
   let runs = 0, reads = 0;
-  const api = loader('app/api/oliebollenshop/reminders/route.ts', {
+  const api = loader(large ? 'app/api/oliebollenshop/large-orders/route.ts' : 'app/api/oliebollenshop/reminders/route.ts', {
     Date: class extends Date { constructor(value) { super(value === undefined ? '2026-12-09T12:00:00Z' : value); } },
     '../../../lib/auth/session': { getCurrentProfile: async () => profile },
     '../../../oliebollenshop/server': { json: (b, status=200) => Response.json(b, { status, headers: { 'Cache-Control': 'private, no-store' } }), readStore: async (_year, store) => { reads++; return state(store); }, mailConfigured: () => true },
+    '../../../oliebollenshop/largeOrders.server': { runLargeOrderAlerts: async () => { runs++; return { year: 2026, results: [] }; } },
     '../../../oliebollenshop/reminders.server': { runOrderReminders: async () => { runs++; return { skipped: 'Outside window' }; } }
   }, {}, { CRON_SECRET: secret });
   return { get: (query='', bearer) => api.GET(new Request('https://app.test/api/oliebollenshop/reminders' + query, { headers: bearer ? { Authorization: 'Bearer ' + bearer } : {} })), get runs() { return runs; }, get reads() { return reads; } };
@@ -134,4 +135,53 @@ test('cron requires exact secret; normal logged-in users cannot trigger sending,
   const response = await admin.get('?dryRun=1'); assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'private, no-store');
   const body = await response.json(); assert.equal(body.reminderTime, '20:15'); assert.equal(body.inWindow, false); assert.equal(body.stores.length, 4); assert.equal(admin.runs, 0);
   assert(!JSON.stringify(body).includes('example.invalid')); assert(!JSON.stringify(body).includes('Testklant'));
+});
+
+
+test('large order threshold is strictly over 150 euros, with no internal mail at exactly 150', async () => {
+  for (const [amount, expected] of [[14999,'skipped'],[15000,'skipped'],[15001,'sent']]) {
+    const h = harness([state('lent', { totalCents: amount })], { large: true });
+    assert.equal(await h.send(), expected); assert.equal(h.delivered, expected === 'sent' ? 1 : 0);
+    if (expected === 'skipped') assert.equal(h.data.size, 1);
+    else { assert.equal(h.calls[0].email, 'info@strik-patisserie.nl'); assert.equal(h.calls[0].template, 'INTERNAL_CONFIRMATION'); }
+  }
+});
+test('both sources alert even without customer email; cancelled, collected and uncertain orders do not', async () => {
+  for (const source of ['online','winkel']) {
+    const h=harness([state('lent',{totalCents:18000,source,email:''})],{large:true});
+    assert.equal(await h.send(), 'sent'); assert.equal(h.order().largeOrderMailStatus,'sent');
+    assert.equal(h.order().reminderStatus,undefined); assert.equal(h.order().mailStatus,'pending');
+    assert(h.calls[0].html.includes(source==='online'?'Online besteld':'In de winkel ingevoerd'));
+  }
+  for (const patch of [{status:'cancelled'},{status:'collected'},{largeOrderMailStatus:'sent'},{largeOrderMailStatus:'uncertain'}]) {
+    const h=harness([state('lent',{totalCents:18000,...patch})],{large:true});assert.equal(await h.send(),'skipped');assert.equal(h.calls.length,0);
+  }
+});
+test('large-order retries and overlapping runs send one internal message, separate from customer confirmation', async () => {
+  const h=harness([state('lent',{totalCents:18000})],{large:true,timeoutAfterAcceptance:true});
+  assert.equal(await h.send(),'failed'); assert.equal(await h.send(),'sent');assert.equal(h.delivered,1);assert.deepEqual(h.calls[0],h.calls[1]);
+  assert.notEqual(h.calls[0].id,h.order().mailId); assert.equal(await h.send(),'skipped');
+  const c=harness([state('lent',{totalCents:18000})],{large:true});await Promise.all([c.send(),c.send()]);assert.equal(c.delivered,1);assert.equal(c.order().largeOrderMailStatus,'sent');
+});
+test('internal mail has pickup, contact details, physical quantities and escaped customer text', () => {
+  const s=state('lent',{totalCents:18000}),r=mail.largeOrderMail(s.orders[0],s);
+  for(const text of ['Testklant &lt;test&gt;', '0612345678', 'reminder@example.invalid', '31 december 2026', 'Tussen 10:00 en 12:00', '6 × Oliebollen met rozijnen (1 gratis)', '180,00', 'Nog niet betaald', 'Open de afhaallijst'])assert(r.html.includes(text),text);
+  assert(!r.html.includes('<test>'));
+});
+test('large order runner uses all stores, and persisted success recovers without resending after local receipt loss', async () => {
+  const h=harness(m.SHOPS.map((shop,i)=>state(shop.id,{totalCents:i%2?15000:15001})),{large:true});
+  const result=await h.api.runLargeOrderAlerts(2026);assert.equal(result.results.reduce((n,r)=>n+r.sent,0),2);assert.equal(h.delivered,2);
+  await h.api.runLargeOrderAlerts(2026);assert.equal(h.delivered,2);
+  let fail=true;const c=harness([state('lent',{totalCents:18000})],{large:true,write:key=>{if(key.includes(':orders:')&&fail){fail=false;throw new StoreError(503);}}});
+  await assert.rejects(c.send());assert.equal(await c.send(),'sent');assert.equal(c.calls.length,1);
+});
+test('large-order endpoint denies unauthenticated sends; admin dry run discloses only counts and settings', async () => {
+  const no=routeHarness(null,'local-cron-test',true);assert.equal((await no.get()).status,403);assert.equal((await no.get('?dryRun=1')).status,403);assert.equal(no.runs+no.reads,0);
+  assert.equal((await no.get('','local-cron-test')).status,200);assert.equal(no.runs,1);
+  const staff=routeHarness({active:true,role:'winkel',store:'lent',permissions:{}},'local-cron-test',true);assert.equal((await staff.get('?dryRun=1')).status,403);
+  const admin=routeHarness({active:true,role:'management',permissions:{}},'local-cron-test',true);
+  assert.equal((await admin.get()).status,403);const response=await admin.get('?dryRun=1');assert.equal(response.status,200);const body=await response.json();
+  assert.equal(body.thresholdCents,15000);assert.equal(body.comparison,'greater_than');assert.equal(body.recipient,'info@strik-patisserie.nl');assert.equal(body.cron,'*/5 * * * *');assert.equal(admin.runs,0);
+  assert(!JSON.stringify(body).includes('example.invalid'));assert(!JSON.stringify(body).includes('Testklant'));
+  const cron=JSON.parse(fs.readFileSync('vercel.json')).crons.find(c=>c.path==='/api/oliebollenshop/large-orders');assert.equal(cron.schedule,body.cron);
 });

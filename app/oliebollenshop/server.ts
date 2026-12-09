@@ -44,7 +44,7 @@ export async function sendOrderConfirmation(year: number, store: string, id: str
   });
   return status;
 }
-export async function sendShopMail(id: string, email: string, content: { subject: string; html: string }) {
+export async function sendShopMail(id: string, email: string, content: { subject: string; html: string }, template: 'CUSTOMER_REMINDER' | 'INTERNAL_CONFIRMATION' = 'CUSTOMER_REMINDER') {
   let status: 'sent' | 'failed' | 'uncertain' = 'failed';
   try {
     if (!mailConfigured()) throw new Error('Mail niet ingesteld.');
@@ -55,7 +55,7 @@ export async function sendShopMail(id: string, email: string, content: { subject
     const response = await fetch('https://strik-patisserie.nl/wp-json/strik/v1/wedding-appointments/mail', {
       method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(15000),
       headers: { 'Content-Type': 'application/json', Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}` },
-      body: JSON.stringify({ id, template: 'CUSTOMER_REMINDER', email, subject: content.subject, html: content.html }),
+      body: JSON.stringify({ id, template, email, subject: content.subject, html: content.html }),
     });
     const data = await response.json();
     status = response.ok && data.sent === true ? 'sent' : response.status === 409 && ['wedding_mail_uncertain', 'wedding_mail_changed'].includes(data.code) ? 'uncertain' : 'failed';
