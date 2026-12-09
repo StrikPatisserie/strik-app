@@ -3,8 +3,9 @@ import { LETTERSHOP_SHOPS } from '../lettershop/shops';
 export const SHOPS = LETTERSHOP_SHOPS;
 export const SLOTS = [
   { id: '08-10', label: 'Tussen 08:00 en 10:00' }, { id: '10-12', label: 'Tussen 10:00 en 12:00' },
-  { id: '12-14', label: 'Tussen 12:00 en 14:00' }, { id: 'after14', label: 'Na 14:00' },
+  { id: '12-14', label: 'Tussen 12:00 en 14:00' }, { id: 'after14', label: 'Tussen 14:00 en 16:30' },
 ] as const;
+export const PREFERRED_PICKUP_SLOT = 'after14';
 export type Product = { id: string; name: string; priceCents: number | null; active: boolean };
 export type ShopConfig = {
   revision: number; year: number; enabled: boolean; cutoff: string; pickupHours: string;
@@ -36,7 +37,7 @@ export function validYear(year: number) { if (!Number.isSafeInteger(year) || yea
 export function validStore(store: string) { if (!SHOPS.some(s => s.id === store)) throw new ShopError('Kies een winkel.'); return store; }
 export function money(cents: number) { return (cents / 100).toLocaleString('nl-NL', { style: 'currency', currency: 'EUR' }); }
 export function emptyConfig(year: number): ShopConfig {
-  return { revision: 0, year: validYear(year), enabled: false, cutoff: `${year}-12-30T20:00:00+01:00`, pickupHours: '08:00–10:00, 10:00–12:00, 12:00–14:00 of na 14:00', promotion: 'mixed', products: [
+  return { revision: 0, year: validYear(year), enabled: false, cutoff: `${year}-12-30T20:00:00+01:00`, pickupHours: '08:00–10:00, 10:00–12:00, 12:00–14:00 of 14:00–16:30', promotion: 'mixed', products: [
     { id: 'naturel', name: 'Oliebollen naturel', priceCents: year === 2026 ? 150 : null, active: true },
     { id: 'rozijnen', name: 'Oliebollen met rozijnen', priceCents: year === 2026 ? 150 : null, active: true },
     { id: 'appelbeignet', name: 'Appelbeignets', priceCents: year === 2026 ? 285 : null, active: true },
