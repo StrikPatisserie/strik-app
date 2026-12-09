@@ -64,7 +64,7 @@ test('reminders start at 20:15 Amsterdam on 30 December, including the next year
 });
 test('email shows exact pickup address, slot, physical quantities, free item, amount and escaped name', () => {
   const s = state(), result = mail.reminderMail(s.orders[0], s);
-  for (const text of ['31 december 2026', 'Oranje Marieplein 11', 'Tussen 10:00 en 12:00', '6 × Oliebollen met rozijnen (1 gratis)', '26,40', 'Te betalen bij afhalen', 'op deze mail te antwoorden']) assert(result.html.includes(text), text);
+  for (const text of ['31 december 2026', 'Oranje Marieplein 11', 'Tussen 10:00 en 12:00', '6 × Oliebollen met rozijnen (5 betaald + 1 gratis)', '26,40', 'Te betalen bij afhalen', 'op deze mail te antwoorden']) assert(result.html.includes(text), text);
   assert(result.subject.includes(s.orders[0].number)); assert(!result.html.includes('<test>'));
   assert(result.html.includes('Testklant &lt;test&gt;'));
 });
@@ -165,7 +165,7 @@ test('large-order retries and overlapping runs send one internal message, separa
 });
 test('internal mail has pickup, contact details, physical quantities and escaped customer text', () => {
   const s=state('lent',{totalCents:18000}),r=mail.largeOrderMail(s.orders[0],s);
-  for(const text of ['Testklant &lt;test&gt;', '0612345678', 'reminder@example.invalid', '31 december 2026', 'Tussen 10:00 en 12:00', '6 × Oliebollen met rozijnen (1 gratis)', '180,00', 'Nog niet betaald', 'Open de afhaallijst'])assert(r.html.includes(text),text);
+  for(const text of ['Testklant &lt;test&gt;', '0612345678', 'reminder@example.invalid', '31 december 2026', 'Tussen 10:00 en 12:00', '6 × Oliebollen met rozijnen (5 betaald + 1 gratis)', '180,00', 'Nog niet betaald', 'Open de afhaallijst'])assert(r.html.includes(text),text);
   assert(!r.html.includes('<test>'));
 });
 test('large order runner uses all stores, and persisted success recovers without resending after local receipt loss', async () => {

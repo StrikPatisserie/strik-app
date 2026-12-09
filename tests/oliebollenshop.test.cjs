@@ -87,7 +87,7 @@ test('search ignores accents/case and searches number and normalized telephone',
 });
 test('mail contains full physical quantities, free item, exact slot, payment on pickup, escaped name', () => {
   const s = orderState({ name: '<img src=x>' }); const result = mail.orderMail(s.orders[0], s);
-  assert(result.html.includes('6 × Oliebollen met rozijnen (1 gratis)'));
+  assert(result.html.includes('6 × Oliebollen met rozijnen (5 betaald + 1 gratis)'));
   assert(result.html.includes('Tussen 10:00 en 12:00')); assert(result.html.includes('Oranje Marieplein 11'));
   assert(result.html.includes('26,40')); assert(!result.html.includes('<img src=x>'));
   assert(result.html.includes('Te betalen bij afhalen'));
