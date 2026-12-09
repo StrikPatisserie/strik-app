@@ -12,16 +12,33 @@ export async function GET(request: Request) {
   if (!hasFullAccess(await getCurrentProfile())) return Response.json({ message: "Facturatie is beschikbaar voor management." }, { status: 403 });
   const query = new URL(request.url).searchParams;
   try {
-    const data = await callBusinessInvoice({ action: query.get("download") === "1" ? "download" : "get", id: query.get("id"), original: query.get("original") === "1" });
+    const data = await callBusinessInvoice({ action: query.get("print") === "1" ? "get-print" : query.get("download") === "1" ? "download" : "get", id: query.get("id"), original: query.get("original") === "1" });
+    if (query.get("print") === "1" && query.get("download") === "1") {
+      if (data.reason || data.mode !== "print" || !data.snapshot) throw new Error(data.reason || "Er is nog geen definitieve bon.");
+      return pdfResponse(await createBusinessInvoicePdf(data.snapshot), data.snapshot.number);
+    }
     return query.get("download") === "1" ? pdfResponse(Buffer.from(data.base64, "base64"), data.number) : Response.json(data);
   } catch (e) { return Response.json({ message: e instanceof Error ? e.message : "Laden is mislukt." }, { status: 409 }); }
 }
 export async function POST(request: Request) {
   const profile = await getCurrentProfile();
   if (!hasFullAccess(profile)) return Response.json({ message: "Facturatie is beschikbaar voor management." }, { status: 403 });
+  const origin = request.headers.get("origin");
+  if (origin && origin !== new URL(request.url).origin) return Response.json({ message: "Ongeldige herkomst." }, { status: 403 });
   try {
     const input = await request.json();
-    if (!["preview", "review-now", "send-now", "schedule", "pause", "logistics"].includes(input.action)) return Response.json({ message: "Ongeldige actie." }, { status: 400 });
+    if (!["preview", "review-now", "send-now", "schedule", "pause", "logistics", "review-print", "print"].includes(input.action)) return Response.json({ message: "Ongeldige actie." }, { status: 400 });
+    if (input.action === "print") {
+      const current = await callBusinessInvoice({ action: "get-print", id: input.id });
+      if (!current.snapshot && (input.confirmed !== true || input.notPreviouslyInvoiced !== true)) throw new Error("Controleer de factuurgegevens en bevestig dat er nog geen andere factuur bestaat.");
+      const review = await callBusinessInvoice({ action: "review-print", id: input.id, sourceHash: input.sourceHash, draft: input.draft });
+      if (!current.snapshot && review.reviewToken !== input.reviewToken) throw new Error("Controleer het voorbeeld opnieuw; de bon is gewijzigd.");
+      await createBusinessInvoicePdf(review.snapshot);
+      const issued = await callBusinessInvoice({ action: "issue-print", id: input.id, sourceHash: input.sourceHash, draft: input.draft, reviewToken: review.reviewToken, confirmed: input.confirmed === true, notPreviouslyInvoiced: input.notPreviouslyInvoiced === true, _actor: profile!.id });
+      const bytes = await createBusinessInvoicePdf(issued.snapshot);
+      const archived = await callBusinessInvoice({ action: "archive-print", id: input.id, sourceHash: input.sourceHash, reviewToken: issued.reviewToken, number: issued.snapshot.number, pdf: Buffer.from(bytes).toString("base64") });
+      return pdfResponse(Buffer.from(archived.base64, "base64"), archived.number);
+    }
     if (input.action === "send-now") {
       if (input.confirmed !== true || input.notPreviouslyInvoiced !== true || typeof input.reviewToken !== "string") {
         return Response.json({ message: "Controleer en bevestig de factuur eerst." }, { status: 400 });
@@ -47,7 +64,7 @@ export async function POST(request: Request) {
       await createBusinessInvoicePdf(preview.snapshot);
     }
     const data = await callBusinessInvoice({ action: input.action, id: input.id, sourceHash: input.sourceHash, draft: input.draft, enabled: input.enabled, _actor: profile!.id });
-    if (["preview", "review-now"].includes(input.action) && input.pdf === true) return pdfResponse(await createBusinessInvoicePdf(data.snapshot), "concept-factuur");
+    if (["preview", "review-now", "review-print"].includes(input.action) && input.pdf === true) return pdfResponse(await createBusinessInvoicePdf(data.snapshot), "concept-factuur");
     return Response.json(data);
   } catch (e) { return Response.json({ message: e instanceof Error ? e.message : "Opslaan is mislukt." }, { status: 409 }); }
 }

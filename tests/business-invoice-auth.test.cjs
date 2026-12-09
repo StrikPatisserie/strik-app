@@ -109,3 +109,44 @@ test('manual send attaches the numbered PDF; sent retry never issues or emails a
   assert.deepEqual(retry.calls, ['get']);
   const failed = manualRoute({ sendFailure: true }); assert.equal((await failed.post({})).status, 409);
 });
+
+function printRoute(options = {}) {
+  const calls = [];
+  const { POST } = load('app/api/business-invoices/route.ts', {
+    '@/app/lib/auth/session': { getCurrentProfile: async () => ({ id: 'manager' }) },
+    '@/app/lib/auth/access': { hasFullAccess: () => options.authorized !== false },
+    '@/app/sinterklaas/sinterklaasServerApi': { callBusinessInvoice: async input => {
+      calls.push(input.action);
+      if (input.action === 'get-print') return { snapshot: options.existing ? { number: 'STRI-2026-123' } : null };
+      if (input.action === 'review-print') return { snapshot: { number: options.existing ? 'STRI-2026-123' : 'CONCEPT' }, reviewToken: 'reviewed' };
+      if (input.action === 'issue-print') return { snapshot: { number: 'STRI-2026-123' }, reviewToken: 'issued' };
+      if (input.action === 'archive-print') {
+        assert.equal(input.reviewToken, 'issued'); assert.equal(input.number, 'STRI-2026-123');
+        assert.equal(Buffer.from(input.pdf,'base64').toString(), '%PDF-numbered');
+        return { base64: input.pdf, number: input.number };
+      }
+      assert.fail('Print must never send or schedule: ' + input.action);
+    } },
+    '@/app/sinterklaas/b2b/invoicePdf': { createBusinessInvoicePdf: async snapshot => {
+      calls.push('pdf:' + snapshot.number);
+      if (options.pdfFailure) throw Error('PDF generation failed');
+      return Buffer.from(snapshot.number === 'CONCEPT' ? '%PDF-concept' : '%PDF-numbered');
+    } },
+  });
+  return { calls, post: (patch = {}, origin) => POST(new Request('https://example.invalid/api/business-invoices', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(origin ? { origin } : {}) }, body: JSON.stringify({ action: 'print', id: 'example', sourceHash: 'order-hash', draft: {}, reviewToken: 'reviewed', confirmed: true, notPreviouslyInvoiced: true, ...patch }) })) };
+}
+test('print endpoint gates management, origin, confirmations and current review', async () => {
+  const denied=printRoute({authorized:false}); assert.equal((await denied.post()).status,403); assert.deepEqual(denied.calls,[]);
+  const origin=printRoute(); assert.equal((await origin.post({},'https://other.invalid')).status,403); assert.deepEqual(origin.calls,[]);
+  for(const patch of [{confirmed:false},{notPreviouslyInvoiced:false},{reviewToken:'stale'}]) {
+    const route=printRoute(); assert.equal((await route.post(patch)).status,409); assert.ok(!route.calls.includes('issue-print'));
+  }
+});
+test('print PDF failures cannot consume a number; print and reprint never email', async () => {
+  const failure=printRoute({pdfFailure:true}); assert.equal((await failure.post()).status,409); assert.ok(!failure.calls.includes('issue-print'));
+  const route=printRoute(); const response=await route.post(); assert.equal(response.status,200); assert.equal(response.headers.get('Content-Type'),'application/pdf');
+  assert.equal(await response.text(),'%PDF-numbered');
+  assert.deepEqual(route.calls,['get-print','review-print','pdf:CONCEPT','issue-print','pdf:STRI-2026-123','archive-print']);
+  const retry=printRoute({existing:true}); assert.equal((await retry.post({confirmed:false,notPreviouslyInvoiced:false,reviewToken:undefined})).status,200);
+  assert.deepEqual(retry.calls,['get-print','review-print','pdf:STRI-2026-123','issue-print','pdf:STRI-2026-123','archive-print']);
+});

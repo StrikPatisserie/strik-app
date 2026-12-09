@@ -4,7 +4,7 @@ export type InvoiceDraft = {
   rows: { description: string; quantity: number; unit: string; vat: number }[];
 };
 export type InvoiceSnapshot = {
-  corrected?: boolean; correctionDate?: string; correctionOf?: string; correctionReason?: string; pricesIncludeVat?: boolean;
+  printOnly?: boolean; paid?: boolean; corrected?: boolean; correctionDate?: string; correctionOf?: string; correctionReason?: string; pricesIncludeVat?: boolean;
   number: string; orderId: string; issueDate: string; dueDate: string; deliveryDate: string;
   deliveryDateEnd?: string; manual?: boolean; deliveryMethod: string; deliveryAddress: string; contactName: string; accountingEmail: string;
   seller: { name: string; address: string; kvk: string; vatId: string; iban: string; email: string };
@@ -15,7 +15,7 @@ export type InvoiceSnapshot = {
 };
 export type InvoiceContext = {
   orderId: string; customer: string; sourceHash: string; reason: string; changed: boolean;
-  mode?: "manual" | "automatic"; manualAvailable?: boolean; logisticsEnabled?: boolean; scheduleReason?: string; agreedNet: number | null; invoiceInfo: string; priceAgreement: string; sendDate: string;
+  paid?: boolean; mode?: "manual" | "automatic" | "print"; manualAvailable?: boolean; logisticsEnabled?: boolean; scheduleReason?: string; agreedNet: number | null; invoiceInfo: string; priceAgreement: string; sendDate: string;
   draft: InvoiceDraft; state: "draft" | "paused" | "scheduled" | "issued" | "sending" | "failed" | "sent";
   number: string; sentAt: string; error: string; snapshot: InvoiceSnapshot | null;
 };

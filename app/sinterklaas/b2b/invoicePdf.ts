@@ -52,7 +52,7 @@ export async function createBusinessInvoicePdf(invoice: InvoiceSnapshot): Promis
   const leftHeight=block(`${invoice.billing.name}${invoice.contactName ? `\nT.a.v. ${invoice.contactName}` : ""}\n${invoice.billing.address}`,40,245,y,11);
   const rightHeight=block(`${invoiceDate(invoice.deliveryDate)}${invoice.deliveryDateEnd && invoice.deliveryDateEnd !== invoice.deliveryDate ? ` t/m ${invoiceDate(invoice.deliveryDateEnd)}` : ""} · ${invoice.deliveryMethod}\n${invoice.deliveryAddress}`,310,245,y,11);
   y-=Math.max(leftHeight,rightHeight)+16;
-  y-=block(`Factuurdatum: ${invoiceDate(invoice.issueDate)} · Uiterste betaaldatum: ${invoiceDate(invoice.dueDate)}`,40,515,y);
+  y-=block(`Factuurdatum: ${invoiceDate(invoice.issueDate)}${invoice.printOnly ? " · Btw-bon / factuur om mee te geven" : ` · Uiterste betaaldatum: ${invoiceDate(invoice.dueDate)}`}`,40,515,y);
   if (invoice.billing.reference) y-=block(`PO / referentie: ${invoice.billing.reference}`,40,515,y,10,true);
   if (invoice.corrected) y-=block(`Correctie ${invoiceDate(invoice.correctionDate || invoice.issueDate)}: vervangt de eerdere versie van ${invoice.correctionOf} van ${invoiceDate(invoice.issueDate)}. Alleen de btw-verwerking is aangepast; het te betalen bedrag blijft gelijk.`,40,515,y,9);
   y-=20;
@@ -70,16 +70,20 @@ export async function createBusinessInvoicePdf(invoice: InvoiceSnapshot): Promis
     }
     y-=Math.max(16, height-wrapped.length*14); rule(y+15);
   }
-  const payment=`Graag betalen binnen 14 werkdagen, uiterlijk ${invoiceDate(invoice.dueDate)}, op ${invoice.seller.iban} ten name van ${invoice.seller.name}, onder vermelding van ${invoice.number}. Weekenden en officiële Nederlandse feestdagen tellen niet mee.`;
+  const payment=invoice.printOnly ? (invoice.paid ? "Voldaan. Het volledige bedrag is betaald; er staat niets meer open." : "Betalen in de winkel. Deze factuur is nog geen betaalbewijs.") : `Graag betalen binnen 14 werkdagen, uiterlijk ${invoiceDate(invoice.dueDate)}, op ${invoice.seller.iban} ten name van ${invoice.seller.name}, onder vermelding van ${invoice.number}. Weekenden en officiële Nederlandse feestdagen tellen niet mee.`;
   const voucherNote = invoice.corrected ? invoice.correctionReason || "" : invoice.billing.rows.some(row => row.vat === 0)
     ? "Cadeaubonnen: geen btw verschuldigd bij uitgifte. Btw wordt verwerkt bij inwisseling."
     : "";
   const paymentText = [voucherNote, payment].filter(Boolean).join("\n\n");
   const paymentLines=lines(paymentText,515,10);
-  y-=16; space(22+invoice.billing.taxes.length*18+48+paymentLines.length*14+10);
+  y-=16; space(22+invoice.billing.taxes.length*18+48+paymentLines.length*14+10+(invoice.printOnly ? 40 : 0));
   text("Totaal exclusief btw",310,y,10); right(invoiceEuro(invoice.billing.net),547,y,10); y-=22;
   for(const tax of invoice.billing.taxes) { text(tax.rate === 0 ? "Geen btw bij uitgifte" : (invoice.pricesIncludeVat ? `Btw ${tax.rate}% (inbegrepen)` : `Btw ${tax.rate}% over ${invoiceEuro(tax.base)}`),310,y,10); right(invoiceEuro(tax.amount),547,y,10); y-=18; }
-  page.drawRectangle({x:300,y:y-19,width:255,height:35,color:green}); text("Totaal te betalen",310,y-5,11,true); right(invoiceEuro(invoice.billing.gross),547,y-5,14,true); y-=48;
+  page.drawRectangle({x:300,y:y-19,width:255,height:35,color:green}); text(invoice.printOnly ? "Totaal inclusief btw" : "Totaal te betalen",310,y-5,11,true); right(invoiceEuro(invoice.billing.gross),547,y-5,14,true); y-=48;
+  if (invoice.printOnly) {
+    text(invoice.paid ? "Reeds betaald" : "Nog te betalen in de winkel",310,y,10,true); right(invoiceEuro(invoice.billing.gross),547,y,10,true); y-=20;
+    if (invoice.paid) { text("Nog te betalen",310,y,10,true); right(invoiceEuro(0),547,y,12,true); y-=20; }
+  }
   block(paymentText,40,515,y);
   const pages=pdf.getPages();
   pages.forEach((p,i)=>{ page=p; rule(82); text(invoice.seller.name,40,65,10,true); text(invoice.seller.address.replace(/\n/g," · "),40,50,9); text(`KvK ${invoice.seller.kvk} · Btw ${invoice.seller.vatId}`,40,36,9); text(invoice.seller.email,340,50,9); right(`${i+1} / ${pages.length}`,555,36,9); p.drawLine({start:{x:40,y:82},end:{x:555,y:82},color:grey,thickness:.3}); });
