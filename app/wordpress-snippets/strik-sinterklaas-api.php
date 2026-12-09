@@ -2729,6 +2729,8 @@ function strik_invoice_print_reason($order, $record) {
     if (!empty($order['fromWebshop'])) return 'Gebruik de bestaande factuur uit de webshop.';
     if (empty($order['paidInStore']) && ($order['paymentMethod'] ?? 'invoice') !== 'store') return 'Kies voor deze bestelling eerst Betalen in de winkel, of gebruik Facturatie.';
     $check = $order; $check['paidInStore'] = false; $check['paymentMethod'] = 'invoice';
+    // The shop picker stores the full pickup address in deliveryMethod.
+    if (empty($check['deliveryAddress']) && preg_match('/^Afhalen bij Strik .+/u',$check['deliveryMethod'] ?? '')) $check['deliveryAddress'] = $check['deliveryMethod'];
     return strik_invoice_eligible($check, true);
 }
 function strik_invoice_print_seed($order) {

@@ -3,7 +3,7 @@ require __DIR__.'/business-invoices.php';
 reset_mails();
 $options['strik_holiday_seasons']['kerst:2026']=array('state'=>'active','config'=>array('business'=>true));
 $clock = strik_invoice_date('2026-12-09');
-$print = invoice_order('print-test',array('year'=>'2026','deliveryDate'=>'2026-12-10','deliveryDateEnd'=>'2026-12-14','deliveryWindowType'=>'range','paymentMethod'=>'store','totalExVat'=>'327.98','orderText'=>"PRODUCTEN EN PRIJS\n50 × Kleine kerststol · 375 gram · met amandelspijs · € 6,56 p.s. ex btw · € 328,00",'customerEmail'=>''));
+$print = invoice_order('print-test',array('year'=>'2026','deliveryDate'=>'2026-12-10','deliveryDateEnd'=>'2026-12-14','deliveryWindowType'=>'range','paymentMethod'=>'store','deliveryMethod'=>'Afhalen bij Strik Brakkenstein · Heyendaalseweg 217','deliveryAddress'=>'','totalExVat'=>'327.98','orderText'=>"PRODUCTEN EN PRIJS\n50 × Kleine kerststol · 375 gram · met amandelspijs · € 6,56 p.s. ex btw · € 328,00",'customerEmail'=>''));
 $draft = strik_invoice_print_seed($print); $draft['address']="Voorbeeldstraat 4\n6525 GD Nijmegen";
 check($draft['rows'][0]['unit']==='6.5596','Seed recovers exact agreed price without a two-cent overcharge.');
 $r=inv('review-print',$print,array('draft'=>$draft));
