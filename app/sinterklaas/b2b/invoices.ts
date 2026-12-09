@@ -4,11 +4,12 @@ export type InvoiceDraft = {
   rows: { description: string; quantity: number; unit: string; vat: number }[];
 };
 export type InvoiceSnapshot = {
+  corrected?: boolean; correctionDate?: string; correctionOf?: string; correctionReason?: string; pricesIncludeVat?: boolean;
   number: string; orderId: string; issueDate: string; dueDate: string; deliveryDate: string;
   deliveryDateEnd?: string; manual?: boolean; deliveryMethod: string; deliveryAddress: string; contactName: string; accountingEmail: string;
   seller: { name: string; address: string; kvk: string; vatId: string; iban: string; email: string };
   billing: Omit<InvoiceDraft, "rows"> & {
-    rows: { description: string; quantity: number; unit: number; vat: number; net: number }[];
+    rows: { description: string; quantity: number; unit: number; vat: number; net: number; unitGross?: number; gross?: number }[];
     net: number; tax: number; gross: number; taxes: { rate: number; base: number; amount: number }[];
   };
 };

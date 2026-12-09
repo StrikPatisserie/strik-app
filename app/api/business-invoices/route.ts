@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   if (!hasFullAccess(await getCurrentProfile())) return Response.json({ message: "Facturatie is beschikbaar voor management." }, { status: 403 });
   const query = new URL(request.url).searchParams;
   try {
-    const data = await callBusinessInvoice({ action: query.get("download") === "1" ? "download" : "get", id: query.get("id") });
+    const data = await callBusinessInvoice({ action: query.get("download") === "1" ? "download" : "get", id: query.get("id"), original: query.get("original") === "1" });
     return query.get("download") === "1" ? pdfResponse(Buffer.from(data.base64, "base64"), data.number) : Response.json(data);
   } catch (e) { return Response.json({ message: e instanceof Error ? e.message : "Laden is mislukt." }, { status: 409 }); }
 }

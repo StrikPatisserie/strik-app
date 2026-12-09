@@ -2687,6 +2687,8 @@ function strik_invoice_logistics_enabled($record) {
     return !empty($record['logisticsEnabled']) || isset($record['snapshot']) || ($record['state'] ?? '') === 'scheduled';
 }
 function strik_invoice_context($order, $record) {
+    $correction = get_option(strik_invoice_key($order['id']).'_vat_correction',array());
+    if ($correction) $record = array_merge($record,$correction);
     $hash = strik_invoice_order_hash($order); $reason = strik_invoice_eligible($order, true);
     $date = strik_invoice_date($order['deliveryDate'] ?? '');
     $changed = $record && ($record['sourceHash'] ?? '') !== $hash;
@@ -2746,7 +2748,8 @@ function strik_invoice_process($input, $clock = null) {
         }
 
         if ($action === 'download') {
-            $pdf = get_option($storage.'_pdf', array());
+            $correction = empty($input['original']) ? get_option($storage.'_vat_correction',array()) : array();
+            $pdf = $correction['pdf'] ?? get_option($storage.'_pdf', array());
             return !empty($pdf['base64']) ? array('base64'=>$pdf['base64'], 'number'=>$record['snapshot']['number']) : strik_invoice_error('Er is nog geen definitieve PDF.');
         }
         if ($action === 'pause') {
@@ -2837,4 +2840,125 @@ function strik_invoice_process($input, $clock = null) {
 }
 add_action('rest_api_init',function(){
     register_rest_route('strik/v1','/business-invoices',array('methods'=>WP_REST_Server::CREATABLE,'permission_callback'=>'strik_sinterklaas_permission','callback'=>function($request){ $input=$request->get_json_params(); return is_array($input)?rest_ensure_response(strik_invoice_process($input)):strik_invoice_error('Ongeldige invoer.',400); }));
+});
+
+// Audited VAT-only correction: original invoice/PDF remain immutable; gross amounts and recipients cannot change.
+function strik_invoice_vat_correction_snapshot($original, $date) {
+    if (($original['billing']['tax'] ?? -1) !== 0 || ($original['billing']['gross'] ?? 0) <= 0 || !empty($original['corrected'])) return strik_invoice_error('Alleen een oorspronkelijke factuur zonder btw kan zo worden gecorrigeerd.');
+    $s = $original; $gross = $s['billing']['gross']; $net = (int)round($gross * 100 / 109);
+    $rows = array(); $remainders = array(); $allocated = 0;
+    foreach ($s['billing']['rows'] as $i => $row) {
+        if ($row['vat'] !== 0 || $row['net'] <= 0 || $row['quantity'] < 1) return strik_invoice_error('Deze correctie vereist positieve cadeaubonregels zonder btw.');
+        $raw = $row['net'] * 100; $base = intdiv($raw, 109);
+        $remainders[$i] = $raw % 109; $allocated += $base;
+        $rows[$i] = array_merge($row, array('net'=>$base,'vat'=>9,'gross'=>$row['net'],'unitGross'=>$row['unit']));
+    }
+    if (array_sum(array_column($rows,'gross')) !== $gross) return strik_invoice_error('De oorspronkelijke regels sluiten niet aan op het factuurbedrag.');
+    arsort($remainders); $remaining = $net - $allocated;
+    foreach ($remainders as $i => $rest) if ($remaining > 0) { $rows[$i]['net']++; $remaining--; }
+    foreach ($rows as &$row) $row['unit'] = (int)round($row['net'] * 100 / $row['quantity']); unset($row);
+    $s['billing']['rows'] = array_values($rows); $s['billing']['net'] = $net; $s['billing']['tax'] = $gross - $net;
+    $s['billing']['taxes'] = array(array('rate'=>9,'base'=>$net,'amount'=>$gross-$net));
+    $s['pricesIncludeVat'] = true; $s['corrected'] = true; $s['correctionDate'] = $date;
+    $s['correctionOf'] = $original['number'];
+    $s['correctionReason'] = 'Btw-correctie: deze cadeaubonnen zijn uitsluitend te besteden aan producten met 9% btw. De btw is bij uitgifte verschuldigd en inbegrepen in de bonwaarde.';
+    return $s;
+}
+function strik_invoice_vat_correction_process($input, $clock = null) {
+    $today = $clock instanceof DateTimeImmutable ? $clock : strik_invoice_today();
+    return strik_business_b2b_locked(function() use ($input,$today) {
+        $ids = $input['ids'] ?? null;
+        if (!is_array($ids) || count($ids)<1 || count($ids)>10 || count(array_unique($ids))!==count($ids)) return strik_invoice_error('Kies de oorspronkelijke facturen.');
+        foreach ($ids as $id) if (!is_string($id) || !preg_match('/^[a-z0-9_-]{1,120}$/iD',$id)) return strik_invoice_error('Ongeldig ordernummer.');
+        sort($ids); $batchKey = 'strik_invoice_vat_correction_'.hash('sha256',implode('|',$ids));
+        $action = $input['action'] ?? 'review'; $batch = get_option($batchKey,array());
+        if ($action === 'get') return $batch ? array('state'=>$batch['state'],'sentAt'=>$batch['sentAt'] ?? '', 'numbers'=>array_column(array_column($batch['items'],'snapshot'),'number')) : array('state'=>'none');
+        if (!in_array($action,array('review','prepare','send'),true)) return strik_invoice_error('Onbekende correctieactie.');
+        if ($batch && $action === 'review') return array('state'=>$batch['state'],'items'=>array_map(function($item){unset($item['pdf']);return $item;},$batch['items']));
+        $orders = strik_sinterklaas_get_orders(STRIK_SINTERKLAAS_B2B_OPTION_NAME);
+        if (!$batch) {
+            if ($action === 'send') return strik_invoice_error('Controleer en leg eerst de correctie vast.');
+            $items = array(); $recipient = null; $cc = null;
+            foreach ($ids as $id) {
+                $order = $orders[strik_sinterklaas_order_key($id)] ?? null;
+                $record = get_option(strik_invoice_key($id),array());
+                if (!$order || ($record['state'] ?? '') !== 'sent' || !isset($record['snapshot']) || ($record['sourceHash'] ?? '') !== strik_invoice_order_hash($order)) return strik_invoice_error('De oorspronkelijke verstuurde factuur of bestelling is gewijzigd.');
+                if (get_option(strik_invoice_key($id).'_vat_correction',array())) return strik_invoice_error('Voor deze factuur bestaat al een btw-correctie.');
+                $snapshot = strik_invoice_vat_correction_snapshot($record['snapshot'],$today->format('Y-m-d'));
+                if (is_wp_error($snapshot)) return $snapshot;
+                $to = $snapshot['billing']['email']; $copies = array_values(array_filter(array($snapshot['accountingEmail'],$snapshot['billing']['cc'])));
+                if (($recipient !== null && $recipient !== $to) || ($cc !== null && $cc !== $copies)) return strik_invoice_error('Een gezamenlijke correctiemail vereist dezelfde ontvangers.');
+                $recipient = $to; $cc = $copies;
+                $items[] = array('id'=>$id,'snapshot'=>$snapshot,'sourceHash'=>strik_invoice_order_hash($order),'originalOrder'=>$order,'originalSentAt'=>$record['sentAt'] ?? '');
+            }
+            $token = hash('sha256',wp_json_encode(array($items,$today->format('Y-m-d'))));
+            if ($action === 'review') return array('items'=>$items,'reviewToken'=>$token,'to'=>$recipient,'cc'=>$cc);
+            if (($input['confirmed'] ?? false)!==true || !hash_equals($token,(string)($input['reviewToken'] ?? ''))) return strik_invoice_error('Controleer de correctie opnieuw.');
+            foreach ($items as &$item) {
+                $pdf = $input['pdfs'][$item['id']] ?? ''; $bytes = is_string($pdf) && strlen($pdf)<=3000000 ? base64_decode($pdf,true) : false;
+                if (!$bytes || substr($bytes,0,5)!=='%PDF-' || strpos(substr($bytes,-100),'%%EOF')===false) return strik_invoice_error('Geen geldige correctiefactuur-PDF.');
+                $item['pdf'] = array('base64'=>$pdf,'sha256'=>hash('sha256',$bytes));
+            } unset($item);
+            $batch = array('state'=>'issued','items'=>$items,'to'=>$recipient,'cc'=>$cc,'approvedAt'=>gmdate(DATE_ATOM),'actor'=>strik_invoice_clean($input['_actor'] ?? ''));
+            $stored = strik_invoice_store($batchKey,$batch); if (is_wp_error($stored)) return $stored;
+            return array('state'=>'issued','numbers'=>array_column(array_column($items,'snapshot'),'number'));
+        }
+        if ($action === 'prepare') return array('state'=>$batch['state'],'numbers'=>array_column(array_column($batch['items'],'snapshot'),'number'));
+        if ($batch['state'] === 'sending') return strik_invoice_error('Verzendstatus onzeker. Controleer de mailadministratie; niet opnieuw versturen.');
+        if (!in_array($batch['state'],array('issued','sent'),true)) return strik_invoice_error('Verzending niet hervatten zonder controle.');
+        if ($batch['state'] === 'issued') {
+            foreach ($batch['items'] as $item) {
+                $current = $orders[strik_sinterklaas_order_key($item['id'])] ?? array();
+                if (strik_invoice_order_hash($current)!==$item['sourceHash']) return strik_invoice_error('De bestelling is veranderd na de correctiecontrole.');
+            }
+            $dir = sys_get_temp_dir().'/strik-invoice-correction-'.bin2hex(random_bytes(16));
+            if (!mkdir($dir,0700)) return strik_invoice_error('Bijlagen konden niet worden klaargezet.');
+            $paths = array();
+            try {
+                foreach ($batch['items'] as $item) {
+                    $path = $dir.'/'.$item['snapshot']['number'].'-gecorrigeerd.pdf'; $paths[] = $path;
+                    $bytes = base64_decode($item['pdf']['base64'],true);
+                    if (file_put_contents($path,$bytes)!==strlen($bytes)) return strik_invoice_error('Bijlage kon niet worden opgeslagen.');
+                }
+                $batch['state']='sending'; $stored=strik_invoice_store($batchKey,$batch); if(is_wp_error($stored))return $stored;
+                $first=$batch['items'][0]['snapshot'];
+                $html='<div style="font-family:Arial,sans-serif;color:#27382e;max-width:620px;margin:auto"><div style="background:#c3d3bc;padding:22px"><b>STRIK PATISSERIE</b><h1 style="font-size:23px;margin-bottom:0">Gecorrigeerde facturen cadeaubonnen</h1></div><div style="padding:22px"><p>Beste '.esc_html($first['contactName']).',</p><p>Sorry, in de facturen die we je zojuist stuurden was de btw niet juist verwerkt. In de bijlagen vind je de gecorrigeerde versies met 9% btw.</p><p>Deze vervangen de eerdere versies van dezelfde facturen. De te betalen bedragen blijven gelijk:</p><ul>';
+                foreach($batch['items'] as $item)$html.='<li>'.esc_html($item['snapshot']['number']).': € '.number_format($item['snapshot']['billing']['gross']/100,2,',','.').' inclusief 9% btw</li>';
+                $html.='</ul><p>Er komt dus niets bij. Heb je al betaald, dan hoef je niet opnieuw te betalen.</p><p>Excuses voor de verwarring en bedankt voor je begrip!</p><p>Met vriendelijke groet,<br>Feline<br>Strik Patisserie</p></div></div>';
+                $headers=array('Content-Type: text/html; charset=UTF-8','From: Strik Patisserie <info@strik-patisserie.nl>','Reply-To: info@strik-patisserie.nl');
+                $cc=array_values(array_diff(array_unique($batch['cc']),array($batch['to']))); if($cc)$headers[]='Cc: '.implode(', ',$cc);
+                $numbers=implode(' en ',array_column(array_column($batch['items'],'snapshot'),'number'));
+                $sent=wp_mail($batch['to'],'Gecorrigeerde facturen cadeaubonnen — '.$numbers,$html,$headers,$paths);
+                $batch['state']=$sent?'sent':'failed'; if($sent)$batch['sentAt']=gmdate(DATE_ATOM);
+                $stored=strik_invoice_store($batchKey,$batch);if(is_wp_error($stored))return strik_invoice_error('Verzendstatus onzeker; controleer de mailbox.');
+                if(!$sent)return strik_invoice_error('De correctiemail is niet geaccepteerd.');
+            } catch(Throwable $e){return strik_invoice_error('Verzendstatus onzeker; controleer de mailbox voordat je opnieuw verstuurt.');}
+            finally {foreach($paths as $path)@unlink($path);@rmdir($dir);}
+        }
+        // Finalization can be retried after accepted mail without ever sending it again.
+        foreach($batch['items'] as $item) {
+            $key=strik_sinterklaas_order_key($item['id']);$current=$orders[$key];$s=$item['snapshot'];
+            $already=get_option(strik_invoice_key($item['id']).'_vat_correction',array());
+            if($already && ($already['batchKey'] ?? '')!==$batchKey)return strik_invoice_error('Er bestaat een andere correctie.');
+            $corrected=$item['originalOrder'];
+            $corrected['totalExVat']=number_format($s['billing']['net']/100,2,'.','');
+            $corrected['priceAgreement']='Te betalen € '.number_format($s['billing']['gross']/100,2,',','.').' inclusief 9% btw (€ '.number_format($s['billing']['net']/100,2,',','.').' excl. btw en € '.number_format($s['billing']['tax']/100,2,',','.').' btw). Bonnen uitsluitend voor 9%-producten; btw bij uitgifte.';
+            $lines=array();foreach($s['billing']['rows'] as $row)$lines[]=$row['quantity'].' × '.$row['description'].' · € '.number_format($row['unitGross']/10000,2,',','.').' p.s. incl. 9% btw';
+            $corrected['orderText']=implode("\n",$lines)."\nReeds gemaakt en opgehaald in Lent. Btw-correctie op ".$s['correctionDate'].'.';
+            $corrected['importantNotes']=$item['originalOrder']['importantNotes']."\nCORRECTIE ".$s['correctionDate'].': eerdere vermelding van btw bij besteding vervalt. Bonnen uitsluitend voor producten met 9% btw; btw is bij uitgifte verschuldigd en inbegrepen in de bonwaarde. Gecorrigeerde factuur vervangt oorspronkelijke versie; beide versies blijven bewaard.';
+            $targetHash=strik_invoice_order_hash($corrected);
+            if(!in_array(strik_invoice_order_hash($current),array($item['sourceHash'],$targetHash),true))return strik_invoice_error('Factuur verstuurd; bestelling intussen gewijzigd. Controleer de verwerking.');
+            // Preserve operational progress made after review.
+            foreach(array('totalExVat','priceAgreement','orderText','importantNotes') as $field)$orders[$key][$field]=$corrected[$field];
+            $draft=$s['billing'];$draft['rows']=array_map(function($row){return array('description'=>$row['description'],'quantity'=>$row['quantity'],'unit'=>number_format($row['unit']/10000,4,'.',''),'vat'=>9);},$s['billing']['rows']);
+            $revision=array('batchKey'=>$batchKey,'snapshot'=>$s,'draft'=>$draft,'sourceHash'=>$targetHash,'state'=>'sent','sentAt'=>$batch['sentAt'],'error'=>'','mode'=>'manual','pdf'=>$item['pdf'],'originalSentAt'=>$item['originalSentAt']);
+            $stored=strik_invoice_store(strik_invoice_key($item['id']).'_vat_correction',$revision);if(is_wp_error($stored))return $stored;
+        }
+        strik_sinterklaas_save_orders(STRIK_SINTERKLAAS_B2B_OPTION_NAME,$orders);
+        if(strik_sinterklaas_get_orders(STRIK_SINTERKLAAS_B2B_OPTION_NAME)!==$orders)return strik_invoice_error('Facturen verstuurd; opslaan van de aangepaste bonwaarden is nog niet gelukt.');
+        return array('state'=>'sent','sentAt'=>$batch['sentAt'],'numbers'=>array_column(array_column($batch['items'],'snapshot'),'number'),'to'=>$batch['to'],'cc'=>$batch['cc']);
+    });
+}
+add_action('rest_api_init',function(){
+    register_rest_route('strik/v1','/business-invoice-corrections',array('methods'=>WP_REST_Server::CREATABLE,'permission_callback'=>'strik_sinterklaas_permission','callback'=>function($request){$input=$request->get_json_params();return is_array($input)?rest_ensure_response(strik_invoice_vat_correction_process($input)):strik_invoice_error('Ongeldige invoer.');}));
 });

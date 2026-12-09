@@ -45,7 +45,7 @@ export async function createBusinessInvoicePdf(invoice: InvoiceSnapshot): Promis
   sellerY-=block(`IBAN ${invoice.seller.iban}`,306,235,sellerY,9);
   sellerY-=block(`KvK ${invoice.seller.kvk} · Btw ${invoice.seller.vatId}`,306,235,sellerY,8);
   block(invoice.seller.email,306,235,sellerY,9);
-  text(invoice.number === "CONCEPT" ? "CONCEPTFACTUUR" : "FACTUUR",40,663,24,true);
+  text(invoice.corrected ? "GECORRIGEERDE FACTUUR" : invoice.number === "CONCEPT" ? "CONCEPTFACTUUR" : "FACTUUR",40,663,invoice.corrected ? 19 : 24,true);
   if(invoice.number !== "CONCEPT") right(invoice.number,555,665,12,true);
   y=630;
   text("FACTUUR AAN",40,y,9,true); text("LEVERING",310,y,9,true); y-=20;
@@ -54,15 +54,16 @@ export async function createBusinessInvoicePdf(invoice: InvoiceSnapshot): Promis
   y-=Math.max(leftHeight,rightHeight)+16;
   y-=block(`Factuurdatum: ${invoiceDate(invoice.issueDate)} · Uiterste betaaldatum: ${invoiceDate(invoice.dueDate)}`,40,515,y);
   if (invoice.billing.reference) y-=block(`PO / referentie: ${invoice.billing.reference}`,40,515,y,10,true);
+  if (invoice.corrected) y-=block(`Correctie ${invoiceDate(invoice.correctionDate || invoice.issueDate)}: vervangt de eerdere versie van ${invoice.correctionOf} van ${invoiceDate(invoice.issueDate)}. Alleen de btw-verwerking is aangepast; het te betalen bedrag blijft gelijk.`,40,515,y,9);
   y-=20;
-  const header = () => { page.drawRectangle({x:40,y:y-8,width:515,height:25,color:green}); text("Aantal",48,y,9,true); text("Omschrijving",95,y,9,true); right("P.st. excl.",425,y,9,true); right("Btw",470,y,9,true); right("Totaal excl.",547,y,9,true); y-=30; };
+  const header = () => { page.drawRectangle({x:40,y:y-8,width:515,height:25,color:green}); text("Aantal",48,y,9,true); text("Omschrijving",95,y,9,true); right(invoice.pricesIncludeVat ? "P.st. incl." : "P.st. excl.",425,y,9,true); right("Btw",470,y,9,true); right(invoice.pricesIncludeVat ? "Totaal incl." : "Totaal excl.",547,y,9,true); y-=30; };
   header();
   for (const row of invoice.billing.rows) {
     const wrapped=lines(row.description,245,10); const height=Math.max(30,wrapped.length*14+14);
     if (y-height < 100) { newPage(); header(); }
     text(String(row.quantity),48,y,10);
-    const unit=new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR",minimumFractionDigits:2,maximumFractionDigits:4}).format(row.unit/10000);
-    right(unit,425,y,10); right(row.vat === 0 ? "n.v.t." : `${row.vat}%`,470,y,10); right(invoiceEuro(row.net),547,y,10);
+    const unit=new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR",minimumFractionDigits:2,maximumFractionDigits:4}).format((invoice.pricesIncludeVat ? row.unitGross ?? row.unit : row.unit)/10000);
+    right(unit,425,y,10); right(row.vat === 0 ? "n.v.t." : `${row.vat}%`,470,y,10); right(invoiceEuro(invoice.pricesIncludeVat ? row.gross ?? row.net : row.net),547,y,10);
     for (const value of wrapped) {
       if (y < 114) { newPage(); header(); text("(vervolg)",48,y,8); }
       text(value,95,y,10); y-=14;
@@ -70,14 +71,14 @@ export async function createBusinessInvoicePdf(invoice: InvoiceSnapshot): Promis
     y-=Math.max(16, height-wrapped.length*14); rule(y+15);
   }
   const payment=`Graag betalen binnen 14 werkdagen, uiterlijk ${invoiceDate(invoice.dueDate)}, op ${invoice.seller.iban} ten name van ${invoice.seller.name}, onder vermelding van ${invoice.number}. Weekenden en officiële Nederlandse feestdagen tellen niet mee.`;
-  const voucherNote = invoice.billing.rows.some(row => row.vat === 0)
+  const voucherNote = invoice.corrected ? invoice.correctionReason || "" : invoice.billing.rows.some(row => row.vat === 0)
     ? "Cadeaubonnen: geen btw verschuldigd bij uitgifte. Btw wordt verwerkt bij inwisseling."
     : "";
   const paymentText = [voucherNote, payment].filter(Boolean).join("\n\n");
   const paymentLines=lines(paymentText,515,10);
   y-=16; space(22+invoice.billing.taxes.length*18+48+paymentLines.length*14+10);
   text("Totaal exclusief btw",310,y,10); right(invoiceEuro(invoice.billing.net),547,y,10); y-=22;
-  for(const tax of invoice.billing.taxes) { text(tax.rate === 0 ? "Geen btw bij uitgifte" : `Btw ${tax.rate}% over ${invoiceEuro(tax.base)}`,310,y,10); right(invoiceEuro(tax.amount),547,y,10); y-=18; }
+  for(const tax of invoice.billing.taxes) { text(tax.rate === 0 ? "Geen btw bij uitgifte" : (invoice.pricesIncludeVat ? `Btw ${tax.rate}% (inbegrepen)` : `Btw ${tax.rate}% over ${invoiceEuro(tax.base)}`),310,y,10); right(invoiceEuro(tax.amount),547,y,10); y-=18; }
   page.drawRectangle({x:300,y:y-19,width:255,height:35,color:green}); text("Totaal te betalen",310,y-5,11,true); right(invoiceEuro(invoice.billing.gross),547,y-5,14,true); y-=48;
   block(paymentText,40,515,y);
   const pages=pdf.getPages();
