@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { money, pricedLines, SLOTS, type OrderInput, type ShopConfig } from './model';
 import QuantityPicker from './QuantityPicker';
 import styles from './shop.module.css';
-export default function OrderForm({ config, disabled = false, internal = false, onSubmit }: { config: ShopConfig; disabled?: boolean; internal?: boolean; onSubmit: (data: OrderInput, id: string) => Promise<void> }) {
+export default function OrderForm({ config, disabled = false, internal = false, photos = false, onSubmit }: { config: ShopConfig; disabled?: boolean; internal?: boolean; photos?: boolean; onSubmit: (data: OrderInput, id: string) => Promise<void> }) {
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [bonusProductId, setBonusProductId] = useState('naturel');
   const [name, setName] = useState(''), [phone, setPhone] = useState(''), [email, setEmail] = useState(''), [slot, setSlot] = useState('');
@@ -25,12 +25,16 @@ export default function OrderForm({ config, disabled = false, internal = false, 
   }
   return <form onSubmit={submit} className={styles.orderForm}>
     <div className={styles.promo}><strong>10 oliebollen + 1 gratis</strong><span>Naturel en rozijnen mag je combineren. De gratis oliebollen tellen we hieronder automatisch erbij op.</span></div>
-    <QuantityPicker products={config.products} quantities={quantities} onChange={setQuantities} disabled={locked} />
+    <QuantityPicker photos={photos} products={config.products} quantities={quantities} onChange={setQuantities} disabled={locked} />
     {free > 0 && <label className={styles.field}>Je {free === 1 ? 'gratis oliebol' : `${free} gratis oliebollen`}<select disabled={locked} value={bonusProductId} onChange={e => setBonusProductId(e.target.value)}>{config.products.filter(p => p.active && ['naturel', 'rozijnen'].includes(p.id)).map(p => <option value={p.id} key={p.id}>{p.name}</option>)}</select></label>}
-    {lines.length > 0 && <div className={styles.summary}><strong>Dit krijg je mee</strong>{lines.map(l => <div key={l.productId}><span>{l.quantity} × {l.name}{l.freeQuantity > 0 && <small>waarvan {l.freeQuantity} gratis</small>}</span><b>{money(l.paidQuantity * l.priceCents)}</b></div>)}<div className={styles.total}><span>Te betalen bij afhalen</span><strong>{money(total)}</strong></div><small>Alle prijzen zijn inclusief btw.</small></div>}
+    <div className={styles.checkoutGrid}><section className={styles.detailsPanel}><h2>{internal ? "Klant & afhalen" : "Waar mogen we je bestelling klaarzetten?"}</h2>
     <div className={styles.fields}><label className={styles.field}>Naam<input required maxLength={120} autoComplete="name" disabled={locked} value={name} onChange={e => setName(e.target.value)} /></label><label className={styles.field}>Telefoonnummer<input type="tel" required maxLength={40} autoComplete="tel" disabled={locked} value={phone} onChange={e => setPhone(e.target.value)} /></label><label className={styles.field}>E-mailadres{internal ? ' (optioneel)' : ''}<input type="email" required={!internal} maxLength={254} autoComplete="email" disabled={locked} value={email} onChange={e => setEmail(e.target.value)} /></label><label className={styles.field}>Afhalen op 31 december<select value={slot} required disabled={locked} onChange={e => setSlot(e.target.value)}><option value="">Kies je tijdvak</option>{SLOTS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label></div>
+    </section><aside className={styles.summaryPanel}>
+    {lines.length > 0 && <div className={styles.summary}><strong>Dit krijg je mee</strong>{lines.map(l => <div key={l.productId}><span>{l.quantity} × {l.name}{l.freeQuantity > 0 && <small>waarvan {l.freeQuantity} gratis</small>}</span><b>{money(l.paidQuantity * l.priceCents)}</b></div>)}<div className={styles.total}><span>Te betalen bij afhalen</span><strong>{money(total)}</strong></div><small>Alle prijzen zijn inclusief btw.</small></div>}
+    {!lines.length && <div className={styles.summary}><strong>Jouw bestelling</strong><p>Kies hierboven hoeveel je wilt bestellen.</p></div>}
     {error && <p className={styles.error} role="alert">{error}</p>}
     <button className={styles.primary} type="submit" disabled={busy || disabled || !lines.length || !total}>{busy ? 'Bestelling wordt opgeslagen…' : hasRetry ? 'Dezelfde bestelling opnieuw proberen' : internal ? 'Bestelling opslaan' : `Bestellen · ${money(total)}`}</button>
     <p className={styles.hint}>{internal ? 'Met een e-mailadres ontvangt de klant een bevestiging.' : 'Je betaalt in de winkel. Na het bestellen ontvang je een bevestiging per e-mail.'}</p>
+    </aside></div>
   </form>;
 }

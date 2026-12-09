@@ -13,9 +13,16 @@ import { getCurrentProfile } from "../lib/auth/session";
 
 const winkelItems = [
   {
+    href: "/winkel/oliebollen/bestellen",
+    title: "Oliebollen bestellen",
+    description: "Winkelshop: voer een bestelling samen met de klant in.",
+    icon: strikIcons.winkel,
+    accent: "yellow" as const,
+  },
+  {
     href: "/winkel/oliebollen",
-    title: "Oliebollen & afhalen",
-    description: "31 december: bestellingen zoeken, afvinken en extra winkelvoorraad.",
+    title: "Oliebollen afhalen",
+    description: "31 december: alle bestellingen zoeken en met één klik meegeven.",
     icon: strikIcons.winkel,
     accent: "yellow" as const,
   },

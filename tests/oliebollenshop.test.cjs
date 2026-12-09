@@ -96,7 +96,7 @@ test('access respects store scope, inactive accounts, manager and production acc
   const p = { active: true, role: 'winkel', store: 'lent', permissions: {} };
   assert.equal(access.shopStores(p).join(','), 'lent'); assert.equal(access.shopStores({ ...p, active: false }).length, 0);
   assert.equal(access.shopStores({ ...p, role: 'management' }).length, 4);
-  assert(auth.canAccessPath(p, '/winkel/oliebollen'));
+  assert(auth.canAccessPath(p, '/winkel/oliebollen')); assert(auth.canAccessPath(p, '/winkel/oliebollen/bestellen'));
   assert(!access.canManageShop(p)); assert(access.canManageShop({ ...p, role: 'management' }));
 });
 test('API denies cross-store writes before touching storage', async () => {
@@ -165,4 +165,50 @@ test('lost checkout response is recoverable after closure; different payload can
   assert.equal(response.status,200); assert.equal((await response.json()).number,o.number);
   assert.equal(recover.calls.orders,0); assert.equal(recover.calls.rate,0);
   assert.equal((await recover.send({id:o.requestKey,order:input({name:'Other Person'})})).status,409);
+});
+
+test('pickup search finds email, reversed name tokens and both Dutch phone formats', () => {
+  const o = orderState().orders[0];
+  for (const q of ['sam@example.invalid', 'JANSEN   sam', '+31 6 1234 5678', '0031612345678']) assert(m.matchesOrder(o, q), q);
+  assert(m.matchesOrder({ ...o, phone: '+31 6 12345678' }, '0612345678'));
+  assert(!m.matchesOrder(o, 'Jansen missing'));
+});
+function staffHarness(conf, initial) {
+  let state = initial || m.emptyStore(2026, 'lent');
+  const calls = { orders: 0, mail: 0 };
+  const fingerprint = i => JSON.stringify([i.name, i.phone, i.email, i.slot, i.quantities, i.bonusProductId]);
+  const api = loader('app/api/oliebollenshop/manage/route.ts', {
+    '../../../lib/auth/session': { getCurrentProfile: async () => ({ id: 'staff', full_name: 'Lent', active: true, role: 'winkel', store: 'lent', permissions: {} }) },
+    '../../../oliebollenshop/server': {
+      requestBody: r => r.json(), readConfig: async () => conf, readStore: async () => state, inputFingerprint: fingerprint,
+      createOrder: async (c, store, i, id, source) => { calls.orders++; state = m.addOrder(state, i, c, { id, fingerprint: fingerprint(i), mailId: randomUUID(), source, actor: 'Staff', at }); return state.orders.find(o=>o.id===id); },
+      sendOrderConfirmation: async () => { calls.mail++; return 'sent'; },
+      json: b => Response.json(b), errorResponse: e => Response.json({message:e.message}, {status:e.status||503})
+    }
+  });
+  const post = (body) => api.POST(new Request('https://app.test/api/oliebollenshop/manage', { method:'POST', body:JSON.stringify({year:2026,store:'lent',action:'order',...body}) }));
+  return { post, calls, state:()=>state, fingerprint };
+}
+test('staff entry shares reservations with online orders and returns actual quantities and amount', async () => {
+  const h=staffHarness(config(),orderState());
+  const response=await h.post({id:randomUUID(),configRevision:0,order:input({email:'',name:'Winkelklant'})});
+  assert.equal(response.status,200); const receipt=await response.json();
+  assert.equal(receipt.totalCents,2640); assert.equal(receipt.lines.reduce((n,l)=>n+l.quantity,0),15); assert.equal(receipt.slot,'10-12');
+  assert.equal(h.state().orders.length,2); assert.equal(h.state().orders[1].source,'winkel');
+  assert.equal(m.inventory(h.state(),config().products).reduce((n,r)=>n+r.reserved,0),30);
+  assert.equal(h.calls.mail,0);
+});
+test('staff entry rejects stale displayed prices before saving or mailing', async () => {
+  const h=staffHarness({...config(),revision:2});
+  assert.equal((await h.post({id:randomUUID(),configRevision:1,order:input()})).status,409);
+  assert.equal(h.calls.orders,0); assert.equal(h.calls.mail,0);
+});
+test('lost staff response recovers the original receipt after price change without another order', async () => {
+  const conf=config(), h=staffHarness(conf), id=randomUUID();
+  const first=await (await h.post({id,configRevision:0,order:input()})).json();
+  conf.revision=1; conf.products=conf.products.map(p=>({...p,priceCents:999,active:false}));
+  const retry=await h.post({id,configRevision:0,order:input()});
+  assert.equal(retry.status,200); const receipt=await retry.json();
+  assert.equal(receipt.number,first.number); assert.equal(receipt.totalCents,2640); assert.equal(h.calls.orders,1);
+  assert.equal((await h.post({id,configRevision:0,order:input({name:'Other'})})).status,409);
 });

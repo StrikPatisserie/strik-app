@@ -174,6 +174,9 @@ export function applyCommand(state: StoreState, command: Command, config: ShopCo
 
 export function matchesOrder(order: Order, term: string) {
   const normalize = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const query = normalize(term.trim()), digits = term.replace(/\D/g, '');
-  return !query || [order.name, order.number, order.email].some(s => normalize(s).includes(query)) || digits.length >= 5 && order.phone.replace(/\D/g, '').includes(digits);
+  const query = normalize(term.trim());
+  const phone = (s: string) => s.replace(/\D/g, '').replace(/^(?:0031|31)(?=[1-9]\d{8}$)/, '0');
+  const digits = phone(term);
+  const text = normalize([order.name, order.number, order.email].join(' '));
+  return !query || query.split(/\s+/).every(word => text.includes(word)) || digits.length >= 5 && phone(order.phone).includes(digits);
 }

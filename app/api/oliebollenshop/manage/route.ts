@@ -1,7 +1,7 @@
 import { getCurrentProfile } from '../../../lib/auth/session';
 import { canManageShop, shopStores } from '../../../oliebollenshop/access';
 import { applyCommand, configurationProblems, normalizeConfig, normalizeInput, ShopError, validStore, validYear, yearNow, type Command } from '../../../oliebollenshop/model';
-import { createOrder, errorResponse, json, mutateStore, readConfig, readStore, requestBody, saveConfig, sendOrderConfirmation } from '../../../oliebollenshop/server';
+import { createOrder, errorResponse, inputFingerprint, json, mutateStore, readConfig, readStore, requestBody, saveConfig, sendOrderConfirmation } from '../../../oliebollenshop/server';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 export async function GET(request: Request) {
@@ -29,11 +29,22 @@ export async function POST(request: Request) {
     const store = validStore(String(body.store ?? ''));
     if (!stores.includes(store)) throw new ShopError('Geen toegang tot deze winkel.', 403);
     if (body.action === 'order') {
-      if (configurationProblems(config).length) throw new ShopError('Vul eerst de producten, prijzen en afhaalgegevens in.');
-      const input = normalizeInput(body.order, config, false);
-      const order = await createOrder(config, store, input, String(body.id ?? ''), 'winkel', profile.id, actor);
-      if (order.email) try { await sendOrderConfirmation(year, store, order.id); } catch { /* Visible for staff to retry. */ }
-      return json({ number: order.number });
+      const id = String(body.id ?? '');
+      const existing = (await readStore(year, store)).orders.find(o => o.requestKey === id);
+      const snapshot = existing ? { ...config, products: config.products.map(p => {
+        const line = existing.lines.find(l => l.productId === p.id);
+        return line ? { ...p, active: true, priceCents: line.priceCents } : p;
+      }) } : config;
+      if (!existing) {
+        if (configurationProblems(config).length) throw new ShopError('Vul eerst de producten, prijzen en afhaalgegevens in.');
+        if (body.configRevision !== undefined && body.configRevision !== config.revision) throw new ShopError('De prijzen zijn intussen veranderd. Vernieuw de pagina en controleer de bestelling.', 409);
+      }
+      const input = normalizeInput(body.order, snapshot, false);
+      if (existing && existing.fingerprint !== inputFingerprint(input, store, year)) throw new ShopError('Deze verzendpoging hoort bij andere gegevens.', 409);
+      const order = existing || await createOrder(config, store, input, id, 'winkel', profile.id, actor);
+      let mailStatus: string = order.mailStatus;
+      if (order.email) try { mailStatus = await sendOrderConfirmation(year, store, order.id); } catch { /* Visible for staff to retry. */ }
+      return json({ number: order.number, totalCents: order.totalCents, lines: order.lines, slot: order.slot, mailStatus });
     }
     if (body.action === 'mail') { await sendOrderConfirmation(year, store, String(body.orderId ?? '')); return json({ saved: true }); }
     if (body.action !== 'command' || !body.command || typeof body.command !== 'object') throw new ShopError('Ongeldige actie.');
