@@ -558,8 +558,8 @@ function syncLetterProductLines(productLines: B2BProductLine[], letterLines: B2B
   return repriceProductLines([...letterPrices, ...unrelated]);
 }
 
-function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+function todayIso(now = new Date()) {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
 function currentYear() {
@@ -875,6 +875,29 @@ function groupByMonth(orders: SinterklaasB2BOrder[]) {
     if (b === "zonder-datum") return -1;
     return a.localeCompare(b);
   });
+}
+
+type OrderTimelineItem =
+  | { kind: "month"; key: string; count: number }
+  | { kind: "order"; key: string; order: SinterklaasB2BOrder }
+  | { kind: "today"; key: "today" };
+
+function orderTimeline(orders: SinterklaasB2BOrder[], today: string, year: string): OrderTimelineItem[] {
+  const groups = groupByMonth(orders);
+  const items: OrderTimelineItem[] = [];
+  let needsToday = year === today.slice(0, 4) && groups.some(([key]) => key !== "zonder-datum");
+  const addToday = () => { items.push({ kind: "today", key: "today" }); needsToday = false; };
+  for (const [key, group] of groups) {
+    // Put the marker outside another month's heading, and before undated orders.
+    if (needsToday && (key === "zonder-datum" || key > today.slice(0, 7))) addToday();
+    items.push({ kind: "month", key, count: group.length });
+    for (const order of group) {
+      if (needsToday && order.deliveryDate >= today) addToday();
+      items.push({ kind: "order", key: order.id, order });
+    }
+  }
+  if (needsToday) addToday();
+  return items;
 }
 
 function updateOrderList(
@@ -1854,7 +1877,7 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
   onApprove: (order: SinterklaasB2BOrder) => void;
   onLogoCount: (id:string,count:number,printComplete?:boolean) => void;
 }>) {
-  const [expanded, setExpanded] = useState(false);
+  const [expandedStage, setExpandedStage] = useState<"active" | "complete" | null>(null);
   const group = parseLetterGroup(order.letterOrderText);
   const groupMatches = group ? letterGroupMatchesOrder(group, order) : false;
   const parsedOrder = parseOrderText(order.orderText);
@@ -1863,6 +1886,10 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
   const archived = order.id.startsWith("historie-");
   const completed = order.delivered && !order.cancelled;
   const made = orderMade(order) && !order.cancelled;
+  const stage = completed && made ? "complete" : "active";
+  const expanded = expandedStage === stage;
+  const toggleExpanded = () => setExpandedStage(expanded ? null : stage);
+  const compact = stage === "complete" && !expanded;
   const deliveryDateHint = !parseBusinessDate(order.deliveryDate)
     ? order.sourceDeliveryDate ? "Historische notatie" : order.deliveryDate ? "Datum controleren" : "Nog af te spreken"
     : order.deliveryWindowType === "date" ? "Vaste datum" : order.deliveryWindowType === "week" ? "Leverweek" : "Gewenste periode";
@@ -1885,7 +1912,12 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
   ].filter(Boolean);
 
   return <article className={`${styles.order} ${order.cancelled ? styles.archived : ""} ${completed ? styles.completedOrder : ""}`}>
-    <div className={styles.orderMain} data-expanded={expanded||undefined}>
+    {compact ? <button type="button" className={styles.completedSummary} aria-label={`Details ${order.customerName}`} aria-expanded={false} onClick={toggleExpanded}>
+      <span className={styles.completedDate} title={deliveryDateHint}>{compactDeliveryWindow(order)}</span>
+      <span className={styles.completedCustomer} title={order.customerName}><span aria-label="Gemaakt en geleverd" role="img">✓</span> {order.customerName}</span>
+      <span className={styles.completedProducts} title={orderSummary}>{orderSummary || "Geen productsamenvatting"}</span>
+      <span aria-hidden="true">⌄</span>
+    </button> : <div className={styles.orderMain} data-expanded={expanded||undefined}>
       <div className={styles.date}>{compactDeliveryWindow(order)}<small>{deliveryDateHint}</small>{dueSoon(order) && <small className={styles.warning}>Binnen 2 dagen</small>}</div>
       <div className={styles.customer}>
         <h3 className={styles.customerHeading}>
@@ -1897,7 +1929,7 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
           className={styles.decorationSummary}
           aria-label={`Letterdetails ${order.customerName}`}
           aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
+          onClick={toggleExpanded}
         >
           <span>{decoratedQuantity} {decoratedQuantity === 1 ? "letter" : "letters"}{decoratedLogoQuantity > 0 && ` · ${decoratedLogoQuantity === decoratedQuantity ? "met logo" : `${decoratedLogoQuantity} met logo`}`} · decoratie-opmerking</span>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d={expanded ? "m6 15 6-6 6 6" : "m6 9 6 6 6-6"} /></svg>
@@ -1932,9 +1964,9 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
           otherText: parsedOrder.otherText,
         })}/>
         {!archived && <button type="button" onClick={() => onEdit(order)} className={styles.rowButton}>Wijzig</button>}
-        <button type="button" aria-label={`Details ${order.customerName}`} aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className={styles.chevron}>{expanded ? "⌃" : "⌄"}</button>
+        <button type="button" aria-label={`Details ${order.customerName}`} aria-expanded={expanded} onClick={toggleExpanded} className={styles.chevron}>{expanded ? "⌃" : "⌄"}</button>
       </div>
-    </div>
+    </div>}
     {expanded && <div className={styles.detail}>
       {group && <GroupedLetterBreakdown group={group} matches={groupMatches} />}
       <div className={styles.detailGrid}>
@@ -1999,6 +2031,13 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
 export default function SinterklaasB2BClient({ season = "sint", canViewProduction = false, canInvoice = false, initialSearch = "", initialYear }: Readonly<{ season?: BusinessSeason; canViewProduction?: boolean; canInvoice?: boolean; initialSearch?: string; initialYear?: string }>) {
   const excelInput=useRef<HTMLInputElement>(null);
   const [year, setYear] = useState(() => initialYear || currentYear());
+  const [today, setToday] = useState(todayIso);
+  useEffect(() => {
+    const refreshToday = () => setToday(todayIso());
+    const timer = setInterval(refreshToday, 60000);
+    window.addEventListener("focus", refreshToday);
+    return () => { clearInterval(timer); window.removeEventListener("focus", refreshToday); };
+  }, []);
   const [search, setSearch] = useState(initialSearch);
   const [statusFilter, setStatusFilter] = useState("");
   const [orders, setOrders] = useState<SinterklaasB2BOrder[]>([]);
@@ -2292,7 +2331,7 @@ export default function SinterklaasB2BClient({ season = "sint", canViewProductio
     }
   }
 
-  const groupedOrders = groupByMonth(visibleOrders);
+  const timeline = orderTimeline(visibleOrders, today, year);
   const colors = businessSeasonColors[season];
   const finalCount = forecastOrders.filter(order => order.status === "akkoord").length;
   const requestCount = forecastOrders.filter(order => order.status === "aanvraag").length;
@@ -2349,12 +2388,14 @@ export default function SinterklaasB2BClient({ season = "sint", canViewProductio
         </section>}
         <section className={styles.list} aria-label={`${seasonLabel(season)} bestellingen`}>
           <div className={styles.columns}><span>Levering</span><span>Klant & bestelling</span><span>Status</span><span>Totaal ex. btw</span><span /></div>
-          {loading ? <p className={styles.empty} role="status">Bestellingen laden…</p> : groupedOrders.map(([key, group]) => <section key={key}>
-            <div className={styles.month}><h2>{monthLabel(key)}</h2><span>{group.length} {group.length === 1 ? "bestelling" : "bestellingen"}</span></div>
-            {group.map(order => <B2BOrderRow key={order.id} onLogoCount={(id,count,printed)=>setOrders(current=>current.map(item=>item.id===id?{...item,logoAttachmentCount:count,...(printed!==undefined?{logoPrintComplete:printed}:{})}:item))} order={order} updatingId={updatingId} onToggle={toggleStatus} onEdit={openEditOrderDialog}
+          {loading ? <p className={styles.empty} role="status">Bestellingen laden…</p> : timeline.map(item => {
+            if (item.kind === "month") return <div key={`month-${item.key}`} className={styles.month}><h2>{monthLabel(item.key)}</h2><span>{item.count} {item.count === 1 ? "bestelling" : "bestellingen"}</span></div>;
+            if (item.kind === "today") return <div key="today" className={styles.todayMarker} role="separator" aria-label={`Vandaag · ${formatDate(today)}`}><span>Vandaag · {new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${today}T12:00:00Z`))}</span></div>;
+            const order = item.order;
+            return <B2BOrderRow key={order.id} onLogoCount={(id,count,printed)=>setOrders(current=>current.map(item=>item.id===id?{...item,logoAttachmentCount:count,...(printed!==undefined?{logoPrintComplete:printed}:{})}:item))} order={order} updatingId={updatingId} onToggle={toggleStatus} onEdit={openEditOrderDialog}
               onDelete={nextOrder => { setError(""); setDeleteTarget(nextOrder); setDeleteReason(""); setDeleteReasonNote(""); }}
-              onRetryConfirmation={nextOrder => void resendConfirmation(nextOrder)} onCustomerConfirmation={nextOrder => { setConfirmationIsUpdate(customerConfirmationNeedsUpdate(nextOrder)); setConfirmationTarget(nextOrder); }} onQuotation={setQuotationTarget} onApprove={setApprovalTarget} onEntryHelp={setEntryHelpTarget} onInvoice={canInvoice ? setInvoiceTarget : undefined} />)}
-          </section>)}
+              onRetryConfirmation={nextOrder => void resendConfirmation(nextOrder)} onCustomerConfirmation={nextOrder => { setConfirmationIsUpdate(customerConfirmationNeedsUpdate(nextOrder)); setConfirmationTarget(nextOrder); }} onQuotation={setQuotationTarget} onApprove={setApprovalTarget} onEntryHelp={setEntryHelpTarget} onInvoice={canInvoice ? setInvoiceTarget : undefined} />;
+          })}
           {!loading && visibleOrders.length < 1 && <p className={styles.empty}>Geen B2B-bestellingen gevonden.</p>}
         </section>
         <div className={styles.listFooter}><span>{visibleOrders.length} {visibleOrders.length === 1 ? "bestelling" : "bestellingen"} · bedragen excl. btw</span><span>Open een rij voor letterregels, contact en afhandeling.</span></div>

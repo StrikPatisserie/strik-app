@@ -14,7 +14,7 @@ function load(file) {
   if(cache[file]) return cache[file];
   const exports=cache[file]={};
   const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
-  const expose=file.endsWith('SinterklaasB2BClient.tsx')?'\nexports.testDates={formatDate,formatDateTime,compactDeliveryWindow,monthKey,monthLabel,groupByMonth,Row:B2BOrderRow};':'';
+  const expose=file.endsWith('SinterklaasB2BClient.tsx')?'\nexports.testDates={formatDate,formatDateTime,compactDeliveryWindow,monthKey,monthLabel,groupByMonth,orderTimeline,todayIso,Row:B2BOrderRow};':'';
   vm.runInNewContext(code+expose,{exports,console,Request,Response,URL,crypto:require('node:crypto').webcrypto,require(name){
     if(name==='server-only')return {};
     if(name.endsWith('productionReadiness.server'))return {withProductionReadiness:async response=>response};
@@ -77,4 +77,36 @@ test('malformed dates from other saved orders cannot crash grouping or date/time
   assert.equal(ui.compactDeliveryWindow(fixture),'2025-21-17');
   assert.ok(renderToStaticMarkup(React.createElement(ui.Row,{order:fixture,updatingId:''})).includes('Datum controleren'));
   assert.equal(ui.compactDeliveryWindow({...fixture,deliveryDate:'2025-12-17',deliveryWindowType:'range',deliveryDateEnd:'2025-99-20'}),'wo 17-12 t/m 2025-99-20');
+});
+
+
+test('today marker follows Amsterdam date and separates past from today/future exactly once',()=>{
+  assert.equal(ui.todayIso(new Date('2026-12-08T23:30:00Z')), '2026-12-09');
+  const order=(id,date)=>normalizeB2BOrder({id,customerName:id,deliveryDate:date,year:'2026',status:'aanvraag'});
+  const positions=(orders,today='2026-12-14',year='2026')=>ui.orderTimeline(orders,today,year).filter(item=>item.kind!=='month').map(item=>item.key).join(',');
+  assert.equal(positions([order('future','2026-12-15'),order('past','2026-12-13')]),'past,today,future');
+  assert.equal(positions([order('today2','2026-12-14'),order('today1','2026-12-14'),order('past','2026-12-13')]),'past,today,today1,today2');
+  assert.equal(positions([order('past','2026-11-30'),order('undated','')]),'past,today,undated');
+  assert.equal(positions([order('future','2026-12-15')]),'today,future');
+  assert.equal(positions([order('past','2026-12-13')]),'past,today');
+  assert.equal(positions([order('undated','')]),'undated');
+  assert.equal(positions([]),'');
+  assert.equal(positions([order('old','2025-12-15')],'2026-12-14','2025'),'old');
+  const betweenMonths=ui.orderTimeline([order('past','2026-11-01'),order('future','2026-12-01')],'2026-11-15','2026');
+  assert.equal(betweenMonths.map(item=>item.key).join(','),'2026-11,past,today,2026-12,future');
+});
+
+test('only made and delivered orders default to a compact, accessible summary',()=>{
+  const base=normalizeB2BOrder({id:'complete',year:'2026',season:'kerst',status:'akkoord',customerName:'Afgeronde klant',deliveryDate:'2026-12-10',productionDone:true,delivered:true,orderText:'PRODUCTEN EN PRIJS\n50 × Kleine kerststol · 375 gram · met amandelspijs · € 6,56 p.s. ex btw · € 328,00'});
+  const render=order=>renderToStaticMarkup(React.createElement(ui.Row,{order,updatingId:''}));
+  const compact=render(base);
+  assert.match(compact,/completedSummary/);
+  assert.match(compact,/Afgeronde klant/);
+  assert.match(compact,/50× Kleine kerststol/);
+  assert.match(compact,/aria-expanded="false"/);
+  assert.doesNotMatch(compact,/Invoerhulpje|Facturatie|Nog betalen|Wijzig/);
+  for(const order of [{...base,delivered:false},{...base,productionDone:false},{...base,cancelled:true}]) {
+    assert.doesNotMatch(render(order),/completedSummary/);
+    assert.match(render(order),/orderMain/);
+  }
 });
