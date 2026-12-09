@@ -1,3 +1,4 @@
+// VAT 0 represents a general gift voucher: no VAT at issue, VAT at redemption.
 export type InvoiceDraft = {
   name: string; address: string; email: string; cc: string; reference: string; referenceRequired: boolean;
   rows: { description: string; quantity: number; unit: string; vat: number }[];

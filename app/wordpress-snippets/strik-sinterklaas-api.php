@@ -2639,7 +2639,7 @@ function strik_invoice_validate($input, $order) {
         if (!is_array($row)) return strik_invoice_error('Controleer de factuurregels.');
         $description = strik_invoice_clean($row['description'] ?? '', 1000);
         $quantity = $row['quantity'] ?? null; $unit = $row['unit'] ?? null; $vat = $row['vat'] ?? null;
-        if (!$description || !is_int($quantity) || $quantity < 1 || $quantity > 100000 || !is_string($unit) || !preg_match('/^-?\d{1,6}(?:[.,]\d{1,4})?$/D', $unit) || !in_array($vat, array(9,21), true)) return strik_invoice_error('Vul per regel een omschrijving, aantal, stuksprijs en btw-percentage in.');
+        if (!$description || !is_int($quantity) || $quantity < 1 || $quantity > 100000 || !is_string($unit) || !preg_match('/^-?\d{1,6}(?:[.,]\d{1,4})?$/D', $unit) || !in_array($vat, array(0,9,21), true)) return strik_invoice_error('Vul per regel een omschrijving, aantal, stuksprijs en btw-percentage in.');
         $unitValue = (int)round((float)str_replace(',', '.', $unit) * 10000);
         $total = (int)round($unitValue * $quantity / 100);
         $net += $total; $taxable[$vat] = ($taxable[$vat] ?? 0) + $total;

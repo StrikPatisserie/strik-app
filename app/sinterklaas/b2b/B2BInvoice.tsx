@@ -78,7 +78,7 @@ export default function B2BInvoice({ orderId, onClose }: { orderId: string; onCl
           <td><textarea aria-label={`Omschrijving regel ${i+1}`} rows={2} value={row.description} onChange={e=>update({...draft,rows:draft.rows.map((r,j)=>i===j?{...r,description:e.target.value}:r)})}/></td>
           <td><input aria-label={`Aantal regel ${i+1}`} type="number" min="1" step="1" value={row.quantity} onChange={e=>update({...draft,rows:draft.rows.map((r,j)=>i===j?{...r,quantity:Number(e.target.value)}:r)})}/></td>
           <td><input aria-label={`Stuksprijs regel ${i+1}`} inputMode="decimal" value={row.unit} onChange={e=>update({...draft,rows:draft.rows.map((r,j)=>i===j?{...r,unit:e.target.value}:r)})}/></td>
-          <td><select aria-label={`Btw regel ${i+1}`} value={row.vat} onChange={e=>update({...draft,rows:draft.rows.map((r,j)=>i===j?{...r,vat:Number(e.target.value)}:r)})}><option value={9}>9%</option><option value={21}>21%</option></select></td>
+          <td><select aria-label={`Btw regel ${i+1}`} value={row.vat} onChange={e=>update({...draft,rows:draft.rows.map((r,j)=>i===j?{...r,vat:Number(e.target.value)}:r)})}><option value={9}>9%</option><option value={21}>21%</option><option value={0}>Cadeaubon · geen btw bij uitgifte</option></select></td>
           <td><button type="button" aria-label={`Verwijder regel ${i+1}`} onClick={()=>update({...draft,rows:draft.rows.filter((_,j)=>i!==j)})}>×</button></td>
         </tr>)}</tbody></table></div>
         <button type="button" className={styles.quiet} onClick={()=>update({...draft,rows:[...draft.rows,{description:"",quantity:1,unit:"",vat:9}]})}>+ Regel toevoegen</button>

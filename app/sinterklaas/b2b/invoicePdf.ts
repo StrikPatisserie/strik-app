@@ -62,7 +62,7 @@ export async function createBusinessInvoicePdf(invoice: InvoiceSnapshot): Promis
     if (y-height < 100) { newPage(); header(); }
     text(String(row.quantity),48,y,10);
     const unit=new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR",minimumFractionDigits:2,maximumFractionDigits:4}).format(row.unit/10000);
-    right(unit,425,y,10); right(`${row.vat}%`,470,y,10); right(invoiceEuro(row.net),547,y,10);
+    right(unit,425,y,10); right(row.vat === 0 ? "n.v.t." : `${row.vat}%`,470,y,10); right(invoiceEuro(row.net),547,y,10);
     for (const value of wrapped) {
       if (y < 114) { newPage(); header(); text("(vervolg)",48,y,8); }
       text(value,95,y,10); y-=14;
@@ -70,12 +70,16 @@ export async function createBusinessInvoicePdf(invoice: InvoiceSnapshot): Promis
     y-=Math.max(16, height-wrapped.length*14); rule(y+15);
   }
   const payment=`Graag betalen binnen 14 werkdagen, uiterlijk ${invoiceDate(invoice.dueDate)}, op ${invoice.seller.iban} ten name van ${invoice.seller.name}, onder vermelding van ${invoice.number}. Weekenden en officiële Nederlandse feestdagen tellen niet mee.`;
-  const paymentLines=lines(payment,515,10);
+  const voucherNote = invoice.billing.rows.some(row => row.vat === 0)
+    ? "Cadeaubonnen: geen btw verschuldigd bij uitgifte. Btw wordt verwerkt bij inwisseling."
+    : "";
+  const paymentText = [voucherNote, payment].filter(Boolean).join("\n\n");
+  const paymentLines=lines(paymentText,515,10);
   y-=16; space(22+invoice.billing.taxes.length*18+48+paymentLines.length*14+10);
   text("Totaal exclusief btw",310,y,10); right(invoiceEuro(invoice.billing.net),547,y,10); y-=22;
-  for(const tax of invoice.billing.taxes) { text(`Btw ${tax.rate}% over ${invoiceEuro(tax.base)}`,310,y,10); right(invoiceEuro(tax.amount),547,y,10); y-=18; }
+  for(const tax of invoice.billing.taxes) { text(tax.rate === 0 ? "Geen btw bij uitgifte" : `Btw ${tax.rate}% over ${invoiceEuro(tax.base)}`,310,y,10); right(invoiceEuro(tax.amount),547,y,10); y-=18; }
   page.drawRectangle({x:300,y:y-19,width:255,height:35,color:green}); text("Totaal te betalen",310,y-5,11,true); right(invoiceEuro(invoice.billing.gross),547,y-5,14,true); y-=48;
-  block(payment,40,515,y);
+  block(paymentText,40,515,y);
   const pages=pdf.getPages();
   pages.forEach((p,i)=>{ page=p; rule(82); text(invoice.seller.name,40,65,10,true); text(invoice.seller.address.replace(/\n/g," · "),40,50,9); text(`KvK ${invoice.seller.kvk} · Btw ${invoice.seller.vatId}`,40,36,9); text(invoice.seller.email,340,50,9); right(`${i+1} / ${pages.length}`,555,36,9); p.drawLine({start:{x:40,y:82},end:{x:555,y:82},color:grey,thickness:.3}); });
   pdf.setTitle(`Factuur ${invoice.number} - ${invoice.billing.name}`); pdf.setAuthor(invoice.seller.name);
