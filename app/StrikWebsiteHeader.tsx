@@ -28,17 +28,17 @@ function HeaderPanel({ search = false, onClose, children }: { search?: boolean; 
   }}>{children}</dialog>;
 }
 
-export default function StrikWebsiteHeader({ active = "bridal", bridalHref = `${site}/bruidstaarten`, businessHref = `${site}/zakelijk/`, booking = false, seasonalLink }: { active?: "bridal" | "business" | "none"; bridalHref?: string; businessHref?: string; booking?: boolean; seasonalLink?: { label: string; href: string } }) {
+export default function StrikWebsiteHeader({ active = "bridal", bridalHref = `${site}/bruidstaarten`, businessHref = `${site}/zakelijk/`, booking = false, seasonalLink }: { active?: "bridal" | "business" | "oliebollen" | "none"; bridalHref?: string; businessHref?: string; booking?: boolean; seasonalLink?: { label: string; href: string } }) {
   const [panel, setPanel] = useState<"menu" | "search" | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [mobileAboutOpen, setMobileAboutOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const panelOpener = useRef<HTMLButtonElement | null>(null);
-  const links = [["IJs", `${site}/ijs/`], ["Bruidstaarten", bridalHref], ["Zakelijk", businessHref], ["Vacatures", `${site}/vacatures/`], ["Contact", `${site}/contact/`]];
+  const links = [["IJs", `${site}/ijs/`], ["Bruidstaarten", bridalHref], ["Zakelijk", businessHref], ["Oliebollenshop", "https://app.strik-patisserie.nl/oliebollenshop"], ["Contact", `${site}/contact/`]];
   const openPanel = (next: "menu" | "search") => { panelOpener.current = (next === "menu" ? menuButton : searchButton).current; setPanel(next); };
   const closePanel = () => { setPanel(null); requestAnimationFrame(() => panelOpener.current?.focus()); };
-  const activeLabel = active === "business" ? "Zakelijk" : active === "bridal" ? "Bruidstaarten" : null;
+  const activeLabel = active === "business" ? "Zakelijk" : active === "bridal" ? "Bruidstaarten" : active === "oliebollen" ? "Oliebollenshop" : null;
   const navigation = links.map(([label, href]) => <a key={label} href={href} aria-current={label === activeLabel ? booking ? "location" : "page" : undefined}>{label}</a>);
 
   return <header className={styles.header}>
