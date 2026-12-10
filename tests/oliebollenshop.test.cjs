@@ -63,6 +63,34 @@ test('cancellation removes order from production and reservations, never the ext
   const r = m.inventory(s, config().products).find(r => r.id === 'naturel');
   assert.equal(r.ordered, 0); assert.equal(r.reserved, 0); assert.equal(r.total, 100);
 });
+test('only cancelled orders can be deleted; stale, collected and moved orders are protected', () => {
+  const before = orderState(), o = before.orders[0];
+  const remove = (s, revision) => m.applyCommand(s, { kind:'delete', orderId:o.id, orderRevision:revision }, config(), randomUUID(), at, 'Store');
+  assert.throws(() => remove(before, 1), /Alleen een geannuleerde/);
+  const collected = m.applyCommand(before, {kind:'collect',orderId:o.id,orderRevision:1},config(),randomUUID(),at,'Store');
+  assert.throws(() => remove(collected, 2), /Alleen een geannuleerde/);
+  const cancelled = m.applyCommand(before, {kind:'cancel',orderId:o.id,orderRevision:1},config(),randomUUID(),at,'Store');
+  assert.equal(cancelled.orders.length, 1, 'cancelling never deletes automatically');
+  assert.throws(() => remove(cancelled, 1), /intussen gewijzigd/);
+  cancelled.orders[0].movedTo = 'heyendaal';
+  assert.throws(() => remove(cancelled, 2), /Alleen een geannuleerde/);
+  assert.equal(before.orders[0].status, 'open');
+});
+test('permanent deletion is retryable, preserves stock and numbering, and prevents checkout resurrection', () => {
+  const before = orderState(), o = before.orders[0]; before.extra.naturel = 100;
+  const cancelled = m.applyCommand(before, {kind:'cancel',orderId:o.id,orderRevision:1},config(),randomUUID(),at,'Store');
+  const id = randomUUID(), command = {kind:'delete',orderId:o.id,orderRevision:2};
+  // A transferred order can lack its original create-action in the receiving shop.
+  cancelled.actions = cancelled.actions.filter(action => action !== o.requestKey);
+  const deleted = m.applyCommand(cancelled,command,config(),id,at,'Store');
+  assert.equal(deleted.orders.length, 0); assert.equal(cancelled.orders.length, 1);
+  assert.equal(deleted.sequence, before.sequence); assert.equal(deleted.extra.naturel,100);
+  assert.equal(JSON.stringify(m.inventory(deleted,config().products)),JSON.stringify(m.inventory(cancelled,config().products)));
+  assert.equal(m.applyCommand(deleted,command,config(),id,at,'Store'),deleted);
+  assert.throws(() => m.addOrder(deleted,input(),config(),{id:o.requestKey,fingerprint:'same',mailId:randomUUID(),source:'online',actor:'Retry',at}),/verwijderd/);
+  const next = m.addOrder(deleted,input(),config(),{id:randomUUID(),fingerprint:'new',mailId:randomUUID(),source:'winkel',actor:'Store',at});
+  assert.equal(next.sequence,before.sequence+1); assert.notEqual(next.orders[0].number,o.number);
+});
 test('no negative, fractional, unknown product, missing slot or oversized orders', () => {
   for (const patch of [{ quantities: { naturel: -1 } }, { quantities: { naturel: 1.5 } }, { quantities: { unknown: 1 } }, { quantities: {} }, { quantities: { naturel: 1000 } }, { slot: '' }, { phone: '123' }, { email: '<bad>' }, { bonusProductId: 'appelbeignet' }]) assert.throws(() => m.normalizeInput(input(patch), config(), true));
   assert.equal(m.normalizeInput(input({ email: '' }), config(), false).email, '');
@@ -141,6 +169,25 @@ test('API denies cross-store pickup commands before touching storage', async () 
   const response = await api.POST(new Request('https://app.test/api/oliebollenshop/manage', { method:'POST', body:JSON.stringify({year:2026,store:'daalseweg',action:'command',command:{kind:'collect'}}) }));
   assert.equal(response.status,403); assert.equal(writes,0);
 });
+test('staff deletion API persists only the cancelled order removal and never sends mail', async () => {
+  let state = orderState(); const order = state.orders[0];
+  state = m.applyCommand(state,{kind:'cancel',orderId:order.id,orderRevision:1},config(),randomUUID(),at,'Store');
+  let mails = 0;
+  const api = loader('app/api/oliebollenshop/manage/route.ts', {
+    '../../../lib/auth/session': {getCurrentProfile:async()=>({id:'staff',active:true,role:'winkel',store:'lent',permissions:{}})},
+    '../../../oliebollenshop/server': {
+      readConfig:async()=>config(), requestBody:r=>r.json(),
+      mutateStore:async(_year,_store,_actor,change)=>{state=change(state);return state;},
+      sendOrderConfirmation:async()=>{mails++;},
+      json:b=>Response.json(b),errorResponse:e=>Response.json({message:e.message},{status:e.status||503})
+    }
+  });
+  const payload={year:2026,store:'lent',action:'command',id:randomUUID(),command:{kind:'delete',orderId:order.id,orderRevision:2}};
+  const send=()=>api.POST(new Request('https://app.test/api/oliebollenshop/manage',{method:'POST',body:JSON.stringify(payload)}));
+  assert.equal((await send()).status,200); const revision=state.revision;
+  assert.equal(state.orders.length,0); assert.equal((await send()).status,200);
+  assert.equal(state.revision,revision); assert.equal(mails,0);
+});
 test('each shared iPad may create an order elsewhere but cannot read or manage that pickup desk', async () => {
   const ipads = {
     'strikpatisseriedaalseweg@gmail.com': 'daalseweg',
@@ -171,6 +218,7 @@ test('each shared iPad may create an order elsewhere but cannot read or manage t
     let response = await get(), data = await response.json();
     assert.equal(response.status, 200); assert.deepEqual(reads, [ownStore]);
     assert.deepEqual(data.stores, [ownStore]); assert.equal(data.states.length, 1); assert.equal(data.manager, false);
+    assert.deepEqual(data.entryStores, Array.from(m.SHOPS, s => s.id));
     const payload = { action:'order', id:randomUUID(), configRevision:0, order:input({email:''}) };
     response = await post(payload); const receipt = await response.json();
     assert.equal(response.status, 200); assert.equal(receipt.totalCents, 2640);
@@ -184,7 +232,7 @@ test('each shared iPad may create an order elsewhere but cannot read or manage t
     data = await (await get()).json();
     assert.deepEqual(reads, [ownStore]); assert.equal(data.states[0].orders.length, 0);
     for (const body of [
-      ...['collect','reopen','cancel','extra'].map(kind => ({action:'command',command:{kind}})),
+      ...['collect','reopen','cancel','delete','extra'].map(kind => ({action:'command',command:{kind}})),
       {action:'edit',targetStore:ownStore}, {action:'mail'}, {action:'change-mail'},
       {action:'config',revision:0,config:config()},
     ]) assert.equal((await post(body)).status, 403, `${ownStore}: ${body.action}`);

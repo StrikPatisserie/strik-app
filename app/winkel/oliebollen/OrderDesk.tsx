@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { addOrder, applyCommand, configurationProblems, emptyConfig, emptyStore, inventory, matchesOrder, money, SHOPS, SLOTS, type Command, type OrderInput, type Order, type ShopConfig, type StoreState } from '../../oliebollenshop/model';
 import EditOrderForm from './EditOrderForm';
+import NewOrderEntry from './NewOrderEntry';
 import { editedStates } from '../../oliebollenshop/edits';
 import QuantityPicker from '../../oliebollenshop/QuantityPicker';
 import { LARGE_ORDER_THRESHOLD_CENTS } from '../../oliebollenshop/largeOrders';
@@ -10,7 +11,7 @@ import { reminderLabel } from '../../oliebollenshop/reminders';
 import shopStyles from '../../oliebollenshop/shop.module.css';
 import styles from './desk.module.css';
 
-type Data = { config: ShopConfig; states: StoreState[]; stores: string[]; manager: boolean };
+type Data = { config: ShopConfig; states: StoreState[]; stores: string[]; entryStores: string[]; manager: boolean };
 type Action = { action: string; store?: string; command?: Command; [key: string]: unknown };
 function demoData(year: number, onlyStore?: string): Data {
   const config = { ...emptyConfig(year), enabled: true };
@@ -19,18 +20,24 @@ function demoData(year: number, onlyStore?: string): Data {
   const names = ['Sam de Vries', 'Robin Jansen', 'Alex Bakker', 'Kim Peters'];
   names.forEach((name, i) => { state = addOrder(state, { name, phone: '0612345678', email: `klant${i + 1}@voorbeeld.invalid`, quantities: { naturel: i === 0 ? 5 : 10, rozijnen: 5, appelbeignet: 4 }, slot: SLOTS[i].id, bonusProductId: 'naturel' }, config, { id: crypto.randomUUID(), fingerprint: `demo${i}`, mailId: crypto.randomUUID(), source: i % 2 ? 'winkel' : 'online', actor: 'Voorbeeld', at: `${year}-12-29T12:00:00Z` }); });
   state.extra = { naturel: 100, rozijnen: 100, appelbeignet: 40 };
-  return { config, states: onlyStore ? [state] : [state, ...SHOPS.filter(s => s.id !== state.store).map(s => emptyStore(year, s.id))], stores: onlyStore ? [onlyStore] : SHOPS.map(s => s.id), manager: !onlyStore };
+  return { config, states: onlyStore ? [state] : [state, ...SHOPS.filter(s => s.id !== state.store).map(s => emptyStore(year, s.id))], stores: onlyStore ? [onlyStore] : SHOPS.map(s => s.id), entryStores: SHOPS.map(s => s.id), manager: !onlyStore };
 }
-function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
+function Modal({ title, children, onClose, closeDisabled = false }: { title: string; children: React.ReactNode; onClose: () => void; closeDisabled?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { ref.current?.showModal(); }, []);
-  return <dialog ref={ref} className={styles.dialog} onCancel={e => { e.preventDefault(); onClose(); }} aria-label={title}><header><h2>{title}</h2><button onClick={onClose} aria-label="Sluiten">×</button></header>{children}</dialog>;
+  useEffect(() => {
+    const element = ref.current, opener = document.activeElement as HTMLElement | null, overflow = document.body.style.overflow;
+    element?.showModal(); document.body.style.overflow = 'hidden';
+    return () => { element?.close(); document.body.style.overflow = overflow; opener?.focus(); };
+  }, []);
+  return <dialog ref={ref} className={styles.dialog} onCancel={e => { e.preventDefault(); if (!closeDisabled) onClose(); }} aria-label={title}><header><h2>{title}</h2><button type="button" disabled={closeDisabled} onClick={onClose} aria-label="Sluiten">×</button></header>{children}</dialog>;
 }
-export default function OrderDesk({ year, previewOnly = false, previewStore, initialStore = '' }: { year: number; previewOnly?: boolean; previewStore?: string; initialStore?: string }) {
+export default function OrderDesk({ year, previewOnly = false, previewStore, initialStore = '', startNewOrder = false, initialEntryStore = '' }: { year: number; previewOnly?: boolean; previewStore?: string; initialStore?: string; startNewOrder?: boolean; initialEntryStore?: string }) {
   const [data, setData] = useState<Data | null>(() => previewOnly ? demoData(year, previewStore) : null), [demo, setDemo] = useState(previewOnly);
   const [store, setStore] = useState(previewOnly ? previewStore || 'ziekerstraat' : initialStore), [query, setQuery] = useState(''), [slot, setSlot] = useState(''), [status, setStatus] = useState('open');
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [fresh, setFresh] = useState(previewOnly), [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'extra' | 'settings' | 'edit' | null>(null), [shown, setShown] = useState(60);
+  const [dialog, setDialog] = useState<'extra' | 'settings' | 'edit' | 'delete' | 'new' | null>(startNewOrder ? 'new' : null), [shown, setShown] = useState(60);
+  const [entryStore, setEntryStore] = useState(initialEntryStore || initialStore || previewStore || 'ziekerstraat'), [entryLocked, setEntryLocked] = useState(false);
+  const [deleting, setDeleting] = useState<(Order & { store: string }) | null>(null);
   const [editing, setEditing] = useState<(Order & { store: string }) | null>(null);
   const [lastCollected, setLastCollected] = useState<{ id: string; store: string } | null>(null);
   const [extra, setExtra] = useState<Record<string, number>>({}), [extraRevision, setExtraRevision] = useState(0);
@@ -65,7 +72,7 @@ export default function OrderDesk({ year, previewOnly = false, previewStore, ini
     busyRef.current = true; setBusy(true); setError(''); setNotice('');
     ++lastRead.current;
     const commandKind = (body.command as Command | undefined)?.kind;
-    let successNotice = commandKind === 'collect' ? 'Gemarkeerd als betaald en meegegeven.' : commandKind === 'reopen' ? 'De bestelling staat weer bij Nog afhalen.' : 'Opgeslagen.';
+    let successNotice = commandKind === 'collect' ? 'Gemarkeerd als betaald en meegegeven.' : commandKind === 'reopen' ? 'De bestelling staat weer bij Nog afhalen.' : commandKind === 'delete' ? 'De geannuleerde bestelling is definitief verwijderd.' : 'Opgeslagen.';
     try {
       if (demo) {
         if (body.action === 'edit') {
@@ -88,6 +95,7 @@ export default function OrderDesk({ year, previewOnly = false, previewStore, ini
         await load();
       }
       const savedCommand = body.command as Command | undefined;
+      if (savedCommand?.kind === 'delete' && status === 'cancelled' && data.states.find(s => s.store === body.store)?.orders.filter(o => !o.movedTo && o.status === 'cancelled').length === 1) setStatus('open');
       setLastCollected(savedCommand?.kind === 'collect' ? { id: savedCommand.orderId, store: String(body.store) } : null);
       setNotice(demo ? 'Voorbeeld bijgewerkt; niets echt opgeslagen.' : successNotice); setDialog(null);
       return true;
@@ -127,7 +135,7 @@ export default function OrderDesk({ year, previewOnly = false, previewStore, ini
         <p>{selectedShop?.address}</p>
       </div>
       <div className={styles.tools}>
-        <Link className={styles.newOrderLink} href={previewOnly ? `/preview/oliebollen?winkel=1${previewStore ? `&ipad=${previewStore}` : ''}` : `/winkel/oliebollen/bestellen?jaar=${year}&winkel=${store}${demo ? '&voorbeeld=1' : ''}`}>＋ Bestelling invoeren</Link>
+        <button type="button" className={styles.newOrderLink} disabled={!ready} onClick={() => { setEntryStore(store); setDialog('new'); }}>＋ Bestelling invoeren</button>
         <details className={styles.manageMenu}><summary>Meer</summary><div className={styles.tools}>
           {store && <button disabled={!ready} onClick={openExtra}>Extra winkelvoorraad</button>}
           <button onClick={() => { document.querySelectorAll('details[data-production]').forEach(d => d.setAttribute('open', '')); window.print(); }}>Print totalen</button>
@@ -162,13 +170,25 @@ export default function OrderDesk({ year, previewOnly = false, previewStore, ini
         <div className={styles.lines}>{o.lines.map(l => <span key={l.productId}><b>{l.quantity} ×</b> {shortProductName(l.productId, l.name)}{l.freeQuantity > 0 && <small>incl. {l.freeQuantity} gratis</small>}</span>)}</div>
         <div className={styles.orderAction}>
           <div className={styles.amount}><small>{o.status === 'collected' ? 'Betaald' : o.status === 'cancelled' ? 'Geannuleerd' : 'Bij afhalen'}</small><b>{money(o.totalCents)}</b></div>
-          <div className={styles.rowButtons}>{o.status === 'open' ? <><button className={styles.collectButton} disabled={!ready} onClick={() => orderAction(o, 'collect')}>Betaald &amp; meegegeven ✓</button><button className={styles.editLink} disabled={!ready} onClick={() => { setEditing(o); setDialog('edit'); setError(''); }}>Bestelling wijzigen</button></> : o.status === 'collected' ? <><strong className={styles.collectedLabel}>✓ Meegegeven</strong><button className={styles.undoButton} disabled={!ready} onClick={() => orderAction(o, 'reopen')}>↶ Terugzetten</button></> : <strong>Geannuleerd</strong>}</div>
+          <div className={styles.rowButtons}>{o.status === 'open' ? <><button className={styles.collectButton} disabled={!ready} onClick={() => orderAction(o, 'collect')}>Betaald &amp; meegegeven ✓</button><button className={styles.editLink} disabled={!ready} onClick={() => { setEditing(o); setDialog('edit'); setError(''); }}>Bestelling wijzigen</button></> : o.status === 'collected' ? <><strong className={styles.collectedLabel}>✓ Meegegeven</strong><button className={styles.undoButton} disabled={!ready} onClick={() => orderAction(o, 'reopen')}>↶ Terugzetten</button></> : <div className={styles.cancelledActions}><strong>Geannuleerd</strong><button type="button" className={styles.deleteButton} disabled={!ready} aria-label={`Geannuleerde bestelling ${o.number} verwijderen`} title="Geannuleerde bestelling verwijderen" onClick={() => { setDeleting(o); setDialog('delete'); setError(''); }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 10v7m4-7v7" /></svg></button></div>}</div>
         </div>
         <details className={styles.orderDetails}><summary>Contact &amp; details</summary><div><span>{o.phone}{o.email && ` · ${o.email}`}</span><span>{o.source === 'online' ? 'Online besteld' : 'In de winkel ingevoerd'}</span>{o.email && <span>{o.mailStatus === 'sent' ? 'Bevestiging verstuurd' : o.mailStatus === 'uncertain' ? 'Mailstatus onzeker; beheer moet dit controleren.' : 'Bevestiging nog niet verstuurd'}</span>}<span>{reminderLabel(o)}</span>{o.lastEditId && <span>{o.changeMailStatus === 'sent' ? 'Wijzigingsmail verstuurd' : o.changeMailStatus === 'none' ? 'Gewijzigd zonder klantmail' : o.changeMailStatus === 'uncertain' ? 'Wijzigingsmail: verzendstatus onzeker; beheer moet dit controleren.' : 'Wijzigingsmail volgt; wordt automatisch opnieuw geprobeerd.'}</span>}{o.totalCents > LARGE_ORDER_THRESHOLD_CENTS && <span>{o.largeOrderMailStatus === 'sent' ? 'Grote bestelling: melding naar info verstuurd' : o.largeOrderMailStatus === 'uncertain' ? 'Interne melding: verzendstatus onzeker; beheer moet dit controleren.' : o.status === 'open' ? 'Grote bestelling: melding naar info volgt binnen enkele minuten' : 'Geen interne melding meer nodig'}</span>}<div className={styles.tools}>{o.status === 'open' && <button disabled={!ready} onClick={() => orderAction(o, 'cancel')}>Bestelling annuleren</button>}{o.status === 'open' && ['pending', 'failed'].includes(o.mailStatus) && <button disabled={!ready} onClick={() => run({ action: 'mail', store: o.store, orderId: o.id })}>Bevestiging opnieuw proberen</button>}</div></div></details>
       </article>)}</div>
       {orders.length === 0 && <p className={styles.empty}>{query ? 'Geen bestelling gevonden. Probeer ook e-mail, telefoonnummer of bestelnummer.' : 'Geen bestellingen in deze selectie.'}</p>}{orders.length > shown && <button className={styles.more} onClick={() => setShown(shown + 60)}>Meer bestellingen tonen</button>}
     </section>
     <details className={styles.production} data-production><summary>Voorraad & productie</summary><div className={styles.stockHelp}><p>Online en winkelbestellingen staan samen in deze lijst, inclusief gratis oliebollen. Houd de nog af te halen stuks apart; losse verkoop komt uit de extra winkelvoorraad.</p>{store && <button disabled={!ready} onClick={openExtra}>Extra winkelvoorraad</button>}</div><div className={styles.tableScroll}><table><thead><tr><th>Winkel / product</th><th>Klantbestellingen</th><th>Extra winkel</th><th>Totaal te leveren</th></tr></thead><tbody>{selectedStates.map(s => <StoreRows key={s.store} state={s} config={data.config} />)}{selectedStates.length > 1 && totals.map(t => <tr className={styles.totalRow} key={t.product.id}><th>Totaal {t.product.name.toLowerCase()}</th><td>{t.ordered}</td><td>{t.extra}</td><td><b>{t.ordered + t.extra}</b></td></tr>)}</tbody></table></div><p className={styles.small}>Afvinken verandert het productietotaal niet. Het aantal nog af te halen stuks neemt wel af. Extra winkelvoorraad vul je in als totaal aantal fysieke stuks.</p></details>
+    {dialog === 'new' && <Modal title="Bestelling invoeren" closeDisabled={entryLocked} onClose={() => setDialog(null)}>
+      <NewOrderEntry config={data.config} stores={data.entryStores} initialStore={entryStore} preview={demo} onLockChange={setEntryLocked} onClose={() => setDialog(null)} onSaved={(targetStore, order, id) => {
+        if (demo) setData(current => current && ({ ...current, states: current.states.map(s => s.store === targetStore ? addOrder(s, order, current.config, { id, fingerprint: id, mailId: crypto.randomUUID(), source: 'winkel', actor: 'Voorbeeld', at: `${year}-12-30T12:00:00Z` }) : s) }));
+        else { invalidateReads(); void load(); }
+      }} />
+    </Modal>}
+    {dialog === 'delete' && deleting && <Modal title="Bestelling verwijderen?" closeDisabled={busy || hasPending} onClose={() => setDialog(null)}>
+      <p><strong>{deleting.name}</strong><br />{deleting.number} · {SHOPS.find(s => s.id === deleting.store)?.name}</p>
+      <p>Deze geannuleerde bestelling wordt definitief uit de lijst verwijderd. Dit kun je niet terugdraaien.</p>
+      {error && <p className={shopStyles.error} role="alert">{error}</p>}
+      <div className={styles.confirmActions}><button type="button" disabled={busy || hasPending} onClick={() => setDialog(null)}>Behouden</button><button type="button" className={styles.deleteConfirm} disabled={hasPending ? busy : !ready} onClick={() => hasPending ? void mutate({ action: '' }, true).catch(() => undefined) : run({ action: 'command', store: deleting.store, command: { kind: 'delete', orderId: deleting.id, orderRevision: deleting.revision } })}>{busy ? 'Bezig…' : hasPending ? 'Verwijdering opnieuw controleren' : 'Definitief verwijderen'}</button></div>
+    </Modal>}
     {dialog === 'edit' && editing && <Modal title="Bestelling wijzigen" onClose={() => { if (!busy && !hasPending) setDialog(null); }}>
       <EditOrderForm order={editing} config={data.config} stores={data.manager ? data.stores : [editing.store]} disabled={!ready} onSave={(order: OrderInput, targetStore: string, notify: boolean) => run({ action: 'edit', configRevision: data.config.revision, store: editing.store, targetStore, orderId: editing.id, orderRevision: editing.revision, order, notify })} />
       {error && <p className={shopStyles.error} role="alert">{error}</p>}

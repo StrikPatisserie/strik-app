@@ -11,7 +11,7 @@ export async function GET(request: Request) {
     if (!stores.length) throw new ShopError('Geen toegang tot de oliebollenbestellingen.', 403);
     const year = validYear(Number(new URL(request.url).searchParams.get('year') || yearNow()));
     const [config, states] = await Promise.all([readConfig(year), Promise.all(stores.map(s => readStore(year, s)))]);
-    return json({ config, states, stores, manager: canManageShop(profile) });
+    return json({ config, states, stores, entryStores: orderEntryStores(profile), manager: canManageShop(profile) });
   } catch (e) { return errorResponse(e); }
 }
 export async function POST(request: Request) {

@@ -26,6 +26,13 @@
 
 .pickupHint{display:block;font-size:12px;font-weight:400;line-height:1.5;margin-top:3px}.pickupHint strong{font-weight:700}
 
+/* Fast staff entry in the pickup desk dialog. */
+.quickForm{gap:12px;margin-top:12px}.quickForm .promo{padding:8px 10px;display:block;background:#fff2b0;border-radius:6px}.quickForm .promo strong{font-size:13px}.quickForm .promo span{display:block;font-size:11px}
+.quickForm .product{padding:5px 0}.quickForm .product strong{font-size:14px}.quickForm .product small{font-size:11px;margin-top:2px}.quickForm .quantity input{width:50px}
+.quickForm .checkoutGrid{display:contents}.quickForm .detailsPanel,.quickForm .summaryPanel{padding:0;background:none;border-radius:0}.quickForm .detailsPanel h2{display:none}.quickForm .fields{grid-template-columns:1fr 1fr;gap:10px}.quickForm .field{font-size:12px}.quickForm .field input,.quickForm .field select{padding:9px 10px;min-height:44px;font-size:16px}.quickForm .pickupHint{font-size:10px;line-height:1.4}
+.quickForm .field{align-content:start}.quickForm .summaryPanel{gap:8px}.quickForm .summary>strong{display:none}.quickForm .summary>small{display:block;font-size:11px}.quickForm .summary>div{font-size:12px;margin:4px 0}.quickForm .summary .total{padding-top:8px;margin-top:0}.quickForm .total strong{font-size:20px}.quickForm .primary{font-size:14px;padding:10px 14px;min-height:44px}.quickForm .hint{font-size:11px!important}
+@media(max-width:420px){.quickForm .fields{grid-template-columns:1fr}.quickForm .product strong{font-size:13px}.quickForm .quantity input{width:42px}}
+
 /* A small, on-demand glimpse into our bakery; products stay at the top. */
 .compactIntro .deadline{margin-top:5px;max-width:none}
 .bakeryButton{display:flex;align-items:center;gap:11px;flex-shrink:0;text-align:left;background:#ffffff06;border:1px solid #e4c57e66;border-radius:9px;padding:8px 13px 8px 8px;color:#fffaf0;cursor:pointer;font-size:12px;font-weight:700;line-height:1.4}

@@ -1,6 +1,7 @@
 import { LETTERSHOP_SHOPS } from '../lettershop/shops';
 
-export const SHOPS = LETTERSHOP_SHOPS;
+const SHOP_NAMES: Record<string, string> = { ziekerstraat: 'Ziekerstraat', heyendaal: 'Heyendaal', daalseweg: 'Daalseweg', lent: 'Lent' };
+export const SHOPS = LETTERSHOP_SHOPS.map(shop => ({ ...shop, name: `Strik ${SHOP_NAMES[shop.id]}` }));
 export const SLOTS = [
   { id: '08-10', label: 'Tussen 08:00 en 10:00' }, { id: '10-12', label: 'Tussen 10:00 en 12:00' },
   { id: '12-14', label: 'Tussen 12:00 en 14:00' }, { id: 'after14', label: 'Tussen 14:00 en 16:30' },
@@ -33,7 +34,7 @@ export type StoreState = {
 };
 export type OrderInput = { name: string; phone: string; email: string; quantities: Record<string, number>; bonusProductId: string; slot: string };
 export type Command =
-  | { kind: 'collect' | 'reopen' | 'cancel'; orderId: string; orderRevision: number }
+  | { kind: 'collect' | 'reopen' | 'cancel' | 'delete'; orderId: string; orderRevision: number }
   | { kind: 'extra'; quantities: Record<string, number>; revision: number };
 export class ShopError extends Error { constructor(message: string, public status = 400) { super(message); } }
 export function yearNow() { return Number(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' }).format(new Date()).slice(0, 4)); }
@@ -144,6 +145,7 @@ function changed(state: StoreState, actionId: string, at: string, actor: string,
 export function addOrder(state: StoreState, input: OrderInput, config: ShopConfig, meta: { id: string; fingerprint: string; mailId: string; source: Order['source']; at: string; actor: string; pickupCommitment?: Order['pickupCommitment'] }): StoreState {
   const existing = state.orders.find(o => o.requestKey === meta.id);
   if (existing) { if (existing.fingerprint !== meta.fingerprint) throw new ShopError('Deze verzendpoging hoort bij andere gegevens. Open een nieuwe bestelling.', 409); return state; }
+  if (state.actions.includes(meta.id)) throw new ShopError('Deze bestelling is verwijderd. Open een nieuwe bestelling.', 409);
   const lines = pricedLines(input, config);
   const seq = state.sequence + 1;
   const number = `OB${String(state.year).slice(-2)}-${SHOPS.findIndex(s => s.id === state.store) + 1}-${String(seq).padStart(4, '0')}`;
@@ -155,10 +157,16 @@ export function addOrder(state: StoreState, input: OrderInput, config: ShopConfi
 export function applyCommand(state: StoreState, command: Command, config: ShopConfig, id: string, at: string, actor: string): StoreState {
   if (state.actions.includes(id)) return state;
   const next = structuredClone(state);
-  if (command.kind === 'collect' || command.kind === 'reopen' || command.kind === 'cancel') {
+  if (command.kind === 'collect' || command.kind === 'reopen' || command.kind === 'cancel' || command.kind === 'delete') {
     const order = next.orders.find(o => o.id === command.orderId);
     if (!order) throw new ShopError('Bestelling niet gevonden.', 404);
     if (order.revision !== command.orderRevision) throw new ShopError('Deze bestelling is intussen gewijzigd. De lijst is vernieuwd; controleer de status.', 409);
+    if (command.kind === 'delete') {
+      if (order.status !== 'cancelled' || order.movedTo) throw new ShopError('Alleen een geannuleerde bestelling kan definitief worden verwijderd.', 409);
+      next.orders = next.orders.filter(o => o.id !== order.id);
+      if (!next.actions.includes(order.requestKey)) next.actions.push(order.requestKey);
+      return changed(next, id, at, actor, 'delete', `${order.number} definitief verwijderd`);
+    }
     if (command.kind === 'collect') {
       if (order.status !== 'open') throw new ShopError('Deze bestelling staat niet meer open.', 409);
       if (localDate(new Date(at)) !== `${state.year}-12-31`) throw new ShopError('Afvinken kan op de afhaaldag: 31 december.');

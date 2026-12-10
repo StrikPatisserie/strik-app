@@ -93,7 +93,7 @@ test('lost mail response and concurrent retries use one durable message',async()
  const h=harness({timeout:true});await h.edit(true,'heyendaal');
  assert.equal(await h.send('heyendaal'),'failed');await Promise.all([h.send('heyendaal'),h.send('heyendaal')]);
  assert.equal(h.receipts.size,1);assert.equal(h.data.get('oliebollen:orders:2026:heyendaal').orders[0].changeMailStatus,'sent');
- assert.equal(h.calls[0].email,input.email);assert(h.calls[0].html.includes('Brakkenstein'));
+ assert.equal(h.calls[0].email,input.email);assert(h.calls[0].html.includes('Heyendaal'));
 });
 test('a concurrent pickup prevents an edit from overwriting the collected status',async()=>{
  let once=true;const h=harness({beforeCommit:data=>{if(once){once=false;const s=data.get('oliebollen:orders:2026:lent');s.revision++;s.orders[0].revision++;s.orders[0].status='collected';}}});
