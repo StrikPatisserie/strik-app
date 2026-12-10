@@ -151,9 +151,14 @@ export default function OrderDesk({ year, previewOnly = false, previewStore, ini
     {error && <div className={shopStyles.error} role="alert">{error}{hasPending && <button disabled={busy} onClick={() => { void mutate({ action: '' }, true).catch(() => undefined); }}>Opnieuw controleren</button>}</div>}
     {!fresh && <p className={shopStyles.error}>Geen actuele verbinding. De getoonde gegevens kunnen verouderd zijn. Afvinken kan weer zodra de verbinding hersteld is.</p>}
     {(notice || undoOrder) && <div className={styles.notice} role="status"><span>{undoOrder ? `${undoOrder.name} · betaald en meegegeven.` : notice}</span>{undoOrder && <button disabled={!ready} onClick={() => orderAction(undoOrder, 'reopen')}>Ongedaan maken</button>}</div>}
-    <section className={styles.stock} aria-label="Nog af te halen">
-      <div className={styles.stockHeading}><h2>Nog afhalen</h2><p><b>{activeOrders.length}</b> {activeOrders.length === 1 ? 'bestelling' : 'bestellingen'}<small>{totals.reduce((n, t) => n + t.reserved, 0)} stuks gereserveerd</small></p></div>
-      <div className={styles.counters}>{totals.filter(t => t.product.active || t.reserved > 0).map(t => <div key={t.product.id}><strong>{t.reserved}</strong><span>{shortProductName(t.product.id, t.product.name)}</span></div>)}</div>
+    <section className={styles.pickupSummary} aria-label="Producttotalen voor de hele afhaaldag">
+      <div className={styles.pickupSummaryHeading}><h2>Nog mee te geven</h2><p>{activeOrders.length} {activeOrders.length === 1 ? 'bestelling' : 'bestellingen'} nog afhalen</p></div>
+      <div className={styles.pickupProducts}>{totals.filter(t => t.product.active || t.ordered > 0).map(t => <article key={t.product.id} className={styles.pickupProduct} aria-label={t.product.name}>
+        <h3>{shortProductName(t.product.id, t.product.name)}</h3>
+        <p className={styles.pickupRemaining}><strong>{t.reserved.toLocaleString('nl-NL')}</strong><span>stuks</span></p>
+        <p className={styles.pickupOrdered}><span>Totaal besteld</span><b>{t.ordered.toLocaleString('nl-NL')}</b></p>
+      </article>)}</div>
+      <p className={styles.pickupSummaryNote}>Hele afhaaldag · inclusief gratis stuks</p>
     </section>
     <section className={styles.orderSection} aria-label="Bestellingen">
       <div className={styles.listHeading}><h2>Bestellingen</h2><span>Online &amp; in de winkel besteld</span></div>

@@ -73,3 +73,19 @@
 .cancelledActions{display:flex;align-items:center;gap:8px}.compactDesk .rowButtons .deleteButton{display:grid;place-items:center;min-width:44px;width:44px;height:44px;padding:10px;border:0;background:transparent;color:#9e3325;border-radius:8px}.deleteButton svg{width:20px;height:20px}.compactDesk .rowButtons .deleteButton:hover{background:#fcece6}
 .confirmActions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:18px}.confirmActions button{min-height:44px;padding:10px 14px;border:1px solid #d4d9cd;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer}.confirmActions .deleteConfirm{background:#9e3325;border-color:#9e3325;color:white}.confirmActions button:disabled,.dialog>header button:disabled{opacity:.5;cursor:default}
 .quickReceipt{display:grid;gap:10px;font-size:14px;line-height:1.5}.quickReceipt h3{font-size:19px;font-weight:800;color:#275c3c}.quickEntry>label{font-size:13px}.quickEntry select{min-height:44px}
+
+.pickupSummary{margin-bottom:24px;color:#132337}
+.pickupSummaryHeading{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px}
+.pickupSummaryHeading h2{font-size:18px;font-weight:800;line-height:1.4}
+.pickupSummaryHeading p{font-size:12px;line-height:1.5;color:#4f614c}
+.pickupProducts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.pickupProduct{min-width:0;background:#fffdf8;border:1px solid #d4d9cd;border-top:4px solid #fed500;border-radius:10px;overflow:hidden}
+.pickupProduct h3{font-size:14px;font-weight:700;line-height:1.4;padding:12px 18px 0}
+.pickupRemaining{display:flex;align-items:baseline;gap:8px;padding:3px 18px 14px;font-variant-numeric:tabular-nums}
+.pickupRemaining strong{font-size:48px;font-weight:800;letter-spacing:-.03em;line-height:1.15}
+.pickupRemaining span{font-size:12px;color:#6b6259}
+.pickupOrdered{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:9px 18px;background:#edf1e8;border-top:1px solid #d4d9cd;color:#4f614c;font-size:12px;line-height:1.5}
+.pickupOrdered b{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+.pickupSummaryNote{font-size:11px;line-height:1.5;color:#4f614c;margin-top:6px}
+@media(max-width:600px){.pickupSummary{margin-bottom:20px}.pickupSummaryHeading{align-items:flex-start;gap:8px}.pickupSummaryHeading h2{font-size:16px}.pickupSummaryHeading p{font-size:11px;text-align:right}.pickupProducts{gap:7px}.pickupProduct h3{font-size:11px;padding:10px 8px 0;min-height:40px;display:flex;align-items:flex-start}.pickupRemaining{padding:0 8px 10px;gap:3px;flex-wrap:wrap}.pickupRemaining strong{font-size:36px}.pickupRemaining span{font-size:10px}.pickupOrdered{padding:7px 8px;display:grid;gap:0;font-size:10px}.pickupOrdered b{font-size:15px}.pickupSummaryNote{font-size:10px}}
+@media print{.pickupSummary{display:none!important}}
