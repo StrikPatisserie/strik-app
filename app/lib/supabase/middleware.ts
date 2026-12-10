@@ -21,6 +21,7 @@ const PUBLIC_PATHS = new Set([
   "/Kerst/kerststol-zo-maken-we-hem.mp4",
   "/Kerst/tulband-zo-maken-we-hem.mp4",
   "/Kerst/bonbons-zo-maken-we-ze.mp4",
+  "/oud-en-nieuw/oliebollen-eigen-bakkerij-v1.mp4",
   "/lettershop",
   "/oliebollenshop",
   "/menu-preview",
