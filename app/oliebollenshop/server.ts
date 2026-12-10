@@ -22,10 +22,11 @@ export async function mutateStore(year: number, store: string, actor: string | n
 export async function saveConfig(config: ShopConfig, previous: number, actor: string) {
   await saveOperational(configKey(config.year), previous, { ...config, revision: previous + 1 }, actor);
 }
-export async function createOrder(config: ShopConfig, store: string, input: OrderInput, id: string, source: Order['source'], actorId: string | null, actor: string) {
+export async function createOrder(config: ShopConfig, store: string, input: OrderInput, id: string, source: Order['source'], actorId: string | null, actor: string, pickupCommitmentVersion?: string) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new ShopError('Open de bestelling opnieuw.');
   const fingerprint = inputFingerprint(input, store, config.year);
-  const meta = { id, fingerprint, mailId: randomUUID(), source, actor, at: new Date().toISOString() };
+  const at = new Date().toISOString();
+  const meta = { id, fingerprint, mailId: randomUUID(), source, actor, at, ...(pickupCommitmentVersion ? { pickupCommitment: { version: pickupCommitmentVersion, acceptedAt: at } } : {}) };
   const state = await mutateStore(config.year, store, actorId, s => addOrder(s, input, config, meta));
   return state.orders.find(o => o.id === id)!;
 }

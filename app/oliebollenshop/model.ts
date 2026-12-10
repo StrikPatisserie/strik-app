@@ -6,6 +6,8 @@ export const SLOTS = [
   { id: '12-14', label: 'Tussen 12:00 en 14:00' }, { id: 'after14', label: 'Tussen 14:00 en 16:30' },
 ] as const;
 export const PREFERRED_PICKUP_SLOT = 'after14';
+export const PICKUP_COMMITMENT_VERSION = 'pickup-and-payment-v1';
+export const PICKUP_COMMITMENT_TEXT = 'Ik haal deze bestelling op 31 december op en betaal in de winkel. Kan ik niet komen, dan annuleer ik via de bevestigingsmail.';
 export type Product = { id: string; name: string; priceCents: number | null; active: boolean };
 export type ShopConfig = {
   revision: number; year: number; enabled: boolean; cutoff: string; pickupHours: string;
@@ -18,6 +20,7 @@ export type Order = {
   status: 'open' | 'collected' | 'cancelled'; source: 'online' | 'winkel';
   createdAt: string; updatedAt: string; collectedAt: string | null; pickupHours: string; slot: string;
   mailId: string; mailStatus: 'pending' | 'sent' | 'failed' | 'uncertain' | 'none';
+  pickupCommitment?: { version: string; acceptedAt: string };
   largeOrderMailStatus?: 'sent' | 'failed' | 'uncertain'; largeOrderMailSentAt?: string | null; largeOrderMailAttempts?: number;
   movedTo?: string; detailsVersion?: number; lastEditId?: string; changeMailStatus?: 'none' | 'pending' | 'sent' | 'failed' | 'uncertain';
   reminderStatus?: 'sent' | 'failed' | 'uncertain'; reminderSentAt?: string | null; reminderAttempts?: number;
@@ -138,7 +141,7 @@ function changed(state: StoreState, actionId: string, at: string, actor: string,
   if (!/^[0-9a-f-]{36}$/i.test(actionId)) throw new ShopError('Ongeldige actie. Open de pagina opnieuw.');
   return { ...state, revision: state.revision + 1, actions: [...state.actions, actionId], events: [...state.events, { id: actionId, at, actor, kind, description }] };
 }
-export function addOrder(state: StoreState, input: OrderInput, config: ShopConfig, meta: { id: string; fingerprint: string; mailId: string; source: Order['source']; at: string; actor: string }): StoreState {
+export function addOrder(state: StoreState, input: OrderInput, config: ShopConfig, meta: { id: string; fingerprint: string; mailId: string; source: Order['source']; at: string; actor: string; pickupCommitment?: Order['pickupCommitment'] }): StoreState {
   const existing = state.orders.find(o => o.requestKey === meta.id);
   if (existing) { if (existing.fingerprint !== meta.fingerprint) throw new ShopError('Deze verzendpoging hoort bij andere gegevens. Open een nieuwe bestelling.', 409); return state; }
   const lines = pricedLines(input, config);
@@ -146,6 +149,7 @@ export function addOrder(state: StoreState, input: OrderInput, config: ShopConfi
   const number = `OB${String(state.year).slice(-2)}-${SHOPS.findIndex(s => s.id === state.store) + 1}-${String(seq).padStart(4, '0')}`;
   const order: Order = { id: meta.id, requestKey: meta.id, fingerprint: meta.fingerprint, number, revision: 1, name: input.name, email: input.email, phone: input.phone, lines, totalCents: lines.reduce((s, l) => s + l.paidQuantity * l.priceCents, 0), status: 'open', source: meta.source, createdAt: meta.at, updatedAt: meta.at, collectedAt: null, pickupHours: SLOTS.find(s => s.id === input.slot)!.label, slot: input.slot, mailId: meta.mailId, mailStatus: input.email ? 'pending' : 'none' };
   const next = changed(state, meta.id, meta.at, meta.actor, 'order', `${number} · ${input.name}`);
+  if (meta.pickupCommitment) order.pickupCommitment = meta.pickupCommitment;
   return { ...next, sequence: seq, orders: [...state.orders, order] };
 }
 export function applyCommand(state: StoreState, command: Command, config: ShopConfig, id: string, at: string, actor: string): StoreState {

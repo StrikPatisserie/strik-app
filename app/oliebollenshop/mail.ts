@@ -13,7 +13,7 @@ export function orderMail(order: Order, state: Pick<StoreState, 'year' | 'store'
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;margin:0 auto;border-collapse:collapse;background:#fffaf0">
   <tr><td style="padding:14px 20px;background:#132337;border-bottom:3px solid #e4c57e">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse"><tr>
-      <td width="64" valign="middle" style="width:64px"><img src="https://app.strik-patisserie.nl/strik-logo.png" alt="Strik Patisserie" width="64" height="64" style="display:block;width:64px;height:64px;background:#fffaf0;border:0"></td>
+      <td width="72" valign="middle" style="width:72px"><img src="https://app.strik-patisserie.nl/strik-logo-goud.png" alt="Strik Patisserie" width="72" height="72" style="display:block;width:72px;height:auto;border:0;color:#e4c57e"></td>
       <td valign="middle" style="padding-left:16px;color:#fffaf0"><p style="margin:0 0 5px;color:#e4c57e;font-size:10px;font-weight:bold;letter-spacing:1.6px">OUD &amp; NIEUW <span aria-hidden="true">✦</span></p><h1 style="margin:0;font:normal 24px/1.12 Georgia,serif;color:#fffaf0">Een gouden jaarwisseling</h1></td>
     </tr></table>
   </td></tr>

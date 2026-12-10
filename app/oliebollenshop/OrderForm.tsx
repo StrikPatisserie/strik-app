@@ -1,30 +1,44 @@
 'use client';
 import { useId, useRef, useState } from 'react';
-import { money, pricedLines, PREFERRED_PICKUP_SLOT, SLOTS, type OrderInput, type ShopConfig } from './model';
+import { money, normalizeInput, pricedLines, PREFERRED_PICKUP_SLOT, SLOTS, type OrderInput, type ShopConfig } from './model';
 import QuantityPicker from './QuantityPicker';
+import CheckoutReview, { type CheckoutSummary } from './CheckoutReview';
 import styles from './shop.module.css';
-export default function OrderForm({ config, disabled = false, internal = false, photos = false, compact = false, onSubmit }: { config: ShopConfig; disabled?: boolean; internal?: boolean; photos?: boolean; compact?: boolean; onSubmit: (data: OrderInput, id: string) => Promise<void> }) {
+export default function OrderForm({ config, store = '', disabled = false, internal = false, photos = false, compact = false, onSubmit }: { config: ShopConfig; store?: string; disabled?: boolean; internal?: boolean; photos?: boolean; compact?: boolean; onSubmit: (data: OrderInput, id: string, pickupConfirmed?: boolean) => Promise<void> }) {
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [bonusProductId, setBonusProductId] = useState('naturel');
   const [name, setName] = useState(''), [phone, setPhone] = useState(''), [email, setEmail] = useState(''), [slot, setSlot] = useState<string>(PREFERRED_PICKUP_SLOT);
   const pickupHintId = useId();
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [hasRetry, setHasRetry] = useState(false);
   const retry = useRef<{ id: string; body: OrderInput } | null>(null);
+  const sending = useRef(false);
+  const [review, setReview] = useState<CheckoutSummary | null>(null);
   const locked = busy || disabled || hasRetry;
   let lines: ReturnType<typeof pricedLines> = [];
   try { lines = pricedLines({ quantities, bonusProductId }, config); } catch { /* Missing draft prices cannot be ordered. */ }
   const total = lines.reduce((s, l) => s + l.paidQuantity * l.priceCents, 0), free = lines.reduce((s, l) => s + l.freeQuantity, 0);
-  async function submit(event: React.FormEvent) {
-    event.preventDefault(); if (busy || disabled) return;
-    const request = retry.current || { id: crypto.randomUUID(), body: { name, phone, email, slot, quantities, bonusProductId } };
-    retry.current = request; setHasRetry(true); setBusy(true); setError('');
-    try { await onSubmit(request.body, request.id); retry.current = null; setHasRetry(false); }
-    catch (e) {
-      if (e instanceof Error && (e as Error & { definitive?: boolean }).definitive) { retry.current = null; setHasRetry(false); }
-      setError(e instanceof Error ? e.message : 'Versturen is niet bevestigd. Probeer opnieuw; je bestelling wordt niet dubbel aangemaakt.');
-    } finally { setBusy(false); }
+  function submit(event: React.FormEvent) {
+    event.preventDefault(); if (sending.current || disabled) return;
+    setError('');
+    try {
+      const body = retry.current?.body ?? normalizeInput({ name, phone, email, slot, quantities, bonusProductId }, config, !internal);
+      if (internal) { void send(body, false); return; }
+      const reviewLines = pricedLines(body, config);
+      setReview({ order: body, lines: reviewLines, total: reviewLines.reduce((sum, line) => sum + line.paidQuantity * line.priceCents, 0) });
+    } catch (e) { setError(e instanceof Error ? e.message : 'Controleer je bestelling.'); }
   }
-  return <form onSubmit={submit} className={`${styles.orderForm} ${compact ? styles.compactForm : ''}`}>
+  async function send(body: OrderInput, pickupConfirmed: boolean) {
+    if (sending.current || disabled || (!internal && !pickupConfirmed)) return;
+    sending.current = true;
+    const request = retry.current || { id: crypto.randomUUID(), body };
+    retry.current = request; setHasRetry(true); setBusy(true); setError('');
+    try { await onSubmit(request.body, request.id, pickupConfirmed); retry.current = null; setHasRetry(false); setReview(null); }
+    catch (e) {
+      if (e instanceof Error && (e as Error & { definitive?: boolean }).definitive) { retry.current = null; setHasRetry(false); setReview(null); }
+      setError(e instanceof Error ? e.message : 'Versturen is niet bevestigd. Probeer opnieuw; je bestelling wordt niet dubbel aangemaakt.');
+    } finally { sending.current = false; setBusy(false); }
+  }
+  return <><form onSubmit={submit} className={`${styles.orderForm} ${compact ? styles.compactForm : ''}`}>
     <div className={styles.promo}><strong>10 oliebollen + 1 gratis</strong><span>{compact ? 'Ook bij gemengd. De gratis oliebollen tellen we erbij.' : 'Naturel en rozijnen mag je combineren. De gratis oliebollen tellen we hieronder automatisch erbij op.'}</span></div>
     <QuantityPicker photos={photos} products={config.products} quantities={quantities} onChange={setQuantities} disabled={locked} />
     {free > 0 && <label className={styles.field}>Je {free === 1 ? 'gratis oliebol' : `${free} gratis oliebollen`}<select disabled={locked} value={bonusProductId} onChange={e => setBonusProductId(e.target.value)}>{config.products.filter(p => p.active && ['naturel', 'rozijnen'].includes(p.id)).map(p => <option value={p.id} key={p.id}>{p.name}</option>)}</select></label>}
@@ -37,5 +51,5 @@ export default function OrderForm({ config, disabled = false, internal = false, 
     <button className={styles.primary} type="submit" disabled={busy || disabled || !lines.length || !total}>{busy ? 'Bestelling wordt opgeslagen…' : hasRetry ? 'Dezelfde bestelling opnieuw proberen' : internal ? 'Bestelling opslaan' : `Bestellen · ${money(total)}`}</button>
     <p className={styles.hint}>{internal ? 'Met een e-mailadres ontvangt de klant een bevestiging en drie uur vóór je afhaaltijdvak een herinnering.' : 'Je betaalt in de winkel. Je krijgt een bevestiging per e-mail en drie uur vóór je afhaaltijdvak een herinnering.'}</p>
     </aside></div>
-  </form>;
+  </form>{review && !internal && <CheckoutReview summary={review} store={store} year={config.year} busy={busy} retry={hasRetry} error={error} onBack={() => setReview(null)} onConfirm={() => { void send(review.order, true); }} />}</>;
 }

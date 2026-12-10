@@ -157,6 +157,7 @@ test('stale extra-stock revision cannot overwrite another iPad update', () => {
 });
 function checkoutHarness(conf, existing = null) {
   const calls = { orders: 0, mail: 0, rate: 0 };
+  let created;
   const fingerprint = i => JSON.stringify([i.name, i.phone, i.email, i.slot, i.quantities, i.bonusProductId]);
   const api = loader('app/api/oliebollenshop/checkout/route.ts', {
     Date: class extends Date { constructor(value) { super(value === undefined ? '2026-12-09T12:00:00Z' : value); } },
@@ -165,15 +166,48 @@ function checkoutHarness(conf, existing = null) {
       readStore: async () => ({ orders: existing ? [existing] : [] }),
       inputFingerprint: fingerprint, mailConfigured: () => true,
       rateLimit: async () => { calls.rate++; },
-      createOrder: async (c, store, i, id) => { calls.orders++; return m.addOrder(m.emptyStore(c.year, store), i, c, { id, fingerprint: fingerprint(i), mailId: randomUUID(), source: 'online', actor: 'Test', at }).orders[0]; },
+      createOrder: async (c, store, i, id, source, actorId, actor, pickupCommitmentVersion) => { calls.orders++; created = m.addOrder(m.emptyStore(c.year, store), i, c, { id, fingerprint: fingerprint(i), mailId: randomUUID(), source, actor, at, pickupCommitment: { version: pickupCommitmentVersion, acceptedAt: at } }).orders[0]; return created; },
       sendOrderConfirmation: async () => { calls.mail++; return 'sent'; },
       json: (body, status=200) => Response.json(body,{status}),
       errorResponse: e => Response.json({message:e.message},{status:e.status||503})
     }
   });
-  const send = (patch = {}) => api.POST(new Request('https://app.test/api/oliebollenshop/checkout', {method:'POST',body:JSON.stringify({id:randomUUID(),store:'lent',configRevision:conf.revision,order:input(),...patch})}));
-  return { calls, fingerprint, send };
+  const send = (patch = {}) => api.POST(new Request('https://app.test/api/oliebollenshop/checkout', {method:'POST',body:JSON.stringify({id:randomUUID(),store:'lent',configRevision:conf.revision,order:input(),pickupCommitmentVersion:m.PICKUP_COMMITMENT_VERSION,...patch})}));
+  return { calls, fingerprint, send, created: () => created };
 }
+test('new public orders require the current pickup acknowledgment before writing or mailing', async () => {
+  const h = checkoutHarness(config());
+  for (const value of [undefined, null, false, true, '', 'old-version']) {
+    const response = await h.send({ pickupCommitmentVersion: value });
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).message, /ophaalt en betaalt/);
+  }
+  assert.equal(h.calls.orders, 0); assert.equal(h.calls.mail, 0); assert.equal(h.calls.rate, 0);
+  assert.equal((await h.send()).status, 200);
+  assert.equal(h.created().pickupCommitment.version, m.PICKUP_COMMITMENT_VERSION);
+});
+test('pickup acknowledgment gets a server timestamp and is retained unchanged on retry', async () => {
+  let saved = m.emptyStore(2026, 'lent');
+  const server = loader('app/oliebollenshop/server.ts', {
+    '../lib/supabase/admin': { createAdminClient: () => ({}) },
+    '../productie/documents.server': { ProductionStoreError: class extends Error {} },
+    '../productie/operationalStore.server': {
+      readOperational: async () => structuredClone(saved),
+      saveOperational: async (_key, _previous, next) => { saved = structuredClone(next); }
+    }
+  });
+  const id = randomUUID(), before = Date.now();
+  const first = await server.createOrder(config(), 'lent', input(), id, 'online', null, 'Online', m.PICKUP_COMMITMENT_VERSION);
+  assert.equal(first.pickupCommitment.version, m.PICKUP_COMMITMENT_VERSION);
+  assert(Date.parse(first.pickupCommitment.acceptedAt) >= before);
+  assert(Date.parse(first.pickupCommitment.acceptedAt) <= Date.now());
+  const recovered = await server.createOrder(config(), 'lent', input(), id, 'online', null, 'Online', m.PICKUP_COMMITMENT_VERSION);
+  assert.equal(saved.orders.length, 1);
+  assert.equal(recovered.pickupCommitment.version, first.pickupCommitment.version);
+  assert.equal(recovered.pickupCommitment.acceptedAt, first.pickupCommitment.acceptedAt);
+  const staff = await server.createOrder(config(), 'lent', input(), randomUUID(), 'winkel', 'staff', 'Staff');
+  assert.equal(staff.pickupCommitment, undefined);
+});
 test('closed checkout creates no order and sends no mail', async () => {
   const h=checkoutHarness({...config(),enabled:false});
   assert.equal((await h.send()).status,409); assert.equal(h.calls.orders,0); assert.equal(h.calls.mail,0);
@@ -190,7 +224,7 @@ test('lost checkout response is recoverable after closure; different payload can
   const normalized=m.normalizeInput(input(),config(),true);
   const o=orderState().orders[0]; o.fingerprint=h.fingerprint(normalized);
   const recover=checkoutHarness({...config(),enabled:false},o);
-  const response=await recover.send({id:o.requestKey});
+  const response=await recover.send({id:o.requestKey,pickupCommitmentVersion:undefined});
   assert.equal(response.status,200); assert.equal((await response.json()).number,o.number);
   assert.equal(recover.calls.orders,0); assert.equal(recover.calls.rate,0);
   assert.equal((await recover.send({id:o.requestKey,order:input({name:'Other Person'})})).status,409);

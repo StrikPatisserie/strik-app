@@ -1,7 +1,7 @@
 'use client';
 import StrikWebsiteHeader from '../StrikWebsiteHeader';
 import { useRef, useState } from 'react';
-import { money, pricedLines, SHOPS, SLOTS, takingOrders, type ShopConfig, type OrderInput } from './model';
+import { money, PICKUP_COMMITMENT_VERSION, pricedLines, SHOPS, SLOTS, takingOrders, type ShopConfig, type OrderInput } from './model';
 import OrderForm from './OrderForm';
 import styles from './shop.module.css';
 export default function ShopClient({ config, preview = false }: { config: ShopConfig; preview?: boolean }) {
@@ -10,10 +10,11 @@ export default function ShopClient({ config, preview = false }: { config: ShopCo
   const attempt = useRef<{ store: string; configRevision: number } | null>(null);
   const open = takingOrders(config);
   const selected = SHOPS.find(s => s.id === store);
-  async function submit(order: OrderInput, id: string) {
+  async function submit(order: OrderInput, id: string, pickupConfirmed?: boolean) {
+    if (!pickupConfirmed) throw Object.assign(new Error('Bevestig eerst dat je de bestelling ophaalt en betaalt.'), { definitive: true });
     if (preview) { setReceipt({ number: 'VOORBEELD', totalCents: pricedLines(order, config).reduce((n, l) => n + l.paidQuantity * l.priceCents, 0), mailStatus: 'preview', slot: order.slot }); window.scrollTo({ top: 0 }); return; }
     attempt.current ??= { store, configRevision: config.revision }; setStoreLocked(true);
-    const response = await fetch('/api/oliebollenshop/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...attempt.current, order, website: '' }) });
+    const response = await fetch('/api/oliebollenshop/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...attempt.current, order, pickupCommitmentVersion: PICKUP_COMMITMENT_VERSION, website: '' }) });
     const data = await response.json();
     if (!response.ok) {
       if (response.status === 400) { attempt.current = null; setStoreLocked(false); }
@@ -30,7 +31,7 @@ export default function ShopClient({ config, preview = false }: { config: ShopCo
       <section id="bestellen" className={styles.orderArea} aria-label="Kies je producten en afhaalwinkel">
       {!open && !preview ? <div className={`${styles.paper} ${styles.closed}`}><h2>{config.enabled ? 'Online bestellen is gesloten' : 'De oliebollenshop opent binnenkort'}</h2><p>{config.enabled ? 'Al besteld? Je bestelling blijft gewoon genoteerd. Kom op 31 december naar de afgesproken winkel.' : 'Binnenkort bestel je hier je oliebollen en appelbeignets voor Oud & Nieuw.'}</p></div> : <div className={styles.orderSurface}>
         <label className={`${styles.field} ${styles.storeChoice}`}>Waar haal je je bestelling op?<select required disabled={storeLocked} value={store} onChange={e => setStore(e.target.value)}><option value="">Kies een winkel</option>{SHOPS.map(s => <option key={s.id} value={s.id}>{s.name} · {s.address}</option>)}</select></label>
-        <OrderForm config={config} photos compact onSubmit={submit} disabled={!store} />
+        <OrderForm config={config} store={store} photos compact onSubmit={submit} disabled={!store} />
       </div>}
       </section>
     </>}

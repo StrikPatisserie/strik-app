@@ -1,4 +1,4 @@
-import { normalizeInput, ShopError, takingOrders, validStore, yearNow } from '../../../oliebollenshop/model';
+import { normalizeInput, PICKUP_COMMITMENT_VERSION, ShopError, takingOrders, validStore, yearNow } from '../../../oliebollenshop/model';
 import { createOrder, errorResponse, inputFingerprint, json, mailConfigured, rateLimit, readConfig, readStore, requestBody, sendOrderConfirmation } from '../../../oliebollenshop/server';
 export const runtime = 'nodejs';
 export async function POST(request: Request) {
@@ -24,12 +24,13 @@ export async function POST(request: Request) {
       try { mailStatus = await sendOrderConfirmation(config.year, store, existing.id); } catch { /* Receipt is still recoverable. */ }
       return json({ number: existing.number, totalCents: existing.totalCents, mailStatus });
     }
+    if (body.pickupCommitmentVersion !== PICKUP_COMMITMENT_VERSION) throw new ShopError('Controleer je bestelling en bevestig dat je deze ophaalt en betaalt. Zie je geen controlevenster? Vernieuw dan de pagina.');
     if (!takingOrders(config)) throw new ShopError('De oliebollenshop neemt nu geen bestellingen aan.', 409);
     if (body.configRevision !== config.revision) throw new ShopError('De bestelgegevens zijn veranderd. Vernieuw de pagina en controleer je bestelling.', 409);
     if (!mailConfigured()) throw new ShopError('Bestellen is tijdelijk niet beschikbaar.', 503);
     const input = normalizeInput(body.order, config, true);
     await rateLimit(request);
-    const order = await createOrder(config, store, input, String(body.id ?? ''), 'online', null, 'Online bestelling');
+    const order = await createOrder(config, store, input, String(body.id ?? ''), 'online', null, 'Online bestelling', PICKUP_COMMITMENT_VERSION);
     let mailStatus: string = order.mailStatus;
     try { mailStatus = await sendOrderConfirmation(config.year, store, order.id); } catch { /* Saved order remains valid; staff can retry the stable mail job. */ }
     return json({ number: order.number, totalCents: order.totalCents, mailStatus });
