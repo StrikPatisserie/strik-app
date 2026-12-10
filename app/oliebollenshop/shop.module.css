@@ -15,6 +15,7 @@
 .compactIntro p{font-size:13px;line-height:1.5;color:#e8e2d7;margin:0}.compactIntro .deadline{font-size:12px;color:#e4c57e;white-space:nowrap}
 .compactShop .orderArea{padding:0 0 30px;scroll-margin-top:16px}
 .compactShop .storeChoice{max-width:620px;margin:0 0 14px;display:grid;grid-template-columns:235px minmax(0,1fr);align-items:center;gap:12px;font-size:12px}.compactShop .storeChoice select{font-size:14px;min-height:42px;padding:10px 12px}
+.storeHint{max-width:620px;margin:-4px 0 14px;padding:9px 12px;border-left:3px solid #d75a48;border-radius:6px;background:#fff4f1;color:#9e3325;font-size:13px;line-height:1.5}.storeHint strong{font-weight:700}
 .compactShop .demo{font-size:11px;font-weight:500;line-height:1.4;padding:7px 10px;margin:0 0 14px;border-radius:6px}
 .compactForm{gap:14px}
 .orderSurface .compactForm .promo{display:flex;align-items:center;justify-content:center;gap:14px;text-align:left;padding:10px 14px;border-radius:8px}.orderSurface .compactForm .promo strong{font-size:16px;line-height:1.4}.orderSurface .compactForm .promo span{font-size:12px;line-height:1.4}

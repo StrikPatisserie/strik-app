@@ -31,7 +31,8 @@ export default function ShopClient({ config, preview = false }: { config: ShopCo
       <section className={styles.compactIntro}><div><h1>Oliebollen bestellen</h1><p>Afhalen op 31 december {config.year} · betalen in de winkel.</p><p className={styles.deadline}>Bestellen tot 30 december, 20:00</p></div><BakeryVideo /></section>
       <section id="bestellen" className={styles.orderArea} aria-label="Kies je producten en afhaalwinkel">
       {!open && !preview ? <div className={`${styles.paper} ${styles.closed}`}><h2>{config.enabled ? 'Online bestellen is gesloten' : 'De oliebollenshop opent binnenkort'}</h2><p>{config.enabled ? 'Al besteld? Je bestelling blijft gewoon genoteerd. Kom op 31 december naar de afgesproken winkel.' : 'Binnenkort bestel je hier je oliebollen en appelbeignets voor Oud & Nieuw.'}</p></div> : <div className={styles.orderSurface}>
-        <label className={`${styles.field} ${styles.storeChoice}`}>Waar haal je je bestelling op?<select required disabled={storeLocked} value={store} onChange={e => setStore(e.target.value)}><option value="">Kies een winkel</option>{SHOPS.map(s => <option key={s.id} value={s.id}>{s.name} · {s.address}</option>)}</select></label>
+        <label className={`${styles.field} ${styles.storeChoice}`}>Waar haal je je bestelling op?<select required disabled={storeLocked} aria-describedby={!store ? 'pickup-store-hint' : undefined} value={store} onChange={e => setStore(e.target.value)}><option value="">Kies een winkel</option>{SHOPS.map(s => <option key={s.id} value={s.id}>{s.name} · {s.address}</option>)}</select></label>
+        {!store && <p id="pickup-store-hint" className={styles.storeHint}><strong>Kies eerst je afhaalwinkel hierboven.</strong> Daarna kun je de aantallen invullen.</p>}
         <OrderForm config={config} store={store} photos compact onSubmit={submit} disabled={!store} />
       </div>}
       </section>
