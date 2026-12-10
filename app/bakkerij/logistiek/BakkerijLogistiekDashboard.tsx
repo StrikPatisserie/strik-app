@@ -759,8 +759,12 @@ function tomorrowPrognoseGate(dateState: DateState) {
     : "De contantbonmails komen vanaf 11:10 binnen. De voorlopige prognose voor morgen wordt rond 11:15 verwacht, zodra de bonnen zijn ingelezen.";
 }
 
-function futurePlanGateMessage(dateState: DateState, hasBatch: boolean) {
+function futurePlanGateMessage(dateState: DateState, hasBatch: boolean, draft?: RouteDraftSummary | null) {
   if (dateState.selectedDate <= dateState.today || hasBatch) return null;
+  const excluded = new Set(draft?.excludedSourceIds || []);
+  if (draft?.date === dateState.selectedDate && draft.routes.some(route =>
+    route.stops.some(stop => stop.sourceId.startsWith("manual:") && !excluded.has(stop.sourceId))
+  )) return null;
 
   if (dateState.selectedDate === dateState.tomorrow) {
     return tomorrowPrognoseGate(dateState) ||
@@ -9888,7 +9892,8 @@ export default function BakkerijLogistiekDashboard() {
   const activeBusinessData = businessData.date === dateState.selectedDate ? businessData : null;
   const futureGateMessage = futurePlanGateMessage(
     dateState,
-    Boolean(activeImportedBatch || fileSnapshot || activeBusinessData?.receipts.length)
+    Boolean(activeImportedBatch || fileSnapshot || activeBusinessData?.receipts.length),
+    routeDraft
   );
   const futureGateLoading = Boolean(futureGateMessage && batchLoadState === "loading");
   const futureGateError = Boolean(futureGateMessage && batchLoadState === "error");
@@ -10401,8 +10406,7 @@ export default function BakkerijLogistiekDashboard() {
   }, [dateState.selectedDate, batchReloadCounter]);
 
   function selectDate(date: string) {
-    const { today, tomorrow } = dateStateRef.current;
-    if (!date || (date > today && date !== tomorrow)) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) return;
 
     if (date !== dateStateRef.current.selectedDate) setBatchLoadState("loading");
     setDateState((current) => ({ ...current, selectedDate: date }));
@@ -11629,12 +11633,11 @@ export default function BakkerijLogistiekDashboard() {
           </p>
           <div className="mt-5 flex flex-wrap items-end justify-center gap-2">
             <label className="text-left text-xs font-black text-[#4a4540]">
-              Eerdere datum
+              Andere datum
               <input
                 type="date"
-                value={dateState.selectedDate > dateState.today ? dateState.today : dateState.selectedDate}
-                max={dateState.today}
-                aria-label="Eerdere leverdatum kiezen"
+                value={dateState.selectedDate}
+                aria-label="Leverdatum kiezen"
                 onChange={(event) => selectDate(event.target.value)}
                 className="mt-1 block min-h-10 border border-[#d7cec4] bg-white px-2 text-sm font-bold text-[#1a1815]"
               />
@@ -11686,17 +11689,16 @@ export default function BakkerijLogistiekDashboard() {
                 status={tomorrowBatchStatus}
               />
               <label
-                aria-label="Eerdere datum kiezen"
-                title="Eerdere datum kiezen"
+                aria-label="Leverdatum kiezen"
+                title="Leverdatum kiezen"
                 className={styles.calendarButton}
                 data-active={selectedPlan.date !== dateState.today && selectedPlan.date !== dateState.tomorrow || undefined}
               >
                 <CalendarIcon />
                 <input
                   type="date"
-                  value={selectedPlan.date > dateState.today ? dateState.today : selectedPlan.date}
-                  max={dateState.today}
-                  aria-label="Eerdere leverdatum kiezen"
+                  value={selectedPlan.date}
+                  aria-label="Leverdatum kiezen"
                   className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                   onChange={(event) => selectDate(event.target.value)}
                 />

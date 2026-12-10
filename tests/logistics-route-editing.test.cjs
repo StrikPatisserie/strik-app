@@ -12,6 +12,19 @@ function load(file, imports = {}, expose = '') {
 const {createRouteSaveQueue}=load('app/bakkerij/logistiek/routeSaveQueue.ts');
 const dashboard=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',{'./roadRouting':load('app/bakkerij/logistiek/roadRouting.ts'),'./routeHistory':load('app/bakkerij/logistiek/routeHistory.ts')},'exports.plan=buildRouteRounds;exports.move=moveRouteStopInRounds;exports.reconcile=reconcileRouteDraftRounds;exports.serialize=serializeRouteRounds;exports.shops=shopRouteMeta;exports.group=groupShopStops;exports.packaging=shopEmballageStop;');
 const plain=value=>JSON.parse(JSON.stringify(value));
+const gate=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',{},'exports.future=futurePlanGateMessage;').future;
+test('future delivery routes remain visible before daily receipts arrive, only for their own date',()=>{
+ const date={today:'2026-12-10',tomorrow:'2026-12-11',selectedDate:'2026-12-15',hour:10,minute:0};
+ const stop={id:'milien',sourceId:'manual:milien',label:'Praktijk',detail:'1 vlaai',badges:[]};
+ const draft={date:date.selectedDate,routes:[{stops:[stop]}]};
+ assert.equal(gate(date,false,draft),null);
+ assert(gate(date,false,{...draft,date:'2026-12-14'}));
+ assert(gate(date,false,{...draft,excludedSourceIds:[stop.sourceId]}));
+ assert(gate(date,false,{...draft,routes:[{stops:[]}]}));
+ assert(gate(date,false,{...draft,routes:[{stops:[{...stop,sourceId:'shop:lent'}]}]}));
+ assert(gate(date,false,null));
+ assert.equal(gate(date,true,null),null);
+});
 const profile={pressure:'normaal'};
 const round=(id,stops)=>({id,title:'Ronde 1',vehicle:'Bus B',departure:'08:05',stops,badge:'',tone:'',load:'',reason:''});
 const arend={id:'arend',sourceId:'receipt:arend',learningKind:'receipt',label:'Gasterij de Arend',detail:'Gendt',badges:[]};
@@ -90,7 +103,7 @@ function saveHarness() {
  function visit(n){if(ts.isFunctionDeclaration(n)&&n.name?.text==='saveRouteDraft')node=n;ts.forEachChild(n,visit);}visit(ast);
  const code=ts.transpileModule(source.slice(node.pos,node.end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  const calls=[],changes=[],requests=[],dateRef={current:{selectedDate:'2026-11-04'}},pending={current:''};
- const context={loadProfile:{deliveryReceipts:1,deliveryStops:1,largeReceipts:0,pastryUnits:0,criticalReceipts:0},selectedPlan:{date:'2026-11-04'},dateStateRef:dateRef,pendingRouteDateRef:pending,routeSaveQueueRef:{current:createRouteSaveQueue()},excludedRouteStopSourceIds:[],automaticRouteRounds:automatic,
+ const context={batchLoadState:'ready',activeBusinessData:{available:true},loadProfile:{deliveryReceipts:1,deliveryStops:1,largeReceipts:0,pastryUnits:0,criticalReceipts:0},selectedPlan:{date:'2026-11-04'},dateStateRef:dateRef,pendingRouteDateRef:pending,routeSaveQueueRef:{current:createRouteSaveQueue()},excludedRouteStopSourceIds:[],automaticRouteRounds:automatic,
  serializeRouteRounds:dashboard.serialize,routeRoundsForPersistence:routes=>routes,getUploadTime:()=> '09:00',
  fetch:async(url,options)=>{const gate=deferred();requests.push({url,payload:JSON.parse(options.body),gate});return gate.promise;},
  setRouteSaveState:value=>calls.push(['state',value]),setRouteSaveMessage:value=>calls.push(['message',value]),setRouteDraft:value=>changes.push(value),setRouteLearning:value=>calls.push(['learning',value]),setRouteHasUnsavedChanges:value=>calls.push(['dirty',value]),};
