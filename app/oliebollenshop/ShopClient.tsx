@@ -24,7 +24,7 @@ export default function ShopClient({ config, preview = false }: { config: ShopCo
     setReceipt({ ...data, slot: order.slot }); window.scrollTo({ top: 0 });
   }
   return <>
-    <StrikWebsiteHeader active="oliebollen" seasonalLink={{ label: 'Kerst bestellijst', href: 'https://strik-patisserie.nl/nieuws/kerst-bestellijst/' }} />
+    <StrikWebsiteHeader active="oliebollen" seasonalLink={{ label: 'Kerst', href: 'https://strik-patisserie.nl/nieuws/kerst-bestellijst/' }} />
     <main className={`${styles.shop} ${styles.compactShop}`}><div className={styles.shopInner}>
     {preview && <p className={styles.demo}>Voorbeeld · je plaatst geen echte bestelling.</p>}
     {receipt ? <section className={`${styles.paper} ${styles.receipt}`}><span className={styles.eyebrow}>Een feestelijk vooruitzicht</span><h1>{preview ? 'Zo ziet de bevestiging eruit' : 'Dat wordt een heerlijke jaarwisseling!'}</h1><p>Noem in de winkel je naam of bestelnummer <b>{receipt.number}</b>. We pakken je bestelling bij het afhalen <b>vers voor je in</b>, zodat je met heerlijk verse oliebollen naar huis gaat.</p><div className={styles.receiptDetails}><p><b>{selected?.name}</b><br />{selected?.address}</p><p>31 december {config.year}<br /><b>{SLOTS.find(s => s.id === receipt.slot)?.label}</b></p><p>Te betalen bij afhalen<br /><b>{money(receipt.totalCents)}</b></p></div><p>{receipt.mailStatus === 'sent' ? 'De bevestiging is per e-mail verstuurd.' : preview ? 'Dit voorbeeld is niet opgeslagen.' : 'Je bestelling is opgeslagen. De e-mailbevestiging volgt nog; bewaar voor de zekerheid je bestelnummer.'}</p><a href="https://strik-patisserie.nl/">Terug naar Strik →</a></section> : <>

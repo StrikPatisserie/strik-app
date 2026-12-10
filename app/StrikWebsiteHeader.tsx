@@ -35,10 +35,11 @@ export default function StrikWebsiteHeader({ active = "bridal", bridalHref = `${
   const menuButton = useRef<HTMLButtonElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const panelOpener = useRef<HTMLButtonElement | null>(null);
-  const links = [["IJs", `${site}/ijs/`], ["Bruidstaarten", bridalHref], ["Zakelijk", businessHref], ["Oliebollenshop", "https://app.strik-patisserie.nl/oliebollenshop"], ["Contact", `${site}/contact/`]];
+  const links = [["IJs", `${site}/ijs/`], ["Bruidstaarten", bridalHref], ["Zakelijk", businessHref], ["Contact", `${site}/contact/`]];
   const openPanel = (next: "menu" | "search") => { panelOpener.current = (next === "menu" ? menuButton : searchButton).current; setPanel(next); };
   const closePanel = () => { setPanel(null); requestAnimationFrame(() => panelOpener.current?.focus()); };
   const activeLabel = active === "business" ? "Zakelijk" : active === "bridal" ? "Bruidstaarten" : active === "oliebollen" ? "Oliebollenshop" : null;
+  const oliebollenLink = <a href="https://app.strik-patisserie.nl/oliebollenshop" aria-current={active === "oliebollen" ? "page" : undefined}>Oliebollenshop</a>;
   const navigation = links.map(([label, href]) => <a key={label} href={href} aria-current={label === activeLabel ? booking ? "location" : "page" : undefined}>{label}</a>);
 
   return <header className={styles.header}>
@@ -47,6 +48,7 @@ export default function StrikWebsiteHeader({ active = "bridal", bridalHref = `${
       <div className={styles.brandCell}><a className={styles.brand} href={`${site}/`} aria-label="Strik Patisserie, naar de website"><Image src={`${site}/wp-content/uploads/2020/09/strik.png`} alt="Strik Patisserie" width={100} height={100} unoptimized loading="eager" /></a></div>
       <nav className={styles.desktopNav} aria-label="Hoofdnavigatie Strik">
         {seasonalLink && <a href={seasonalLink.href}>{seasonalLink.label}</a>}
+        {oliebollenLink}
         <div className={styles.about} onMouseEnter={() => setAboutOpen(true)} onMouseLeave={() => setAboutOpen(false)} onFocusCapture={() => setAboutOpen(true)} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setAboutOpen(false); }} onKeyDown={event => { if (event.key === "Escape") { event.currentTarget.querySelector("button")?.focus(); setAboutOpen(false); } }}>
           <button type="button" aria-expanded={aboutOpen} aria-controls="strik-about-menu" onClick={() => setAboutOpen(true)}>Over Strik</button>
           <div id="strik-about-menu" className={styles.submenu} hidden={!aboutOpen}>{aboutLinks.map(([label, href]) => <a key={label} href={`${site}${href}`}>{label}</a>)}</div>
@@ -62,6 +64,7 @@ export default function StrikWebsiteHeader({ active = "bridal", bridalHref = `${
       <button type="button" className={styles.menuSearch} aria-label="Zoeken op de website" onClick={() => setPanel("search")}><SearchIcon /></button>
       <nav className={styles.mobileNav} aria-label="Mobiele hoofdnavigatie Strik">
         {seasonalLink && <a href={seasonalLink.href}>{seasonalLink.label}</a>}
+        {oliebollenLink}
         <button type="button" className={styles.mobileAbout} aria-expanded={mobileAboutOpen} aria-controls="strik-mobile-about" onClick={() => setMobileAboutOpen(open => !open)}>Over Strik<span aria-hidden="true">{mobileAboutOpen ? "−" : "+"}</span></button>
         <div id="strik-mobile-about" className={styles.mobileSubmenu} hidden={!mobileAboutOpen}>{aboutLinks.map(([label, href]) => <a key={label} href={`${site}${href}`}>{label}</a>)}</div>
         {navigation}
