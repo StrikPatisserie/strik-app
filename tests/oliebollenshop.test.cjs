@@ -100,6 +100,34 @@ test('access respects store scope, inactive accounts, manager and production acc
   assert(auth.canAccessPath(p, '/winkel/oliebollen')); assert(auth.canAccessPath(p, '/winkel/oliebollen/bestellen'));
   assert(!access.canManageShop(p)); assert(access.canManageShop({ ...p, role: 'management' }));
 });
+test('all four shared iPads start in their own store, including stale generic profiles and foreign links', () => {
+  const ipads = {
+    'strikpatisseriedaalseweg@gmail.com': 'daalseweg',
+    'strikpatisserieheyendaalseweg@gmail.com': 'heyendaal',
+    'strikpatisserielent@gmail.com': 'lent',
+    'strikpatisserieziekerstraat@gmail.com': 'ziekerstraat',
+  };
+  for (const [email, store] of Object.entries(ipads)) {
+    for (const role of ['winkel', 'admin']) {
+      const profile = { active: true, email: ` ${email.toUpperCase()} `, role, store: 'winkel', permissions: { 'bakkerij.logistiek': true } };
+      assert.equal(access.shopStores(profile).join(','), store);
+      assert.equal(access.initialShopStore(profile), store);
+      assert.equal(access.initialShopStore(profile, store === 'lent' ? 'daalseweg' : 'lent'), store);
+      assert.equal(access.canManageShop(profile), false);
+      assert.equal(access.initialShopStore({ ...profile, active: false }), '');
+    }
+  }
+});
+test('personal staff and management can choose an allowed store without granting extra access', () => {
+  const profile = { active: true, role: 'winkel', email: 'medewerker@example.invalid', store: 'winkel', permissions: { 'stores.lent': true, 'stores.daalseweg': true } };
+  assert.equal(access.initialShopStore(profile, 'daalseweg'), 'daalseweg');
+  assert.equal(access.initialShopStore(profile, 'ziekerstraat'), '');
+  assert.equal(access.initialShopStore({ ...profile, store: 'lent' }), 'lent');
+  const manager = { ...profile, role: 'management', store: null };
+  assert.equal(access.initialShopStore(manager), '');
+  assert.equal(access.initialShopStore(manager, 'heyendaal'), 'heyendaal');
+  assert.equal(access.canManageShop(manager), true);
+});
 test('API denies cross-store writes before touching storage', async () => {
   let writes = 0;
   const api = loader('app/api/oliebollenshop/manage/route.ts', {

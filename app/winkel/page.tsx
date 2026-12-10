@@ -1,4 +1,6 @@
 import BestellijstLink from './BestellijstLink';
+import OliebollenLink from './OliebollenLink';
+import { initialShopStore, shopStores } from '../oliebollenshop/access';
 import { canViewOrders } from './kerst-bestellijst/access';
 import LentEmballageNotice from "./LentEmballageNotice";
 import { canReceiveLentEmballage } from "./lentEmballage";
@@ -12,20 +14,6 @@ import { canAccessStorePresentation, filterAllowedItems } from "../lib/auth/acce
 import { getCurrentProfile } from "../lib/auth/session";
 
 const winkelItems = [
-  {
-    href: "/winkel/oliebollen/bestellen",
-    title: "Oliebollen bestellen",
-    description: "Winkelshop: voer een bestelling samen met de klant in.",
-    icon: strikIcons.winkel,
-    accent: "yellow" as const,
-  },
-  {
-    href: "/winkel/oliebollen",
-    title: "Oliebollen afhalen",
-    description: "31 december: alle bestellingen zoeken en met één klik meegeven.",
-    icon: strikIcons.winkel,
-    accent: "yellow" as const,
-  },
   {
     href: "/winkel/presentatie",
     title: "Winkelpresentatie",
@@ -76,7 +64,10 @@ export default async function WinkelPage() {
       items={visibleItems}
       toolbar={canReceiveLentEmballage(profile) ? <LentEmballageNotice /> : undefined}
     >
-      {canViewOrders(profile) && <BestellijstLink />}
+      <div className="flex flex-wrap items-center gap-4">
+        {canViewOrders(profile) && <BestellijstLink />}
+        {shopStores(profile).length > 0 && <OliebollenLink store={initialShopStore(profile)} />}
+      </div>
       <div className="mt-1 px-1">
         <Link
           href="/sint-voor-bedrijven"

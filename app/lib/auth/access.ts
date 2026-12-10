@@ -41,12 +41,12 @@ export const VIERDAAGSE_PERMISSION_OPTIONS = [
 ];
 
 const FULL_ACCESS_ROLES = new Set(["admin", "manager", "management"]);
-const WINKEL_IPAD_ACCOUNT_EMAILS = new Set([
-  "strikpatisseriedaalseweg@gmail.com",
-  "strikpatisserieheyendaalseweg@gmail.com",
-  "strikpatisserielent@gmail.com",
-  "strikpatisserieziekerstraat@gmail.com",
-]);
+const WINKEL_IPAD_STORES: Record<string, (typeof WINKEL_STORE_IDS)[number]> = {
+  "strikpatisseriedaalseweg@gmail.com": "daalseweg",
+  "strikpatisserieheyendaalseweg@gmail.com": "heyendaal",
+  "strikpatisserielent@gmail.com": "lent",
+  "strikpatisserieziekerstraat@gmail.com": "ziekerstraat",
+};
 const DEPARTMENT_ACCOUNT_BY_EMAIL = new Map<
   string,
   { id: "bakkerij" | "chocolaterie"; label: string }
@@ -167,9 +167,11 @@ export function isBakeryScreenAccount(profile: UserProfile | null | undefined) {
 export function isWinkelIpadAccount(
   profile: UserProfile | null | undefined
 ) {
-  return WINKEL_IPAD_ACCOUNT_EMAILS.has(
-    String(profile?.email || "").trim().toLowerCase()
-  );
+  return Boolean(getWinkelIpadStoreId(profile));
+}
+
+export function getWinkelIpadStoreId(profile: UserProfile | null | undefined) {
+  return WINKEL_IPAD_STORES[String(profile?.email || "").trim().toLowerCase()] || "";
 }
 
 export function canReceiveZiekerstraatWeddingAlerts(profile: UserProfile | null | undefined) {
@@ -497,7 +499,7 @@ export function canAccessPath(
   if (pathname === "/feestdagen") return true;
   if (pathname === "/winkel/oliebollen" || pathname.startsWith("/winkel/oliebollen/")) return hasFullAccess(profile) || canAccessLogistiek(profile) || canManageProduction(profile) || getAllowedWinkelStoreIds(profile).length > 0;
   if (pathname === "/feestdagen/bedrijven" || pathname === "/feestdagen/nieuwsbrief") return canAccessSinterklaasPath(profile, "/sinterklaas/b2b") || hasFullAccess(profile) || hasPermission(profile, "kerst.view");
-  if (pathname.startsWith("/feestdagen/")) return pathname.endsWith("/start") || pathname.endsWith("/afsluiten") ? hasFullAccess(profile) : true;
+  if (pathname.startsWith("/feestdagen/")) return /^\/feestdagen\/[^/]+\/(?:start|afsluiten|evaluatie|assortiment|documenten)(?:\/|$)/.test(pathname) ? hasFullAccess(profile) : true;
   if (isVierdaagsePath(pathname)) {
     return canAccessVierdaagsePath(profile, pathname);
   }

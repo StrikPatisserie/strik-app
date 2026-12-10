@@ -20,6 +20,21 @@ const bakery = {
     'bakkerij.logistiek': true, 'bruidstaarten.view': true, 'bakkerij.patisserie': true, 'bakkerij.ijs_chocolade': true },
 };
 
+test('season management routes are restricted to active management, including direct nested links', () => {
+  for (const season of ['sint', 'kerst', 'oud-en-nieuw']) {
+    for (const section of ['evaluatie', 'assortiment', 'documenten', 'start', 'afsluiten']) {
+      for (const suffix of ['', '/', '/detail']) {
+        const path = `/feestdagen/${season}/${section}${suffix}`;
+        for (const profile of [bakery, { active: true, role: 'winkel', permissions: { 'kerst.view': true } }, null, { active: false, role: 'admin' }]) {
+          assert.equal(access.canAccessPath(profile, path), false, path);
+        }
+        for (const role of ['manager', 'admin', 'management']) assert.equal(access.canAccessPath({ active: true, role }, path), true, path);
+      }
+    }
+    assert.equal(access.canAccessPath({ active: true, role: 'winkel' }, `/feestdagen/${season}`), true);
+  }
+});
+
 function nodes(node, predicate) {
   if (!node || typeof node !== 'object') return [];
   if (Array.isArray(node)) return node.flatMap(child => nodes(child, predicate));

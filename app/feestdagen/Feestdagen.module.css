@@ -52,3 +52,5 @@
 @media(max-width:1000px){.otherAssortment .productGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.productGrid,.otherAssortment .productGrid{grid-template-columns:1fr}.productPhotoButton,.noPhoto{width:64px;height:64px}.productPhotoContent footer{flex-direction:column;gap:6px;padding:16px}.productPhotoContent h2{font-size:16px}}
 @media print{.productMenu,.productPhotoDialog{display:none}.productCard{break-inside:avoid}}
+
+.managementTools{margin-top:24px;color:#776d64;font-size:13px}.managementTools summary{display:list-item;cursor:pointer;width:fit-content;padding:10px 0;font-weight:700}.managementTools nav{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:4px}.managementTools a{display:inline-flex;align-items:center;min-height:44px;text-decoration:underline;text-underline-offset:3px}.managementTools summary:focus-visible,.managementTools a:focus-visible{outline:2px solid #49342d;outline-offset:4px}
