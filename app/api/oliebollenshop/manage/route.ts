@@ -1,6 +1,6 @@
 import { editOrder, sendOrderChange } from '../../../oliebollenshop/edits.server';
 import { getCurrentProfile } from '../../../lib/auth/session';
-import { canManageShop, shopStores } from '../../../oliebollenshop/access';
+import { canManageShop, orderEntryStores, shopStores } from '../../../oliebollenshop/access';
 import { applyCommand, configurationProblems, normalizeConfig, normalizeInput, ShopError, validStore, validYear, yearNow, type Command } from '../../../oliebollenshop/model';
 import { createOrder, errorResponse, inputFingerprint, json, mutateStore, readConfig, readStore, requestBody, saveConfig, sendOrderConfirmation } from '../../../oliebollenshop/server';
 export const dynamic = 'force-dynamic';
@@ -28,7 +28,8 @@ export async function POST(request: Request) {
       await saveConfig(next, config.revision, profile.id); return json({ saved: true });
     }
     const store = validStore(String(body.store ?? ''));
-    if (!stores.includes(store)) throw new ShopError('Geen toegang tot deze winkel.', 403);
+    const allowedStores = body.action === 'order' ? orderEntryStores(profile) : stores;
+    if (!allowedStores.includes(store)) throw new ShopError('Geen toegang tot deze winkel.', 403);
     if (body.action === 'edit') {
       const target = validStore(String(body.targetStore ?? store));
       if (target !== store && !canManageShop(profile)) throw new ShopError('Alleen management kan de afhaalwinkel wijzigen.', 403);

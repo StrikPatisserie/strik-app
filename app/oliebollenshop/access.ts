@@ -14,5 +14,14 @@ export function initialShopStore(profile: UserProfile | null, requested?: string
   if (stores.length === 1) return stores[0];
   if (requested && stores.includes(requested)) return requested;
   const assigned = profile?.store?.trim().toLowerCase() || '';
-  return stores.includes(assigned) ? assigned : '';
+  return stores.includes(assigned) ? assigned : stores[0] || '';
+}
+
+// Entering an order at another pickup shop does not grant access to its desk.
+export function orderEntryStores(profile: UserProfile | null): string[] {
+  return shopStores(profile).length ? SHOPS.map(s => s.id) : [];
+}
+export function initialOrderEntryStore(profile: UserProfile | null, requested?: string): string {
+  const stores = orderEntryStores(profile);
+  return requested && stores.includes(requested) ? requested : initialShopStore(profile);
 }

@@ -113,22 +113,26 @@ test('all four shared iPads start in their own store, including stale generic pr
       assert.equal(access.shopStores(profile).join(','), store);
       assert.equal(access.initialShopStore(profile), store);
       assert.equal(access.initialShopStore(profile, store === 'lent' ? 'daalseweg' : 'lent'), store);
+      assert.equal(access.orderEntryStores(profile).join(','), m.SHOPS.map(s => s.id).join(','));
+      assert.equal(access.initialOrderEntryStore(profile), store);
+      assert.equal(access.initialOrderEntryStore(profile, 'heyendaal'), 'heyendaal');
       assert.equal(access.canManageShop(profile), false);
       assert.equal(access.initialShopStore({ ...profile, active: false }), '');
+      assert.equal(access.orderEntryStores({ ...profile, active: false }).length, 0);
     }
   }
 });
 test('personal staff and management can choose an allowed store without granting extra access', () => {
   const profile = { active: true, role: 'winkel', email: 'medewerker@example.invalid', store: 'winkel', permissions: { 'stores.lent': true, 'stores.daalseweg': true } };
   assert.equal(access.initialShopStore(profile, 'daalseweg'), 'daalseweg');
-  assert.equal(access.initialShopStore(profile, 'ziekerstraat'), '');
+  assert.equal(access.initialShopStore(profile, 'ziekerstraat'), access.shopStores(profile)[0]);
   assert.equal(access.initialShopStore({ ...profile, store: 'lent' }), 'lent');
   const manager = { ...profile, role: 'management', store: null };
-  assert.equal(access.initialShopStore(manager), '');
+  assert.equal(access.initialShopStore(manager), m.SHOPS[0].id);
   assert.equal(access.initialShopStore(manager, 'heyendaal'), 'heyendaal');
   assert.equal(access.canManageShop(manager), true);
 });
-test('API denies cross-store writes before touching storage', async () => {
+test('API denies cross-store pickup commands before touching storage', async () => {
   let writes = 0;
   const api = loader('app/api/oliebollenshop/manage/route.ts', {
     '../../../lib/auth/session': { getCurrentProfile: async () => ({ active: true, role: 'winkel', store: 'lent', permissions: {} }) },
@@ -136,6 +140,56 @@ test('API denies cross-store writes before touching storage', async () => {
   });
   const response = await api.POST(new Request('https://app.test/api/oliebollenshop/manage', { method:'POST', body:JSON.stringify({year:2026,store:'daalseweg',action:'command',command:{kind:'collect'}}) }));
   assert.equal(response.status,403); assert.equal(writes,0);
+});
+test('each shared iPad may create an order elsewhere but cannot read or manage that pickup desk', async () => {
+  const ipads = {
+    'strikpatisseriedaalseweg@gmail.com': 'daalseweg',
+    'strikpatisserieheyendaalseweg@gmail.com': 'heyendaal',
+    'strikpatisserielent@gmail.com': 'lent',
+    'strikpatisserieziekerstraat@gmail.com': 'ziekerstraat',
+  };
+  for (const [email, ownStore] of Object.entries(ipads)) {
+    const foreign = ownStore === 'heyendaal' ? 'ziekerstraat' : 'heyendaal';
+    const states = Object.fromEntries(m.SHOPS.map(s => [s.id, m.emptyStore(2026, s.id)]));
+    const reads = [], calls = { creates: 0, mail: 0, other: 0 };
+    const fingerprint = (i, store, year) => JSON.stringify([i, store, year]);
+    const deniedWrite = async () => { calls.other++; throw new Error('Forbidden write reached storage'); };
+    const api = loader('app/api/oliebollenshop/manage/route.ts', {
+      '../../../lib/auth/session': { getCurrentProfile: async () => ({ id: 'ipad', email, full_name: 'Winkel', active: true, role: 'admin', store: 'winkel', permissions: { 'bakkerij.logistiek': true } }) },
+      '../../../oliebollenshop/edits.server': { editOrder: deniedWrite, sendOrderChange: deniedWrite },
+      '../../../oliebollenshop/server': {
+        requestBody: r => r.json(), readConfig: async () => config(), inputFingerprint: fingerprint,
+        readStore: async (_year, store) => { reads.push(store); return states[store]; },
+        createOrder: async (c, store, i, id, source) => { calls.creates++; states[store] = m.addOrder(states[store], i, c, { id, fingerprint: fingerprint(i, store, c.year), mailId: randomUUID(), source, actor: 'Staff', at }); return states[store].orders.find(o => o.id === id); },
+        sendOrderConfirmation: async () => { calls.mail++; return 'sent'; },
+        mutateStore: deniedWrite, saveConfig: deniedWrite,
+        json: b => Response.json(b), errorResponse: e => Response.json({message:e.message}, {status:e.status||503})
+      }
+    });
+    const get = () => api.GET(new Request(`https://app.test/api/oliebollenshop/manage?year=2026&store=${foreign}`));
+    const post = body => api.POST(new Request('https://app.test/api/oliebollenshop/manage', { method:'POST', body:JSON.stringify({year:2026,store:foreign,...body}) }));
+    let response = await get(), data = await response.json();
+    assert.equal(response.status, 200); assert.deepEqual(reads, [ownStore]);
+    assert.deepEqual(data.stores, [ownStore]); assert.equal(data.states.length, 1); assert.equal(data.manager, false);
+    const payload = { action:'order', id:randomUUID(), configRevision:0, order:input({email:''}) };
+    response = await post(payload); const receipt = await response.json();
+    assert.equal(response.status, 200); assert.equal(receipt.totalCents, 2640);
+    assert.equal(receipt.state, undefined); assert.equal(receipt.states, undefined);
+    assert.equal(states[foreign].orders.length, 1); assert.equal(states[foreign].orders[0].source, 'winkel');
+    assert.equal(states[ownStore].orders.length, 0); assert.equal(calls.creates, 1);
+    // A lost response can be recovered without creating another order or exposing its desk.
+    assert.equal((await post(payload)).status, 200); assert.equal(calls.creates, 1);
+    assert.equal((await post({...payload, order:input({email:'', name:'Someone else'})})).status, 409);
+    reads.length = 0;
+    data = await (await get()).json();
+    assert.deepEqual(reads, [ownStore]); assert.equal(data.states[0].orders.length, 0);
+    for (const body of [
+      ...['collect','reopen','cancel','extra'].map(kind => ({action:'command',command:{kind}})),
+      {action:'edit',targetStore:ownStore}, {action:'mail'}, {action:'change-mail'},
+      {action:'config',revision:0,config:config()},
+    ]) assert.equal((await post(body)).status, 403, `${ownStore}: ${body.action}`);
+    assert.equal(calls.other, 0); assert.equal(calls.mail, 0);
+  }
 });
 test('shared storage retries a concurrent collision, retaining both separate orders', async () => {
   let saved = m.emptyStore(2026, 'lent'); let collisions = 0;
