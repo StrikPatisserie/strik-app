@@ -109,7 +109,7 @@ export default function OrderDesk({ year, previewOnly = false, previewStore, ini
     const selected = data?.states.find(s => s.store === store); if (!selected) return;
     setExtra(Object.fromEntries(data!.config.products.map(p => [p.id, selected.extra[p.id] || 0]))); setExtraRevision(selected.revision); setDialog('extra');
   }
-  if (!data) return <div className={`${styles.page} ${styles.compactDesk}`}><h1>Oliebollen · 31 december {year}</h1><p>{error || 'Bestellingen ophalen…'}</p><button onClick={() => void load()}>Opnieuw laden</button></div>;
+  if (!data) return <div data-app-background="sand" className={`${styles.page} ${styles.compactDesk}`}><h1>Oliebollen · 31 december {year}</h1><p>{error || 'Bestellingen ophalen…'}</p><button onClick={() => void load()}>Opnieuw laden</button></div>;
   const selectedStates = data.states.filter(s => s.store === store);
   const rows = selectedStates.flatMap(s => inventory(s, data.config.products));
   const totals = data.config.products.map(p => ({ product: p, ordered: rows.filter(r => r.id === p.id).reduce((n, r) => n + r.ordered, 0), reserved: rows.filter(r => r.id === p.id).reduce((n, r) => n + r.reserved, 0), collected: rows.filter(r => r.id === p.id).reduce((n, r) => n + r.collected, 0), extra: rows.filter(r => r.id === p.id).reduce((n, r) => n + r.extra, 0) }));
@@ -127,7 +127,7 @@ export default function OrderDesk({ year, previewOnly = false, previewStore, ini
     if (kind === 'reopen' && !window.confirm(`Verkeerd afgevinkt? Zet ${order.number} alleen terug als de klant de producten nog niet heeft meegekregen.`)) return;
     void mutate({ action: 'command', store: order.store, command: { kind, orderId: order.id, orderRevision: order.revision } }).catch(() => undefined);
   }
-  return <div className={`${styles.page} ${styles.compactDesk}`}>
+  return <div data-app-background="sand" className={`${styles.page} ${styles.compactDesk}`}>
     <header className={styles.header}>
       <div className={styles.deskTitle}><Link href="/winkel" className={styles.back}>← Winkel</Link><div><h1>Oliebollen</h1><span>31 december {year}</span>{!data.config.enabled && !demo && <small className={styles.shopStatus}>Online shop dicht</small>}</div></div>
     </header>

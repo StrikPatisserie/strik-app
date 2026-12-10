@@ -11,19 +11,19 @@
 .counters small{display:block;line-height:1.45}.filters{scroll-margin-top:12px}@media(max-width:600px){.counters>div{padding:14px 10px}.stock>.small{line-height:1.45}.filters{position:sticky;top:8px;z-index:2;background:#faf8f4;border-radius:12px;padding:8px 0}}
 
 /* Pickup desk: one shop, clear reservation totals and actionable order rows. */
-.compactDesk{max-width:1220px;padding:20px 24px 48px}
+.compactDesk{max-width:1220px;min-height:100dvh;padding:20px 24px 48px;background:#f7f4ed}
 .compactDesk .header{align-items:center;margin-bottom:16px;flex-direction:row}
 .deskTitle{min-width:0}.deskTitle>.back{display:inline-block;font-size:12px;line-height:1.4;margin-bottom:8px}.deskTitle>div{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
 .compactDesk .header h1{font-size:26px;line-height:1.25;letter-spacing:-.025em}
 .deskTitle>div>span{font-size:13px;color:#6b6259}.shopStatus{font-size:11px;padding:3px 7px;background:#eee7dd;border-radius:4px;color:#6b6259}
-.storeBar{display:flex;align-items:center;justify-content:space-between;gap:20px;background:#132337;color:#fffdf8;padding:18px 22px;border-radius:12px;margin-bottom:14px}
+.storeBar{display:flex;align-items:center;justify-content:space-between;gap:20px;background:#c3d3bc;color:#132337;padding:18px 22px;border-radius:12px;margin-bottom:14px}
 .storeScope label,.storeScope>div{display:flex;align-items:center;gap:14px;font-size:13px;font-weight:600;flex-wrap:wrap}
 .storeScope select{background:#fffdf8;color:#132337;border:1px solid #fffdf8;border-radius:7px;min-height:44px;font-size:19px;font-weight:800;padding:7px 35px 7px 12px;max-width:100%}
-.storeScope strong{font-size:22px;font-weight:800}.storeScope p{font-size:12px;color:#e3e7ed;margin-top:7px}
+.storeScope strong{font-size:22px;font-weight:800}.storeScope p{font-size:12px;color:#4f614c;margin-top:7px}
 .compactDesk .tools a,.compactDesk .tools button,.compactDesk .manageMenu>summary{font-size:13px;min-height:44px;padding:11px 13px;border-radius:7px;line-height:1.4;color:#3e312c}
 .compactDesk .storeBar>.tools{flex-shrink:0;gap:8px}
 .compactDesk .tools .newOrderLink{background:#fed500;border-color:#fed500;color:#132337;font-weight:800}
-.compactDesk .storeBar .manageMenu>summary{color:#fffdf8;background:transparent;border-color:#ffffff60}
+.compactDesk .storeBar .manageMenu>summary{color:#3e312c;background:#fffdf8;border-color:#aebba7}
 .compactDesk .manageMenu[open]>div{top:50px;min-width:240px;padding:10px;display:grid;gap:5px;left:auto;right:0;color:#3e312c}
 .compactDesk .manageMenu[open]>div>*{text-align:left}
 .demoNote{background:#fff0a5;color:#3e312c;padding:7px 10px;border-radius:6px;font-size:11px;line-height:1.5;margin:0 0 10px}
@@ -38,14 +38,14 @@
 .listHeading{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:12px}.listHeading h2{font-size:20px;line-height:1.3;font-weight:800}.listHeading>span{font-size:12px;color:#5d5e51}
 .compactDesk .filters{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:12px;align-items:end;padding:0;background:transparent;position:static}
 .compactDesk .filters label{font-size:12px;gap:5px;line-height:1.4;min-width:0}
-.compactDesk .filters :is(input,select){min-height:46px;padding:10px 12px;border-radius:7px;font-size:16px;width:100%;font-weight:400;line-height:1.4;border:1px solid #aebba7;background:white}
+.compactDesk .filters :is(input,select){min-height:46px;padding:10px 12px;border-radius:7px;font-size:16px;width:100%;font-weight:400;line-height:1.4;border:1px solid #d5d3c9;background:white}
 .compactDesk .filters .search{min-width:0}
-.statusTabs{display:flex;align-items:center;gap:5px;margin:14px 0 0;flex-wrap:wrap;border-bottom:1px solid #a9baa1;padding-bottom:10px}
+.statusTabs{display:flex;align-items:center;gap:5px;margin:14px 0 0;flex-wrap:wrap;border-bottom:1px solid #ded9cf;padding-bottom:10px}
 .statusTabs button{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 13px;border:1px solid transparent;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;background:transparent;color:#3e312c}
-.statusTabs button[aria-pressed=true]{background:#132337;color:#fffdf8}.statusTabs button:hover:not([aria-pressed=true]){background:#ffffff60}
-.statusTabs button span{font-size:11px;min-width:22px;line-height:22px;border-radius:5px;background:#ffffff65;color:#3e312c;text-align:center;padding:0 4px}.statusTabs button[aria-pressed=true] span{background:#ffffff25;color:white}
+.statusTabs button[aria-pressed=true]{background:#c3d3bc;color:#132337}.statusTabs button:hover:not([aria-pressed=true]){background:#eee9df}
+.statusTabs button span{font-size:11px;min-width:22px;line-height:22px;border-radius:5px;background:#eee9df;color:#3e312c;text-align:center;padding:0 4px}.statusTabs button[aria-pressed=true] span{background:#fffdf8;color:#132337}
 .compactDesk .orderCount{font-size:12px;line-height:1.4;margin:12px 0 9px;gap:8px}.compactDesk .orderCount span{font-size:11px;max-width:none;color:#4f614c}
-.compactDesk .orders{gap:10px}.compactDesk .order{padding:16px 18px 8px;border-radius:10px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;column-gap:22px;border:1px solid #d8ded1;box-shadow:0 2px 3px #13233705;align-items:center}
+.compactDesk .orders{gap:10px}.compactDesk .order{padding:16px 18px 8px;border-radius:10px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;column-gap:22px;background:#fff;border:1px solid #e1ddd5;box-shadow:0 2px 3px #13233705;align-items:center}
 .compactDesk .customer h3{font-size:18px;line-height:1.35;margin:5px 0 4px}.compactDesk .customer span,.compactDesk .customer small{font-size:11px;line-height:1.6}
 .compactDesk .customer .timeBadge{display:inline-block;background:#eee4eb;color:#644454;border-radius:4px;padding:2px 7px;font-size:12px;font-weight:750}
 .compactDesk .sourceBadge{float:none;vertical-align:baseline;padding:1px 5px;margin:0 0 0 5px;background:#edf0e9}
@@ -57,16 +57,16 @@
 .compactDesk .done{background:#edf4e9;border-color:#adc2a4;border-left:4px solid #577b50}.collectedLabel{font-size:13px;color:#315d3b;line-height:1.5;text-align:center}
 .undoButton{background:white;border:1px solid #a8b99e;color:#315d3b}
 .compactDesk .orderDetails{margin-top:7px;border-top:1px solid #eeeae2;font-size:12px;line-height:1.5}.compactDesk .orderDetails summary{width:fit-content;padding:9px 0;min-height:36px;font-size:11px}.compactDesk .orderDetails>div{padding-bottom:12px}
-.compactDesk .empty{padding:30px 14px;border:1px dashed #a9baa1;border-radius:8px;font-size:14px;background:#ffffff35}
-.compactDesk .production{border-radius:8px;margin:22px 0 14px;background:transparent;border:1px dashed #a2b197}.compactDesk .production>summary{padding:12px 16px;font-size:13px;min-height:44px;line-height:1.5}.compactDesk .production[open]{background:#fffdf8;border-style:solid}
+.compactDesk .empty{padding:30px 14px;border:1px dashed #d5d3c9;border-radius:8px;font-size:14px;background:#fffdf8}
+.compactDesk .production{border-radius:8px;margin:22px 0 14px;background:#fffdf8;border:1px solid #ded9cf}.compactDesk .production>summary{padding:12px 16px;font-size:13px;min-height:44px;line-height:1.5}.compactDesk .production[open]{background:#fffdf8;border-style:solid}
 .stockHelp{padding:0 16px 12px;display:flex;align-items:center;gap:16px}.stockHelp p{font-size:12px;line-height:1.55;flex:1;color:#6b6259}.stockHelp button{border:1px solid #d5d3c9;border-radius:7px;background:#fffdf8;padding:10px 12px;font-size:12px;font-weight:700;cursor:pointer;min-height:44px}
 .compactDesk .notice{font-size:13px;padding:10px 14px;margin:0 0 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#edf4e9;border:1px solid #a8b99e;border-radius:8px;color:#285c45}.notice button{min-height:44px;padding:8px 12px;border:1px solid #a8b99e;border-radius:6px;background:white;font-size:12px;font-weight:700;cursor:pointer;flex-shrink:0}
 .compactDesk :is(button,a,summary,select,input):focus-visible{outline:3px solid #a27a8e;outline-offset:3px}
 .entryHint{display:block;font-size:12px;line-height:1.5;color:#6b6259;margin-top:7px;font-weight:400}
 @media(max-width:1050px){.compactDesk .order{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.compactDesk .orderAction{grid-column:1/-1;justify-content:space-between;margin-top:12px;padding-top:12px;border-top:1px solid #eeeae2}.rowButtons{display:flex;align-items:center;gap:12px}.compactDesk .orderAction .editLink{order:-1}.storeBar{gap:12px;padding:16px}.storeScope label,.storeScope>div{gap:6px 12px}.storeScope strong{font-size:20px}.stockHeading{flex-basis:180px;padding:14px 16px}.compactDesk .counters>div{padding:0 12px}}
-@media(max-width:750px){.storeBar{align-items:stretch;flex-direction:column}.storeBar>.tools{border-top:1px solid #ffffff25;padding-top:12px}.compactDesk .newOrderLink{flex:1;text-align:center}.storeScope label,.storeScope>div{justify-content:space-between}.storeScope p{margin-top:5px}.compactDesk .filters{grid-template-columns:1fr 200px}.compactDesk .orderAction{gap:10px}.rowButtons{gap:5px}}
+@media(max-width:750px){.storeBar{align-items:stretch;flex-direction:column}.storeBar>.tools{border-top:1px solid #aebba7;padding-top:12px}.compactDesk .newOrderLink{flex:1;text-align:center}.storeScope label,.storeScope>div{justify-content:space-between}.storeScope p{margin-top:5px}.compactDesk .filters{grid-template-columns:1fr 200px}.compactDesk .orderAction{gap:10px}.rowButtons{gap:5px}}
 @media(max-width:600px){.compactDesk{padding:14px 12px 80px}.compactDesk .header{margin-bottom:12px}.compactDesk .header h1{font-size:24px}.deskTitle>.back{margin-bottom:5px}.deskTitle>div>span{font-size:12px}.storeBar{padding:14px;border-radius:10px}.storeScope label,.storeScope>div{font-size:12px}.storeScope select{font-size:18px;max-width:65%}.storeScope strong{font-size:19px}.compactDesk .tools a,.compactDesk .tools button,.compactDesk .manageMenu>summary{font-size:12px}.compactDesk .stock{display:block;margin-bottom:20px}.stockHeading{display:flex;align-items:center;justify-content:space-between;gap:8px;border-right:0;border-bottom:1px solid #ecdfa6;padding:10px 14px}.compactDesk .stock h2{margin:0;font-size:13px}.stockHeading p{text-align:right;font-size:12px}.stockHeading b{font-size:20px}.stockHeading small{font-size:10px;margin-top:0}.compactDesk .counters{padding:13px 0}.compactDesk .counters strong{font-size:25px}.compactDesk .counters span{font-size:11px}.listHeading{display:block;margin-bottom:10px}.listHeading h2{font-size:19px}.listHeading>span{font-size:11px}.compactDesk .filters{grid-template-columns:1fr;gap:8px}.compactDesk .filters label{font-size:11px}.statusTabs{gap:3px;margin-top:12px;padding-bottom:9px}.statusTabs button{padding:7px 9px;gap:5px;font-size:12px}.compactDesk .order{padding:13px 13px 4px;column-gap:12px}.compactDesk .customer h3{font-size:16px}.compactDesk .lines{font-size:13px}.compactDesk .lines small{margin-left:0;display:block;font-size:10px}.compactDesk .sourceBadge{display:none!important}.compactDesk .orderAction{align-items:flex-start;flex-wrap:nowrap}.rowButtons{display:grid;gap:0}.compactDesk .orderAction .editLink{order:initial;min-height:40px}.compactDesk .orderAction button{font-size:11px;padding:10px;min-height:44px}.amount b{font-size:18px}.amount small{font-size:10px}.compactDesk .orderDetails summary{min-height:44px;padding:12px 0}.compactDesk .stockHelp{display:block}.compactDesk .stockHelp button{margin-top:10px}.compactDesk .notice{font-size:12px;padding:8px 10px}.notice button{font-size:11px;padding:8px}.compactDesk .orderCount span{font-size:10px}.compactDesk .demoNote{font-size:10px}}
-@media print{.compactDesk{padding:0;max-width:none}.compactDesk .header{display:block}.compactDesk .header h1{font-size:21px}.compactDesk .stock,.shopStatus,.demoNote,.storeBar>.tools{display:none!important}.compactDesk .production{border:0}.compactDesk .stockHelp{display:none!important}.storeBar{color:black;background:none;padding:0;display:block}.storeScope p{color:black}.storeScope select{color:black;border:0;background:none;appearance:none;padding:0;font-size:18px}.storeScope label{justify-content:flex-start}.storeScope strong{font-size:18px}}
+@media print{.compactDesk{padding:0;max-width:none;min-height:0;background:white}.compactDesk .header{display:block}.compactDesk .header h1{font-size:21px}.compactDesk .stock,.shopStatus,.demoNote,.storeBar>.tools{display:none!important}.compactDesk .production{border:0}.compactDesk .stockHelp{display:none!important}.storeBar{color:black;background:none;padding:0;display:block}.storeScope p{color:black}.storeScope select{color:black;border:0;background:none;appearance:none;padding:0;font-size:18px}.storeScope label{justify-content:flex-start}.storeScope strong{font-size:18px}}
 
 .editForm>p{font-size:12px;color:#71675c;margin-bottom:12px}.editForm fieldset{border:0;min-width:0;padding:0}.editForm>fieldset{display:grid;gap:14px}.editFields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.editSummary{display:grid;gap:4px;padding:12px;background:#edf1e8;border-radius:8px;font-size:13px}.editSummary strong{margin-top:5px}.editForm .mailChoice{padding:12px;border:1px solid #d4d9cd;border-radius:8px;display:grid;gap:10px;font-size:13px}.mailChoice legend{font-weight:700;padding:0 4px}.mailChoice label{display:flex;align-items:center;gap:8px;min-height:32px}.mailChoice input{width:18px;height:18px;accent-color:#3e312c}.editButton{border:1px solid #d4d9cd;background:white;color:#3e312c}.orderAction button:disabled{opacity:.5;cursor:not-allowed}@media(max-width:600px){.editFields{grid-template-columns:1fr}.compactDesk .orderAction{flex-wrap:wrap}}
 
@@ -79,7 +79,7 @@
 .pickupSummaryHeading h2{font-size:18px;font-weight:800;line-height:1.4}
 .pickupSummaryHeading p{font-size:12px;line-height:1.5;color:#4f614c}
 .pickupProducts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.pickupProduct{min-width:0;background:#fffdf8;border:1px solid #d4d9cd;border-top:4px solid #fed500;border-radius:10px;overflow:hidden}
+.pickupProduct{min-width:0;background:#fff;border:1px solid #e1ddd5;border-top:4px solid #fed500;border-radius:10px;overflow:hidden}
 .pickupProduct h3{font-size:14px;font-weight:700;line-height:1.4;padding:12px 18px 0}
 .pickupRemaining{display:flex;align-items:baseline;gap:8px;padding:3px 18px 14px;font-variant-numeric:tabular-nums}
 .pickupRemaining strong{font-size:48px;font-weight:800;letter-spacing:-.03em;line-height:1.15}
