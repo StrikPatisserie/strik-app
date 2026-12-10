@@ -47,7 +47,7 @@
     },
     {
       "path": "/api/oliebollenshop/reminders",
-      "schedule": "*/15 19-22 30 12 *"
+      "schedule": "*/5 4-12 31 12 *"
     },
     {
       "path": "/api/oliebollenshop/large-orders",

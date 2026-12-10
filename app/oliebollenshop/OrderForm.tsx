@@ -35,7 +35,7 @@ export default function OrderForm({ config, disabled = false, internal = false, 
     {!lines.length && <div className={styles.summary}><strong>Jouw bestelling</strong><p>Kies hierboven hoeveel je wilt bestellen.</p></div>}
     {error && <p className={styles.error} role="alert">{error}</p>}
     <button className={styles.primary} type="submit" disabled={busy || disabled || !lines.length || !total}>{busy ? 'Bestelling wordt opgeslagen…' : hasRetry ? 'Dezelfde bestelling opnieuw proberen' : internal ? 'Bestelling opslaan' : `Bestellen · ${money(total)}`}</button>
-    <p className={styles.hint}>{internal ? 'Met een e-mailadres ontvangt de klant een bevestiging en op 30 december een afhaalherinnering.' : 'Je betaalt in de winkel. Je krijgt een bevestiging per e-mail en op 30 december een afhaalherinnering.'}</p>
+    <p className={styles.hint}>{internal ? 'Met een e-mailadres ontvangt de klant een bevestiging en drie uur vóór je afhaaltijdvak een herinnering.' : 'Je betaalt in de winkel. Je krijgt een bevestiging per e-mail en drie uur vóór je afhaaltijdvak een herinnering.'}</p>
     </aside></div>
   </form>;
 }

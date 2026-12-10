@@ -19,6 +19,7 @@ export type Order = {
   createdAt: string; updatedAt: string; collectedAt: string | null; pickupHours: string; slot: string;
   mailId: string; mailStatus: 'pending' | 'sent' | 'failed' | 'uncertain' | 'none';
   largeOrderMailStatus?: 'sent' | 'failed' | 'uncertain'; largeOrderMailSentAt?: string | null; largeOrderMailAttempts?: number;
+  movedTo?: string; detailsVersion?: number; lastEditId?: string; changeMailStatus?: 'none' | 'pending' | 'sent' | 'failed' | 'uncertain';
   reminderStatus?: 'sent' | 'failed' | 'uncertain'; reminderSentAt?: string | null; reminderAttempts?: number;
 };
 export type StockEvent = { id: string; at: string; actor: string; kind: string; description: string };

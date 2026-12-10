@@ -7,12 +7,12 @@ import { largeOrderMail } from './mail';
 import { SHOPS, yearNow, ShopError, validStore, validYear, type Order } from './model';
 import { needsLargeOrderAlert, LARGE_ORDER_RECIPIENT } from './largeOrders';
 
-type Job = { revision: number; id: string; email: string; subject: string; html: string; status: 'pending' | 'sent' | 'failed' | 'uncertain'; attempts: number; sentAt: string | null; lastAttemptAt: string | null };
+type Job = { detailsVersion: number; revision: number; id: string; email: string; subject: string; html: string; status: 'pending' | 'sent' | 'failed' | 'uncertain'; attempts: number; sentAt: string | null; lastAttemptAt: string | null };
 type Result = Job['status'] | 'skipped';
 const finished = (status: Job['status']) => status === 'sent' || status === 'uncertain';
-function jobKey(year: number, store: string, id: string) {
+function jobKey(year: number, store: string, id: string, version: number) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new ShopError('Ongeldige bestelling.');
-  return `oliebollen:large-order:${validYear(year)}:${validStore(store)}:${id}`;
+  return `oliebollen:large-order:${validYear(year)}:${validStore(store)}:${id}:v${version}`;
 }
 async function mutateJob(key: string, change: (before: Job | null) => Job): Promise<Job> {
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -27,24 +27,24 @@ async function recordResult(year: number, store: string, id: string, job: Job) {
   if (job.status === 'pending') return;
   await mutateStore(year, store, null, before => {
     const order = before.orders.find(o => o.id === id);
-    if (!order || order.largeOrderMailStatus === 'sent' || (order.largeOrderMailStatus === 'uncertain' && job.status !== 'sent')) return before;
+    if (!order || order.movedTo || (order.detailsVersion || 0) !== job.detailsVersion || order.largeOrderMailStatus === 'sent' || (order.largeOrderMailStatus === 'uncertain' && job.status !== 'sent')) return before;
     return { ...before, revision: before.revision + 1, orders: before.orders.map(o => o.id === id ? { ...o, largeOrderMailStatus: job.status as Order['largeOrderMailStatus'], largeOrderMailSentAt: job.sentAt, largeOrderMailAttempts: job.attempts } : o) };
   });
 }
 export async function sendLargeOrderAlert(year: number, store: string, id: string, now = new Date()): Promise<Result> {
   const state = await readStore(year, store), order = state.orders.find(o => o.id === id);
   if (!order || !needsLargeOrderAlert(order)) return 'skipped';
-  const key = jobKey(year, store, id), at = now.toISOString();
+  const key = jobKey(year, store, id, order.detailsVersion || 0), at = now.toISOString();
   // Persist the UUID, recipient and exact message before contacting the relay.
   // A retry after a timeout, deployment or lost receipt reuses this snapshot.
   const job = await mutateJob(key, before => {
     if (before && finished(before.status)) return before;
-    return before ? { ...before, revision: before.revision + 1, attempts: before.attempts + 1, lastAttemptAt: at } : { revision: 1, id: randomUUID(), email: LARGE_ORDER_RECIPIENT, ...largeOrderMail(order, state), status: 'pending', attempts: 1, sentAt: null, lastAttemptAt: at };
+    return before ? { ...before, revision: before.revision + 1, attempts: before.attempts + 1, lastAttemptAt: at } : { detailsVersion: order.detailsVersion || 0, revision: 1, id: randomUUID(), email: LARGE_ORDER_RECIPIENT, ...largeOrderMail(order, state), status: 'pending', attempts: 1, sentAt: null, lastAttemptAt: at };
   });
   if (finished(job.status)) { await recordResult(year, store, id, job); return job.status; }
   // A cancellation may have arrived while preparing the durable mail job.
   const current = (await readStore(year, store)).orders.find(o => o.id === id);
-  if (!current || !needsLargeOrderAlert(current)) return 'skipped';
+  if (!current || !needsLargeOrderAlert(current) || (current.detailsVersion || 0) !== job.detailsVersion) return 'skipped';
   const status = await sendShopMail(job.id, job.email, { subject: job.subject, html: job.html }, 'INTERNAL_CONFIRMATION');
   const saved = await mutateJob(key, before => {
     if (!before) throw new ShopError('Grote-bestellingmelding niet gevonden.', 503);

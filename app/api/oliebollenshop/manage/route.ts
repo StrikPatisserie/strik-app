@@ -1,3 +1,4 @@
+import { editOrder, sendOrderChange } from '../../../oliebollenshop/edits.server';
 import { getCurrentProfile } from '../../../lib/auth/session';
 import { canManageShop, shopStores } from '../../../oliebollenshop/access';
 import { applyCommand, configurationProblems, normalizeConfig, normalizeInput, ShopError, validStore, validYear, yearNow, type Command } from '../../../oliebollenshop/model';
@@ -28,6 +29,17 @@ export async function POST(request: Request) {
     }
     const store = validStore(String(body.store ?? ''));
     if (!stores.includes(store)) throw new ShopError('Geen toegang tot deze winkel.', 403);
+    if (body.action === 'edit') {
+      const target = validStore(String(body.targetStore ?? store));
+      if (target !== store && !canManageShop(profile)) throw new ShopError('Alleen management kan de afhaalwinkel wijzigen.', 403);
+      if (!stores.includes(target)) throw new ShopError('Geen toegang tot deze afhaalwinkel.', 403);
+      if (typeof body.notify !== 'boolean') throw new ShopError('Kies eerst of de klant een wijzigingsmail krijgt.');
+      const job = await editOrder(config, store, target, String(body.orderId ?? ''), Number(body.orderRevision), body.order, body.notify, String(body.id ?? ''), profile.id, actor, Number(body.configRevision));
+      let changeMailStatus = job.status;
+      if (changeMailStatus !== 'none') try { changeMailStatus = await sendOrderChange(year, job.store, job.orderId, job.id); } catch { /* Saved consent is retried by the mail worker. */ }
+      return json({ saved: true, changeMailStatus });
+    }
+    if (body.action === 'change-mail') return json({ saved: true, changeMailStatus: await sendOrderChange(year, store, String(body.orderId ?? ''), String(body.editId ?? '')) });
     if (body.action === 'order') {
       const id = String(body.id ?? '');
       const existing = (await readStore(year, store)).orders.find(o => o.requestKey === id);

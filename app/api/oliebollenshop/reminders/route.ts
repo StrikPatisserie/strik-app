@@ -3,7 +3,7 @@ import { getCurrentProfile } from '../../../lib/auth/session';
 import { hasFullAccess } from '../../../lib/auth/access';
 import { json, mailConfigured, readStore } from '../../../oliebollenshop/server';
 import { SHOPS, yearNow } from '../../../oliebollenshop/model';
-import { needsReminder, reminderYear, REMINDER_CRON, REMINDER_TIME } from '../../../oliebollenshop/reminders';
+import { needsReminder, reminderYear, REMINDER_CRON, REMINDER_HOURS_BEFORE } from '../../../oliebollenshop/reminders';
 import { runOrderReminders } from '../../../oliebollenshop/reminders.server';
 
 export const runtime = 'nodejs';
@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     if (dryRun) {
       const year = yearNow();
       const states = await Promise.all(SHOPS.map(s => readStore(year, s.id)));
-      return json({ year, reminderDate: `${year}-12-30`, reminderTime: REMINDER_TIME, timeZone: 'Europe/Amsterdam', cron: REMINDER_CRON, inWindow: reminderYear() === year, mailConfigured: mailConfigured(), cronConfigured: Boolean(process.env.CRON_SECRET), stores: states.map(s => ({ store: s.store, pending: s.orders.filter(needsReminder).length, sent: s.orders.filter(o => o.reminderStatus === 'sent').length, uncertain: s.orders.filter(o => o.reminderStatus === 'uncertain').length, withoutEmail: s.orders.filter(o => o.status === 'open' && !o.email).length })) });
+      return json({ year, reminderDate: `${year}-12-31`, hoursBeforePickup: REMINDER_HOURS_BEFORE, timeZone: 'Europe/Amsterdam', cron: REMINDER_CRON, inWindow: reminderYear() === year, mailConfigured: mailConfigured(), cronConfigured: Boolean(process.env.CRON_SECRET), stores: states.map(s => ({ store: s.store, pending: s.orders.filter(needsReminder).length, sent: s.orders.filter(o => o.reminderStatus === 'sent').length, uncertain: s.orders.filter(o => o.reminderStatus === 'uncertain').length, withoutEmail: s.orders.filter(o => o.status === 'open' && !o.email).length })) });
     }
     const result = await runOrderReminders();
     return json(result, 'results' in result && result.results?.some(r => r.failed || r.uncertain) ? 502 : 200);

@@ -18,7 +18,7 @@ function loader(file, stubs = {}, cache = {}, env = {}) {
 const m = loader('app/oliebollenshop/model.ts');
 const rules = loader('app/oliebollenshop/reminders.ts');
 const mail = loader('app/oliebollenshop/mail.ts');
-const sendingTime = new Date('2026-12-30T19:15:00Z');
+const sendingTime = new Date('2026-12-31T06:00:00Z');
 const config = { ...m.emptyConfig(2026), enabled: true };
 function state(store = 'lent', patch = {}) {
   const s = m.addOrder(m.emptyStore(2026, store), { name: 'Testklant <test>', email: 'reminder@example.invalid', phone: '0612345678', quantities: { naturel: 5, rozijnen: 5, appelbeignet: 4 }, slot: '10-12', bonusProductId: 'rozijnen' }, config, { id: randomUUID(), mailId: randomUUID(), fingerprint: randomUUID(), source: 'online', actor: 'Test', at: '2026-12-30T18:59:00Z' });
@@ -55,12 +55,19 @@ function harness(initial = [state()], options = {}) {
   const api = loader(options.large ? 'app/oliebollenshop/largeOrders.server.ts' : 'app/oliebollenshop/reminders.server.ts', stubs, {}, { WORDPRESS_USERNAME: 'local-test', WORDPRESS_APPLICATION_PASSWORD: 'local-test' });
   return { api, data, calls, receipts, get delivered() { return delivered; }, get collisions() { return collisions; }, order: (shop='lent') => data.get(`oliebollen:orders:2026:${shop}`).orders[0], send: (shop='lent', now=sendingTime) => api[options.large ? 'sendLargeOrderAlert' : 'sendOrderReminder'](2026, shop, data.get(`oliebollen:orders:2026:${shop}`).orders[0].id, now) };
 }
-test('reminders start at 20:15 Amsterdam on 30 December, including the next year', () => {
-  for (const date of ['2026-12-29T20:00:00Z', '2026-12-30T19:14:59Z', '2026-12-30T23:00:00Z', '2026-12-31T12:00:00Z']) assert.equal(rules.reminderYear(new Date(date)), null);
-  for (const date of ['2026-12-30T19:15:00Z', '2026-12-30T22:59:59Z']) assert.equal(rules.reminderYear(new Date(date)), 2026);
-  assert.equal(rules.reminderYear(new Date('2027-12-30T19:15:00Z')), 2027);
-  const cron = JSON.parse(fs.readFileSync('vercel.json')).crons.find(c => c.path === '/api/oliebollenshop/reminders');
-  assert.equal(cron.schedule, rules.REMINDER_CRON);
+test('reminders are due three hours before each pickup slot, never the evening before or after pickup starts', () => {
+  for (const [slot, due, start] of [['08-10','04:00','07:00'],['10-12','06:00','09:00'],['12-14','08:00','11:00'],['after14','10:00','13:00']]) {
+    const o = state('lent', {slot}).orders[0];
+    const at = new Date(`2026-12-31T${due}:00Z`);
+    assert.equal(rules.reminderDueAt(o, 2026).toISOString(), at.toISOString());
+    assert.equal(rules.reminderIsDue(o, 2026, new Date(at.getTime()-1)), false);
+    assert.equal(rules.reminderIsDue(o, 2026, at), true);
+    assert.equal(rules.reminderIsDue(o, 2026, new Date(`2026-12-31T${start}:00Z`)), false);
+    assert.equal(rules.reminderIsDue(o, 2026, new Date('2026-12-30T19:15:00Z')), false);
+  }
+  assert.equal(rules.reminderYear(new Date('2026-12-30T22:59:59Z')), null);
+  assert.equal(rules.reminderYear(new Date('2027-12-31T04:00:00Z')), 2027);
+  assert.equal(JSON.parse(fs.readFileSync('vercel.json')).crons.find(c=>c.path==='/api/oliebollenshop/reminders').schedule, rules.REMINDER_CRON);
 });
 test('email shows exact pickup address, slot, physical quantities, free item, amount and escaped name', () => {
   const s = state(), result = mail.reminderMail(s.orders[0], s);
@@ -120,6 +127,7 @@ function routeHarness(profile = null, secret = 'local-cron-test', large = false)
     Date: class extends Date { constructor(value) { super(value === undefined ? '2026-12-09T12:00:00Z' : value); } },
     '../../../lib/auth/session': { getCurrentProfile: async () => profile },
     '../../../oliebollenshop/server': { json: (b, status=200) => Response.json(b, { status, headers: { 'Cache-Control': 'private, no-store' } }), readStore: async (_year, store) => { reads++; return state(store); }, mailConfigured: () => true },
+    '../../../oliebollenshop/edits.server': { retryOrderChanges: async () => [] },
     '../../../oliebollenshop/largeOrders.server': { runLargeOrderAlerts: async () => { runs++; return { year: 2026, results: [] }; } },
     '../../../oliebollenshop/reminders.server': { runOrderReminders: async () => { runs++; return { skipped: 'Outside window' }; } }
   }, {}, { CRON_SECRET: secret });
@@ -133,7 +141,7 @@ test('cron requires exact secret; normal logged-in users cannot trigger sending,
   const admin = routeHarness({ active: true, role: 'management', permissions: {} });
   assert.equal((await admin.get()).status, 403);
   const response = await admin.get('?dryRun=1'); assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'private, no-store');
-  const body = await response.json(); assert.equal(body.reminderTime, '20:15'); assert.equal(body.inWindow, false); assert.equal(body.stores.length, 4); assert.equal(admin.runs, 0);
+  const body = await response.json(); assert.equal(body.hoursBeforePickup, 3); assert.equal(body.reminderDate, '2026-12-31'); assert.equal(body.inWindow, false); assert.equal(body.stores.length, 4); assert.equal(admin.runs, 0);
   assert(!JSON.stringify(body).includes('example.invalid')); assert(!JSON.stringify(body).includes('Testklant'));
 });
 
@@ -184,4 +192,15 @@ test('large-order endpoint denies unauthenticated sends; admin dry run discloses
   assert.equal(body.thresholdCents,15000);assert.equal(body.comparison,'greater_than');assert.equal(body.recipient,'info@strik-patisserie.nl');assert.equal(body.cron,'*/5 * * * *');assert.equal(admin.runs,0);
   assert(!JSON.stringify(body).includes('example.invalid'));assert(!JSON.stringify(body).includes('Testklant'));
   const cron=JSON.parse(fs.readFileSync('vercel.json')).crons.find(c=>c.path==='/api/oliebollenshop/large-orders');assert.equal(cron.schedule,body.cron);
+});
+
+test('changing the slot postpones the reminder and an older prepared message is not sent', async () => {
+  const h = harness(undefined, { afterWrite: (key, _next, data) => {
+    if (key.includes(':reminder:')) { const o=data.get('oliebollen:orders:2026:lent').orders[0]; o.slot='after14'; o.detailsVersion=1; }
+  }});
+  assert.equal(await h.send(), 'skipped'); assert.equal(h.calls.length, 0);
+  assert.equal(await h.send('lent', new Date('2026-12-31T10:00:00Z')), 'sent');
+  assert.equal(h.delivered, 1);
+  assert(h.calls[0].html.includes('14:00'));
+  assert.match(h.calls[0].subject, /Vandaag/);
 });

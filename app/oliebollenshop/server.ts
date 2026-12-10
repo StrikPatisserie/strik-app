@@ -35,7 +35,7 @@ export function inputFingerprint(input: OrderInput, store: string, year: number)
 export const mailConfigured = () => Boolean((process.env.WORDPRESS_MEDIA_USERNAME || process.env.WORDPRESS_USERNAME) && (process.env.WORDPRESS_MEDIA_APPLICATION_PASSWORD || process.env.WORDPRESS_APPLICATION_PASSWORD));
 export async function sendOrderConfirmation(year: number, store: string, id: string) {
   const state = await readStore(year, store), order = state.orders.find(o => o.id === id);
-  if (!order || order.status !== 'open' || !order.email || ['sent', 'none', 'uncertain'].includes(order.mailStatus)) return order?.mailStatus ?? 'none';
+  if (!order || order.movedTo || order.lastEditId || order.status !== 'open' || !order.email || ['sent', 'none', 'uncertain'].includes(order.mailStatus)) return order?.mailStatus ?? 'none';
   const status = await sendShopMail(order.mailId, order.email, orderMail(order, state));
   await mutateStore(year, store, null, before => {
     const current = before.orders.find(o => o.id === id);
