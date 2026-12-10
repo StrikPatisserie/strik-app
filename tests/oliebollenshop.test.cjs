@@ -126,7 +126,7 @@ test('access respects store scope, inactive accounts, manager and production acc
   assert.equal(access.shopStores(p).join(','), 'lent'); assert.equal(access.shopStores({ ...p, active: false }).length, 0);
   assert.equal(access.shopStores({ ...p, role: 'management' }).length, 4);
   assert(auth.canAccessPath(p, '/winkel/oliebollen')); assert(auth.canAccessPath(p, '/winkel/oliebollen/bestellen'));
-  assert(!access.canManageShop(p)); assert(access.canManageShop({ ...p, role: 'management' }));
+  assert(!access.canManageShop(p)); assert(access.canManageShop({ ...p, role: 'management', email: 'feline@strik-patisserie.nl' }));
 });
 test('all four shared iPads start in their own store, including stale generic profiles and foreign links', () => {
   const ipads = {
@@ -155,10 +155,62 @@ test('personal staff and management can choose an allowed store without granting
   assert.equal(access.initialShopStore(profile, 'daalseweg'), 'daalseweg');
   assert.equal(access.initialShopStore(profile, 'ziekerstraat'), access.shopStores(profile)[0]);
   assert.equal(access.initialShopStore({ ...profile, store: 'lent' }), 'lent');
-  const manager = { ...profile, role: 'management', store: null };
+  const manager = { ...profile, role: 'management', email: 'eva@strik-patisserie.nl', store: null };
   assert.equal(access.initialShopStore(manager), m.SHOPS[0].id);
   assert.equal(access.initialShopStore(manager, 'heyendaal'), 'heyendaal');
   assert.equal(access.canManageShop(manager), true);
+});
+test('only active Feline, Roos and Eva management accounts can manage the shop', () => {
+  for (const email of ['feline@strik-patisserie.nl', 'roos@strik-patisserie.nl', 'eva@strik-patisserie.nl']) {
+    for (const role of ['admin', 'manager', 'management']) {
+      const profile = { active: true, email: ` ${email.toUpperCase()} `, role };
+      assert.equal(access.canManageShop(profile), true);
+      assert.equal(access.canManageShop({ ...profile, active: false }), false);
+      assert.equal(access.canManageShop({ ...profile, role: 'winkel' }), false);
+    }
+  }
+  for (const email of [undefined, '', 'maurits@strik-patisserie.nl', 'other@example.invalid']) {
+    assert.equal(access.canManageShop({ active: true, role: 'admin', email }), false);
+  }
+  assert.equal(access.canManageShop(null), false);
+});
+test('management menu flag and direct settings/extra-stock requests enforce the same named accounts', async () => {
+  const allowed = ['feline', 'roos', 'eva'].map(name => ({ email: `${name}@strik-patisserie.nl`, role: name === 'feline' ? 'admin' : 'manager', active: true }));
+  const denied = [
+    { email: 'maurits@strik-patisserie.nl', role: 'manager', active: true },
+    { email: 'other@example.invalid', role: 'admin', active: true },
+    { email: 'staff@example.invalid', role: 'winkel', active: true },
+    ...['daalseweg', 'heyendaalseweg', 'lent', 'ziekerstraat'].map(name => ({ email: `strikpatisserie${name}@gmail.com`, role: 'admin', active: true })),
+    ...allowed.map(profile => ({ ...profile, active: false })),
+    null,
+  ];
+  for (const profile of [...allowed, ...denied]) {
+    const permitted = allowed.includes(profile);
+    let writes = 0;
+    const resolved = profile && { id: 'test-account', store: 'lent', permissions: {}, ...profile };
+    const api = loader('app/api/oliebollenshop/manage/route.ts', {
+      '../../../lib/auth/session': { getCurrentProfile: async () => resolved },
+      '../../../oliebollenshop/server': {
+        readConfig: async () => config(), readStore: async (year, store) => m.emptyStore(year, store),
+        saveConfig: async () => { writes++; },
+        mutateStore: async (year, store, _actor, change) => { writes++; return change(m.emptyStore(year, store)); },
+        json: (body, status = 200) => Response.json(body, { status }),
+        errorResponse: e => Response.json({ message: e.message }, { status: e.status || 503 }), requestBody: r => r.json(),
+      },
+    });
+    const response = await api.GET(new Request('https://app.test/api/oliebollenshop/manage?year=2026'));
+    if (profile?.active) assert.equal((await response.json()).manager, permitted);
+    else assert.equal(response.status, 403);
+    const store = access.initialShopStore(resolved) || 'lent';
+    for (const action of [
+      { action: 'config', revision: config().revision, config: config() },
+      { action: 'command', command: { kind: 'extra', revision: 0, quantities: { naturel: 10 } } },
+    ]) {
+      const result = await api.POST(new Request('https://app.test/api/oliebollenshop/manage', { method: 'POST', body: JSON.stringify({ year: 2026, store, id: randomUUID(), ...action }) }));
+      assert.equal(result.status, permitted ? 200 : 403, `${profile?.email}: ${action.action}`);
+    }
+    assert.equal(writes, permitted ? 2 : 0);
+  }
 });
 test('API denies cross-store pickup commands before touching storage', async () => {
   let writes = 0;

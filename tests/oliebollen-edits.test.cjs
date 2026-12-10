@@ -127,6 +127,6 @@ test('edit endpoint requires explicit mail choice and enforces source and destin
  for(const notify of [undefined,null,'true']){const h=routeHarness(staff);assert.equal((await h.post({notify})).status,400);assert.equal(h.calls.length,0);}
  for(const change of [{store:'heyendaal'},{targetStore:'heyendaal'}]){const h=routeHarness(staff);assert.equal((await h.post({...change,notify:false})).status,403);assert.equal(h.calls.length,0);}
  const own=routeHarness(staff);assert.equal((await own.post({notify:false})).status,200);assert.equal(own.calls.length,1);assert.equal(own.sent.length,0);
- const manager=routeHarness({...staff,email:'manager@example.invalid',role:'manager'});const response=await manager.post({targetStore:'heyendaal',notify:true});
+ const manager=routeHarness({...staff,email:'roos@strik-patisserie.nl',role:'manager'});const response=await manager.post({targetStore:'heyendaal',notify:true});
  assert.equal(response.status,200);assert.equal(manager.sent.length,1);assert.equal(manager.sent[0][1],'heyendaal');assert.equal((await response.json()).changeMailStatus,'sent');
 });

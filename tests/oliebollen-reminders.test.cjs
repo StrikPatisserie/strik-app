@@ -138,7 +138,7 @@ test('cron requires exact secret; normal logged-in users cannot trigger sending,
   assert.equal(no.runs + no.reads, 0);
   assert.equal((await no.get('', 'local-cron-test')).status, 200); assert.equal(no.runs, 1);
   const staff = routeHarness({ active: true, role: 'winkel', store: 'lent', permissions: {} }); assert.equal((await staff.get('?dryRun=1')).status, 403);
-  const admin = routeHarness({ active: true, role: 'management', permissions: {} });
+  const admin = routeHarness({ active: true, role: 'management', email: 'feline@strik-patisserie.nl', permissions: {} });
   assert.equal((await admin.get()).status, 403);
   const response = await admin.get('?dryRun=1'); assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'private, no-store');
   const body = await response.json(); assert.equal(body.hoursBeforePickup, 3); assert.equal(body.reminderDate, '2026-12-31'); assert.equal(body.inWindow, false); assert.equal(body.stores.length, 4); assert.equal(admin.runs, 0);
@@ -187,7 +187,7 @@ test('large-order endpoint denies unauthenticated sends; admin dry run discloses
   const no=routeHarness(null,'local-cron-test',true);assert.equal((await no.get()).status,403);assert.equal((await no.get('?dryRun=1')).status,403);assert.equal(no.runs+no.reads,0);
   assert.equal((await no.get('','local-cron-test')).status,200);assert.equal(no.runs,1);
   const staff=routeHarness({active:true,role:'winkel',store:'lent',permissions:{}},'local-cron-test',true);assert.equal((await staff.get('?dryRun=1')).status,403);
-  const admin=routeHarness({active:true,role:'management',permissions:{}},'local-cron-test',true);
+  const admin=routeHarness({active:true,role:'management',email:'feline@strik-patisserie.nl',permissions:{}},'local-cron-test',true);
   assert.equal((await admin.get()).status,403);const response=await admin.get('?dryRun=1');assert.equal(response.status,200);const body=await response.json();
   assert.equal(body.thresholdCents,15000);assert.equal(body.comparison,'greater_than');assert.equal(body.recipient,'info@strik-patisserie.nl');assert.equal(body.cron,'*/5 * * * *');assert.equal(admin.runs,0);
   assert(!JSON.stringify(body).includes('example.invalid'));assert(!JSON.stringify(body).includes('Testklant'));

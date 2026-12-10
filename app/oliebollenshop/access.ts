@@ -1,7 +1,12 @@
 import { canAccessLogistiek, canManageProduction, getAllowedWinkelStoreIds, getWinkelIpadStoreId, hasFullAccess } from '../lib/auth/access';
 import type { UserProfile } from '../lib/supabase/types';
 import { SHOPS } from './model';
-export const canManageShop = (profile: UserProfile | null) => hasFullAccess(profile) && !getWinkelIpadStoreId(profile);
+const SHOP_MANAGEMENT_EMAILS = new Set([
+  'feline@strik-patisserie.nl',
+  'roos@strik-patisserie.nl',
+  'eva@strik-patisserie.nl',
+]);
+export const canManageShop = (profile: UserProfile | null) => hasFullAccess(profile) && SHOP_MANAGEMENT_EMAILS.has(profile?.email?.trim().toLowerCase() || '');
 export function shopStores(profile: UserProfile | null): string[] {
   if (!profile?.active) return [];
   const ipadStore = getWinkelIpadStoreId(profile);
