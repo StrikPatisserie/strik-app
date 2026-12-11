@@ -15,14 +15,8 @@
 .shortcuts a { display:inline-flex; align-items:center; gap:10px; min-height:44px; font-size:13px; font-weight:650; }
 .shortcuts a:hover { text-decoration:underline; text-underline-offset:4px; }
 .shortcuts span { color:#79695f; }
-.more { margin-top:14px; border-top:1px solid #49342d20; }
-.more summary { width:fit-content; padding:14px 0; min-height:44px; cursor:pointer; font-size:12px; font-weight:650; }
-.more summary span { color:#756b60; font-weight:400; }
-.more .holidays { margin:8px 0 0; }
-.more .circle { background:#fffdf980; border-color:#fffdf980; box-shadow:none; }
-.more .holiday:hover .circle { background:#fffdf9; border-color:#a27a8e; }
 .empty { font-size:13px; line-height:1.6; margin-bottom:18px; }
-.overview a:focus-visible,.more summary:focus-visible { outline:3px solid #a27a8e; outline-offset:4px; }
+.overview a:focus-visible { outline:3px solid #a27a8e; outline-offset:4px; }
 @media(max-width:600px) {
  .overview { padding:0 0 14px; }
  .heading { flex-wrap:wrap; gap:12px; margin-bottom:22px; }
@@ -36,6 +30,5 @@
  .holiday small { font-size:10px; }
  .shortcuts { margin-top:20px; gap:6px 20px; }
  .shortcuts a { font-size:12px; }
- .more { margin-top:10px; }
 }
 @media(prefers-reduced-motion:no-preference) { .circle { transition:background .15s,border-color .15s; } }

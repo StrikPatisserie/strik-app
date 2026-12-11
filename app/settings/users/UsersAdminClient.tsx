@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { permissionGroups } from "./permissionGroups";
 import {
   createUserAction,
   deleteUserAction,
@@ -23,11 +24,6 @@ import {
   type UserProfile,
 } from "../../lib/supabase/types";
 import {
-  BAKERY_DEPARTMENT_PERMISSION_OPTIONS,
-  LOGISTICS_PERMISSION_OPTIONS,
-  SEASONAL_MENU_PERMISSION_OPTIONS,
-  VIERDAAGSE_PERMISSION_OPTIONS,
-  WINKEL_STORE_PERMISSION_OPTIONS,
   getDepartmentAccount,
   isDepartmentAccount,
   isWinkelIpadAccount,
@@ -72,8 +68,10 @@ const inputClass =
   "h-10 w-full rounded-md border border-[#ded8cf] bg-[#faf8f5] px-3 text-sm font-bold outline-none focus:border-[#1f4f35]";
 
 function RoleSelect({ defaultValue }: Readonly<{ defaultValue?: string }>) {
-  return (
+  const [role, setRole] = useState(defaultValue === "management" ? "manager" : defaultValue || "medewerker");
+  return (<>
     <select
+      onChange={event => setRole(event.target.value)}
       name="role"
       defaultValue={defaultValue === "management" ? "manager" : defaultValue || "medewerker"}
       className={inputClass}
@@ -84,7 +82,12 @@ function RoleSelect({ defaultValue }: Readonly<{ defaultValue?: string }>) {
         </option>
       ))}
     </select>
-  );
+    <small className="mt-1 block text-xs text-[#625a50]">{isFullAccessRole(role)
+      ? "Deze rol geeft toegang tot Management. Persoonsgebonden onderdelen hebben eigen rechten."
+      : role === "medewerker" ? "Kies hieronder de werkplekken die deze medewerker nodig heeft."
+      : "Deze rol geeft al toegang tot de bijbehorende werkplek."}</small>
+    </>);
+
 }
 
 function StoreSelect({
@@ -145,30 +148,6 @@ function PermissionGrid({
   );
 }
 
-const basePermissionOptions = PERMISSION_OPTIONS.filter(
-  (permission) =>
-    !["winkel.view", "ijs.view", "bakkerij.view"].includes(permission.id) &&
-    !permission.id.startsWith("stores.") &&
-    !BAKERY_DEPARTMENT_PERMISSION_OPTIONS.some(
-      (option) => option.id === permission.id
-    ) &&
-    !SEASONAL_MENU_PERMISSION_OPTIONS.some(
-      (option) => option.id === permission.id
-    ) &&
-    !VIERDAAGSE_PERMISSION_OPTIONS.some(
-      (option) => option.id === permission.id
-    ) &&
-    !LOGISTICS_PERMISSION_OPTIONS.some(
-      (option) => option.id === permission.id
-    ) &&
-    permission.id !== "bakkerij.data" &&
-    permission.id !== "bruidstaarten.view"
-);
-
-const extraFunctionOptions = PERMISSION_OPTIONS.filter((permission) =>
-  ["bruidstaarten.view", "bakkerij.data"].includes(permission.id)
-);
-
 function UserFields({ profile }: Readonly<{ profile?: UserProfile }>) {
   return (
     <>
@@ -189,19 +168,15 @@ function UserFields({ profile }: Readonly<{ profile?: UserProfile }>) {
             className={inputClass}
           />
         </Field>
-        <Field label="Rol (management alleen voor managers en admins)">
+        <Field label="Basisrol">
           <RoleSelect defaultValue={profile?.role} />
         </Field>
         <Field label="Winkel">
           <StoreSelect defaultValue={profile?.store} />
         </Field>
-        <Field label="Avatar URL">
-          <input
-            name="avatar_url"
-            defaultValue={profile?.avatar_url || ""}
-            className={inputClass}
-          />
-        </Field>
+        <details className="self-end text-xs"><summary className="cursor-pointer">Profielfoto wijzigen</summary>
+          <Field label="Link naar profielfoto"><input name="avatar_url" defaultValue={profile?.avatar_url || ""} className={inputClass} /></Field>
+        </details>
         <label className="flex h-10 items-center gap-2 self-end rounded-md border border-[#ded8cf] bg-white px-3 text-sm font-black text-[#4f4942]">
           <input
             name="active"
@@ -213,42 +188,12 @@ function UserFields({ profile }: Readonly<{ profile?: UserProfile }>) {
         </label>
       </div>
       <div className="grid gap-2">
-        <p className="text-[0.68rem] font-black uppercase tracking-normal text-[#7b7268]">
-          Rechten
-        </p>
-        <PermissionGrid
-          title="Extra toegang"
-          options={basePermissionOptions}
-          permissions={profile?.permissions}
-        />
-        <PermissionGrid
-          title="Seizoens menu"
-          options={SEASONAL_MENU_PERMISSION_OPTIONS}
-          permissions={profile?.permissions}
-        />
-        <PermissionGrid
-          title="Winkels zichtbaar"
-          description="Geen vinkjes betekent: winkel-account ziet standaard alle winkels. Zet je hier vinkjes, dan ziet diegene alleen die winkels."
-          options={WINKEL_STORE_PERMISSION_OPTIONS}
-          permissions={profile?.permissions}
-        />
-        <PermissionGrid
-          title="Bakkerij afdelingen"
-          description="Geen vinkjes betekent: bakkerij-account ziet beide afdelingen. Zet je hier vinkjes, dan ziet diegene alleen die afdelingen."
-          options={BAKERY_DEPARTMENT_PERMISSION_OPTIONS}
-          permissions={profile?.permissions}
-        />
-        <PermissionGrid
-          title="Logistiek"
-          description="Alleen aangevinkte gebruikers zien Logistiek als hoofdonderdeel."
-          options={LOGISTICS_PERMISSION_OPTIONS}
-          permissions={profile?.permissions}
-        />
-        <PermissionGrid
-          title="Extra functies"
-          options={extraFunctionOptions}
-          permissions={profile?.permissions}
-        />
+        <p className="text-sm font-bold">Persoonlijke rechten</p>
+        <p className="text-xs">De basisrol geeft toegang tot de eigen werkplek. Open een onderdeel voor extra toegang of een selectie van winkels en afdelingen.</p>
+        {permissionGroups.map(group => <PermissionGrid key={group.title}
+          title={group.title} description={group.description}
+          options={PERMISSION_OPTIONS.filter(option => group.ids.includes(option.id))}
+          permissions={profile?.permissions} />)}
       </div>
     </>
   );
@@ -523,14 +468,6 @@ function EditUserModal({
           <Message state={resetState} />
           <Message state={deleteState} />
         </div>
-        <form action={activeFormAction} className={`flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 ${profile.active ? "border-[#f1b8a8] bg-[#fff4ef]" : "border-[#c8dbc2] bg-[#f3faf0]"}`}>
-          <p className={`text-sm font-bold ${profile.active ? "text-[#9d332b]" : "text-[#1f4f35]"}`}>
-            {profile.active ? "Deactiveren blokkeert meteen de toegang; het account en de gegevens blijven bewaard." : "Controleer naam, e-mail, afdeling en winkel voordat je toegang geeft."}
-          </p>
-          <button type="submit" disabled={activePending || activeState.ok} className={`h-10 rounded-md px-4 text-sm font-black text-white disabled:opacity-60 ${profile.active ? "bg-[#a6332a]" : "bg-[#1f4f35]"}`}>
-              {activePending ? "Wijzigen..." : activeState.ok ? "Status gewijzigd" : profile.active ? "Gebruiker deactiveren" : "Toegang activeren"}
-            </button>
-        </form>
         <form action={updateFormAction} className="space-y-4">
           <UserFields profile={profile} />
           <div className="flex justify-end gap-2 border-t border-[#eee8df] pt-3">
@@ -549,6 +486,16 @@ function EditUserModal({
               {updatePending ? "Opslaan..." : "Opslaan"}
             </button>
           </div>
+        </form>
+        <details className="space-y-3">
+          <summary className="cursor-pointer text-sm font-bold">Wachtwoord en accountstatus</summary>
+        <form action={activeFormAction} className={`flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 ${profile.active ? "border-[#f1b8a8] bg-[#fff4ef]" : "border-[#c8dbc2] bg-[#f3faf0]"}`}>
+          <p className={`text-sm font-bold ${profile.active ? "text-[#9d332b]" : "text-[#1f4f35]"}`}>
+            {profile.active ? "Deactiveren blokkeert meteen de toegang; het account en de gegevens blijven bewaard." : "Controleer naam, e-mail, afdeling en winkel voordat je toegang geeft."}
+          </p>
+          <button type="submit" disabled={activePending || activeState.ok} className={`h-10 rounded-md px-4 text-sm font-black text-white disabled:opacity-60 ${profile.active ? "bg-[#a6332a]" : "bg-[#1f4f35]"}`}>
+              {activePending ? "Wijzigen..." : activeState.ok ? "Status gewijzigd" : profile.active ? "Gebruiker deactiveren" : "Toegang activeren"}
+            </button>
         </form>
         <div className="flex flex-wrap gap-2 border-t border-[#eee8df] pt-3">
           <form action={resetFormAction}>
@@ -583,6 +530,7 @@ function EditUserModal({
             </form>
           )}
         </div>
+        </details>
       </div>
     </Modal>
   );
@@ -749,7 +697,7 @@ export default function UsersAdminClient({
             />
           </label>
           <div className="flex flex-wrap shrink-0 rounded-md bg-[#f4f0ea] p-0.5" aria-label="Accountfilter">
-            <button type="button" onClick={() => setAccountFilter("managers")} aria-pressed={accountFilter === "managers"} className={`h-7 rounded px-2.5 text-[0.68rem] font-black ${accountFilter === "managers" ? "bg-white text-[#1f4f35] shadow-sm" : "text-[#7b7268]"}`}>Managers ({managerCount}) · 2-staps verplicht</button>
+            <button type="button" onClick={() => setAccountFilter("managers")} aria-pressed={accountFilter === "managers"} className={`h-7 rounded px-2.5 text-[0.68rem] font-black ${accountFilter === "managers" ? "bg-white text-[#1f4f35] shadow-sm" : "text-[#7b7268]"}`}>Managers ({managerCount})</button>
             <button
               type="button"
               onClick={() => setAccountFilter("all")}

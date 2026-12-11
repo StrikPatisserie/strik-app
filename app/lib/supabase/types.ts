@@ -77,6 +77,7 @@ export const PERMISSION_OPTIONS = [
   { id: "vierdaagse.kassa", label: "Vierdaagse kassa" },
   { id: "vierdaagse.productie", label: "Vierdaagse keuken / bediening" },
   { id: "sinterklaas.view", label: "Sinterklaas" },
+  { id: "kerst.view", label: "Kerst" },
   { id: "bakkerij.view", label: "Productie bekijken" },
   { id: "productie.manage", label: "Strak gepland: planning en werkrecepten beheren" },
   { id: "bakkerij.patisserie", label: "Bakkerij Patisserie" },

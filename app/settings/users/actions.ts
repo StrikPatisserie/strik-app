@@ -8,7 +8,8 @@ import {
   sendPasswordResetEmail,
 } from "../../lib/supabase/passwordReset";
 import { requireAdminProfile } from "../../lib/auth/session";
-import { PERMISSION_OPTIONS, USER_ROLES } from "../../lib/supabase/types";
+import { permissionGroups } from "./permissionGroups";
+import { USER_ROLES } from "../../lib/supabase/types";
 import { isFullAccessRole } from "../../lib/auth/access";
 import type { UserPermissions } from "../../lib/supabase/types";
 
@@ -25,11 +26,13 @@ function cleanEmail(value: FormDataEntryValue | null) {
   return cleanText(value).toLowerCase();
 }
 
+const editablePermissions = new Set(permissionGroups.flatMap(group => group.ids));
+
 function getPermissions(formData: FormData): UserPermissions {
   return formData
     .getAll("permissions")
     .map((permission) => cleanText(permission))
-    .filter(permission => PERMISSION_OPTIONS.some(option => option.id === permission))
+    .filter(permission => editablePermissions.has(permission))
     .reduce<UserPermissions>((permissions, permission) => {
       permissions[permission] = true;
       return permissions;
@@ -191,6 +194,11 @@ export async function updateUserProfileAction(
 
   try {
     const admin = createAdminClient();
+    const { data: existing, error: readError } = await admin.from("profiles").select("permissions").eq("id", userId).single();
+    if (readError) throw readError;
+    for (const [key, value] of Object.entries(existing.permissions ?? {})) {
+      if (!editablePermissions.has(key)) payload.permissions[key] = value;
+    }
     const { error } = await admin.auth.admin.updateUserById(userId, {
       email: payload.email,
       user_metadata: {

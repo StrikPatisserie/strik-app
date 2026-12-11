@@ -91,3 +91,85 @@ test('the bakery sees the Christmas B2B link and the shared page opens the Chris
   assert.equal(list[0].props.initialYear, '2026');
   assert.equal(list[0].props.canViewProduction, true);
 });
+
+test('management can select holidays, clear every tile and restore an unconfigured holiday', async () => {
+  const model = load('app/feestdagen/model.ts');
+  let saved = null;
+  let manager = true;
+  const store = {
+    readOperational: async () => saved,
+    saveOperational: async (key, previous, next, actor) => {
+      assert.equal(key, 'holiday_overview_visibility');
+      assert.equal(previous, saved?.revision ?? 0);
+      assert.equal(actor, 'manager');
+      saved = next;
+    },
+  };
+  const visibility = load('app/feestdagen/visibility.server.ts', {
+    'server-only': {}, './model': model, '../productie/operationalStore.server': store,
+  });
+  const actions = load('app/settings/app/actions.ts', {
+    '../../feestdagen/model': model, '../../feestdagen/visibility.server': visibility,
+    '../../productie/operationalStore.server': store, '../../productie/documents.server': {},
+    'next/cache': { revalidatePath() {} }, '../../featureVisibility': {},
+    '../../lib/supabase/admin': {}, '../../lib/auth/session': {
+      requireAdminProfile: async () => { if (!manager) throw Error('unauthorized'); return {id: 'manager'}; },
+    },
+  });
+  const overview = load('app/feestdagen/HolidayOverview.tsx', {
+    'next/link': { default: 'link' }, './model': model, './HolidayOverview.module.css': {default:{}},
+  }).default;
+  const editions = [{season:'kerst', year:2026, state:'active',config:{business:true,mailing:true}}];
+  async function links() {
+    const { ids } = await visibility.getHolidaySelection(editions, 2026);
+    const tree = overview({ids, editions, year:2026, years:[2026], manager, b2bSeasons:ids, mailingSeasons:ids});
+    return nodes(tree,n => n.props.href).map(n=>n.props.href);
+  }
+  assert.ok((await links()).includes('/feestdagen/kerst?jaar=2026'));
+  const form = new FormData();
+  form.set('revision','0');
+  assert.equal((await actions.saveHolidaySelection({},form)).ok,true);
+  assert.ok(!(await links()).some(href=>href.startsWith('/feestdagen/')));
+  form.set('revision','1');
+  form.append('holidays','pasen');
+  assert.equal((await actions.saveHolidaySelection({},form)).ok,true);
+  assert.ok((await links()).includes('/feestdagen/pasen/start?jaar=2026'));
+  manager=false;
+  assert.ok((await links()).includes('/feestdagen/pasen?jaar=2026'));
+  await assert.rejects(actions.saveHolidaySelection({},form), /unauthorized/);
+});
+
+test('editing individual holiday rights preserves unlisted account permissions', async () => {
+  const groups = load('app/settings/users/permissionGroups.ts');
+  const types = load('app/lib/supabase/types.ts');
+  const ids = groups.permissionGroups.flatMap(group => group.ids);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(ids.every(id => types.PERMISSION_OPTIONS.some(option => option.id === id)));
+  let updated;
+  const db = {
+    from: () => ({
+      select: () => ({ eq: () => ({ single: async () => ({data:{permissions:{
+        'bakkerij.data':true,'home.day_revenue':true,'sinterklaas.view':true,
+      }}}) }) }),
+      upsert: async row => { updated=row;return {}; },
+    }),
+    auth: {admin:{updateUserById:async () => ({})}},
+  };
+  const actions = load('app/settings/users/actions.ts', {
+    './permissionGroups': groups, '../../lib/supabase/types':types,
+    'next/cache': {revalidatePath(){}}, '../../lib/supabase/admin':{createAdminClient:()=>db},
+    '../../lib/supabase/config':{}, '../../lib/supabase/passwordReset':{}, '../../lib/auth/access':access,
+    '../../lib/auth/session':{requireAdminProfile:async()=>({id:'manager'})},
+  });
+  const form=new FormData();
+  form.set('email','shop@example.invalid');
+  form.set('active','on');
+  form.append('permissions','kerst.view');
+  form.append('permissions','arbitrary');
+  assert.equal((await actions.updateUserProfileAction('shop',{},form)).ok,true);
+  assert.equal(updated.permissions['kerst.view'],true);
+  assert.equal(updated.permissions['bakkerij.data'],true);
+  assert.equal(updated.permissions.arbitrary,undefined);
+  assert.equal(updated.permissions['sinterklaas.view'],undefined);
+  assert.equal(updated.permissions['home.day_revenue'],undefined);
+});
