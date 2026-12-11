@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { addOrder, applyCommand, configurationProblems, emptyConfig, emptyStore, inventory, matchesOrder, money, SHOPS, SLOTS, type Command, type OrderInput, type Order, type ShopConfig, type StoreState } from '../../oliebollenshop/model';
+import { addOrder, applyCommand, configurationProblems, emptyConfig, emptyStore, inventory, matchesOrder, money, reservedCrates, SHOPS, SLOTS, type Command, type OrderInput, type Order, type ShopConfig, type StoreState } from '../../oliebollenshop/model';
 import EditOrderForm from './EditOrderForm';
 import NewOrderEntry from './NewOrderEntry';
 import { editedStates } from '../../oliebollenshop/edits';
@@ -154,7 +154,10 @@ export default function OrderDesk({ year, previewOnly = false, previewStore, ini
       <div className={styles.pickupSummaryHeading}><h2>Nog mee te geven</h2><p>{activeOrders.length} {activeOrders.length === 1 ? 'bestelling' : 'bestellingen'} nog afhalen</p></div>
       <div className={styles.pickupProducts}>{totals.filter(t => t.product.active || t.ordered > 0).map(t => <article key={t.product.id} className={styles.pickupProduct} aria-label={t.product.name}>
         <h3>{shortProductName(t.product.id, t.product.name)}</h3>
-        <p className={styles.pickupRemaining}><strong>{t.reserved.toLocaleString('nl-NL')}</strong><span>stuks</span></p>
+        <div className={styles.pickupReservation}>
+          <p className={styles.pickupRemaining}><strong>{t.reserved.toLocaleString('nl-NL')}</strong><span>{t.reserved === 1 ? 'stuk' : 'stuks'}</span></p>
+          <CrateReservation productId={t.product.id} pieces={t.reserved} />
+        </div>
         <p className={styles.pickupOrdered}><span>Totaal besteld</span><b>{t.ordered.toLocaleString('nl-NL')}</b></p>
       </article>)}</div>
       <p className={styles.pickupSummaryNote}>Hele afhaaldag · inclusief gratis stuks</p>
@@ -202,8 +205,27 @@ export default function OrderDesk({ year, previewOnly = false, previewStore, ini
     {data.manager && dialog === 'settings' && draft && <Modal title="Oliebollenshop instellen" onClose={() => { if (!busy) setDialog(null); }}><p>Afhalen op 31 december, betalen in de winkel. Bestellen tot 30 december 20:00.</p><label className={styles.check}><input type="checkbox" checked={draft.enabled} onChange={e => setDraft({ ...draft, enabled: e.target.checked })} /> Online bestellen openzetten</label><div className={styles.settingsProducts}>{draft.products.map(p => <div key={p.id}><label><input type="checkbox" checked={p.active} onChange={e => setDraft({ ...draft, products: draft.products.map(x => x.id === p.id ? { ...x, active: e.target.checked } : x) })} />{p.name}</label><label>Prijs incl. btw<input aria-label={`Prijs ${p.name}`} type="number" step="0.01" min="0.01" value={p.priceCents === null ? '' : p.priceCents / 100} onChange={e => setDraft({ ...draft, products: draft.products.map(x => x.id === p.id ? { ...x, priceCents: e.target.value ? Math.round(Number(e.target.value) * 100) : null } : x) })} /></label></div>)}</div><p className={styles.small}>10 + 1 gratis geldt ook voor een mix van naturel en rozijnen. De gratis stuks worden apart getoond en meegeteld bij productie.</p>{configurationProblems(draft).map(p => <p key={p} className={shopStyles.error}>{p}</p>)}{error && <p className={shopStyles.error} role="alert">{error}</p>}{hasPending && <button onClick={() => { void mutate({ action: '' }, true).catch(() => undefined); }} disabled={busy}>Opnieuw controleren</button>}<button className={shopStyles.primary} disabled={!ready} onClick={() => run({ action: 'config', revision: data.config.revision, config: draft })}>Instellingen opslaan</button></Modal>}
   </div>;
 }
+function CrateReservation({ productId, pieces }: { productId: string; pieces: number }) {
+  const crates = reservedCrates(productId, pieces);
+  if (!crates) return null;
+  return <div className={styles.crateReservation} title={`${crates.capacity} stuks per krat`}>
+    <span>{crates.count.toLocaleString('nl-NL')} {crates.count === 1 ? 'krat' : 'kratten'} apart</span>
+    {crates.remainder > 0 && <small>{crates.remainder} van {crates.capacity} in {crates.count === 1 ? 'dit' : 'het laatste'} krat</small>}
+  </div>;
+}
+
 function StoreRows({ state, config }: { state: StoreState; config: ShopConfig }) {
-  return <><tr className={styles.shopRow}><th colSpan={4}>{SHOPS.find(s => s.id === state.store)?.name}</th></tr>{inventory(state, config.products).map(r => <tr key={r.id}><th>{r.name}</th><td>{r.ordered}{r.free > 0 && <small>incl. {r.free} gratis</small>}<small>{r.collected} meegegeven</small></td><td>{r.extra}</td><td><b>{r.total}</b></td></tr>)}</>;
+  return <>
+    <tr className={styles.shopRow}><th colSpan={4}>{SHOPS.find(s => s.id === state.store)?.name}</th></tr>
+    {inventory(state, config.products).map(r => <tr key={r.id}>
+      <th>{r.name}</th>
+      <td>{r.ordered}{r.free > 0 && <small>incl. {r.free} gratis</small>}
+        <small>{r.collected} meegegeven</small>
+        <CrateReservation productId={r.id} pieces={r.reserved} />
+      </td>
+      <td>{r.extra}</td><td><b>{r.total}</b></td>
+    </tr>)}
+  </>;
 }
 
 function shortProductName(id: string, fallback: string) {

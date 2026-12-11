@@ -79,9 +79,14 @@
 .pickupSummaryHeading h2{font-size:18px;font-weight:800;line-height:1.4}
 .pickupSummaryHeading p{font-size:12px;line-height:1.5;color:#4f614c}
 .pickupProducts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.pickupProduct{min-width:0;background:#fff;border:1px solid #e1ddd5;border-top:4px solid #fed500;border-radius:10px;overflow:hidden}
+.pickupProduct{display:flex;flex-direction:column;min-width:0;background:#fff;border:1px solid #e1ddd5;border-top:4px solid #fed500;border-radius:10px;overflow:hidden}
 .pickupProduct h3{font-size:14px;font-weight:700;line-height:1.4;padding:12px 18px 0}
-.pickupRemaining{display:flex;align-items:baseline;gap:8px;padding:3px 18px 14px;font-variant-numeric:tabular-nums}
+.pickupReservation{flex:1;padding:3px 18px 12px}
+.pickupRemaining{display:flex;align-items:baseline;gap:8px;font-variant-numeric:tabular-nums}
+.crateReservation{color:#4f614c;font-size:13px;font-variant-numeric:tabular-nums;line-height:1.4}
+.crateReservation span{font-weight:700}
+.crateReservation small{display:block;font-size:.9em}
+.tableScroll .crateReservation{margin-top:3px;font-size:11px}
 .pickupRemaining strong{font-size:48px;font-weight:800;letter-spacing:-.03em;line-height:1.15}
 .pickupRemaining span{font-size:12px;color:#6b6259}
 .pickupOrdered{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:9px 18px;background:#edf1e8;border-top:1px solid #d4d9cd;color:#4f614c;font-size:12px;line-height:1.5}
@@ -89,3 +94,8 @@
 .pickupSummaryNote{font-size:11px;line-height:1.5;color:#4f614c;margin-top:6px}
 @media(max-width:600px){.pickupSummary{margin-bottom:20px}.pickupSummaryHeading{align-items:flex-start;gap:8px}.pickupSummaryHeading h2{font-size:16px}.pickupSummaryHeading p{font-size:11px;text-align:right}.pickupProducts{gap:7px}.pickupProduct h3{font-size:11px;padding:10px 8px 0;min-height:40px;display:flex;align-items:flex-start}.pickupRemaining{padding:0 8px 10px;gap:3px;flex-wrap:wrap}.pickupRemaining strong{font-size:36px}.pickupRemaining span{font-size:10px}.pickupOrdered{padding:7px 8px;display:grid;gap:0;font-size:10px}.pickupOrdered b{font-size:15px}.pickupSummaryNote{font-size:10px}}
 @media print{.pickupSummary{display:none!important}}
+@media(max-width:600px){
+  .pickupReservation{padding:0 8px 9px}
+  .pickupReservation .pickupRemaining{padding:0}
+  .crateReservation{font-size:12px}
+}

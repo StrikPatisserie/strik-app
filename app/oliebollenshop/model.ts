@@ -125,6 +125,18 @@ export function pricedLines(input: Pick<OrderInput, 'quantities' | 'bonusProduct
   }
   return lines;
 }
+const crateCapacities: Readonly<Partial<Record<string, number>>> = {
+  naturel: 60,
+  rozijnen: 60,
+  appelbeignet: 90,
+};
+
+export function reservedCrates(productId: string, reservedPieces: number) {
+  const capacity = crateCapacities[productId];
+  if (!capacity) return null;
+  return { count: Math.ceil(reservedPieces / capacity), remainder: reservedPieces % capacity, capacity };
+}
+
 export function inventory(state: StoreState, products: Product[]) {
   const names = new Map(products.map(p => [p.id, p.name]));
   state.orders.forEach(o => o.lines.forEach(l => { if (!names.has(l.productId)) names.set(l.productId, l.name); }));

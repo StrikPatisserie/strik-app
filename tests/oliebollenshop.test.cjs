@@ -40,6 +40,17 @@ test('customer can choose the free other flavour; 9 gives none; 30 gives 3', () 
     if (free) assert.equal(lines.find(l => l.productId === 'rozijnen').paidQuantity, 0);
   }
 });
+test('reserve whole crates per product from uncollected physical pieces, including the partially filled crate', () => {
+  for (const [product, capacity] of [['naturel', 60], ['rozijnen', 60], ['appelbeignet', 90]]) {
+    for (const [pieces, count, remainder] of [[0, 0, 0], [1, 1, 1], [capacity, 1, 0], [capacity + 1, 2, 1], [capacity * 2, 2, 0]]) {
+      const crates = m.reservedCrates(product, pieces);
+      assert.equal(crates.count, count);
+      assert.equal(crates.remainder, remainder);
+      assert.equal(crates.capacity, capacity);
+    }
+  }
+  assert.equal(m.reservedCrates('ander-product', 100), null);
+});
 test('extra shop stock is additive to orders and replacing 100 by 120 adds only 20', () => {
   let s = orderState(); const change = (n) => { s = m.applyCommand(s, { kind: 'extra', revision: s.revision, quantities: { naturel: n } }, config(), randomUUID(), at, 'Store'); };
   change(100); assert.equal(m.inventory(s, config().products).find(r => r.id === 'naturel').total, 105);
