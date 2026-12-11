@@ -1,3 +1,4 @@
+import { cakeArticle, cakeSize } from "../../../productie/cakeFormats";
 import type { SalesProduct } from "./forecast";
 
 export const usableSalesArticle = (code: string) => !!code && code !== "-" && code !== "9999999999";
@@ -12,9 +13,13 @@ export function salesArticleCodes(product: SalesProduct): string[] {
   return [...new Set(codes.map(code => code.trim()))];
 }
 
-// Verified on the 2026 dispatch receipts. The 2025 debtor report uses different suffixes.
-export function dispatchSubcode2026(product: SalesProduct): string | undefined {
-  if (product.cashCode !== "20100" || product.members || product.combinedFlan) return;
-  if (product.name === "Red Velvet · 6–8p" && product.salesVariant === "6–8p") return "686";
-  if (product.name === "Red Velvet · 10–12p" && product.salesVariant === "10–12p") return "687";
+/** Only an explicit forecast format can claim a receipt variant. An unsized
+ * sibling or a historical group never receives the parent's total as well. */
+export function forecastCakeSizes(product: SalesProduct): string[] {
+  if (!cakeArticle(product.cashCode)) return [];
+  if (product.combinedFlan && salesArticleCodes(product).length === 1) return ["10-12", "14", "cut14"];
+  if (product.members) return [];
+  const label = product.name.split(" · ").at(-1);
+  const size = cakeSize(label && label !== product.name ? label : product.salesVariant || "");
+  return size ? [size] : [];
 }

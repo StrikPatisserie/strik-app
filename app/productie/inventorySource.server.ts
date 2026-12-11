@@ -5,6 +5,13 @@ import {readOperational,saveOperational} from "./operationalStore.server";
 import {dispatchDay,dispatchDaysFromBatches,mergeDispatchDays,DISPATCH_PREFIX,type DispatchDay} from "./inventory";
 import type {LogisticsBatch} from "../bakkerij/logistiek/logisticsTypes";
 import {ProductionStoreError} from "./documents.server";
+import { matchStrikArticle } from "../lib/strikArticles";
+import { cakeArticle, printedCakeSize } from "./cakeFormats";
+function receiptSize(article: string, description: string) {
+ if (!cakeArticle(article)) return;
+ const matched = matchStrikArticle(article);
+ if (matched?.article.newNumber === article) return printedCakeSize(description, matched.article.name);
+}
 type DispatchArchive={revision:number;days:DispatchDay[]};
 
 export async function inventoryDispatchDays(){
@@ -15,13 +22,13 @@ export async function inventoryDispatchDays(){
  if(archive.error)throw new ProductionStoreError("De uitgiftehistorie is niet bereikbaar.");
  const days=(archive.data||[]).flatMap(row=>(row.value as unknown as DispatchArchive).days);
  if(days.some(day=>!day||!Array.isArray(day.lines))||!Array.isArray(recent.batches))throw new ProductionStoreError("De bonnenbron moet worden gecontroleerd.");
- return mergeDispatchDays(days,dispatchDaysFromBatches(recent.batches));
+ return mergeDispatchDays(days,dispatchDaysFromBatches(recent.batches, receiptSize));
 }
 /** Replace a day snapshot, never increment it. Reimports/corrections cannot
  * double-count, and aggregates survive the logistics screen's 80-batch limit.
  * No customer names, addresses, mail content or prices enter this archive. */
 export async function archiveInventoryDispatch(batch:LogisticsBatch){
- const day=dispatchDay(batch);if(!day)return;
+ const day=dispatchDay(batch, receiptSize);if(!day)return;
  await archiveInventoryDays([day]);
 }
 export async function archiveInventoryDays(incoming:DispatchDay[]){

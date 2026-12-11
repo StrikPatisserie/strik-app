@@ -1,7 +1,8 @@
 import { preparationProposal } from "../../../productie/recipePlanning";
 import type { DemoRecipe, DepartmentId, ItemUnit, PreviewState } from "../../../productie/planning";
 import type { StockCategory } from "./assortment";
-import { dispatchSubcode2026, salesArticleCodes, usableSalesArticle } from "./salesArticles";
+import { forecastCakeSizes, salesArticleCodes, usableSalesArticle } from "./salesArticles";
+import { cakeSizesOverlap } from "../../../productie/cakeFormats";
 import { christmasCakeVariant, hiddenStockProduct } from "./christmasCakes";
 
 export type SalesProduct = {
@@ -16,7 +17,7 @@ export type SalesProduct = {
   overviewSubtitle?: string;
   searchNames?: string[];
   articleAmbiguous?: boolean;
-  dispatchSubcode?: string;
+  dispatchSizes?: string[];
   members?: SalesProduct[];
   combinedFlan?: { cashCodes: string[] };
   debtorSources?: { code: string; subcode: string; name: string; quantity: number; row: number }[];
@@ -94,7 +95,7 @@ export function productFor2026(product: SalesProduct, choice: ProductChoice): Sa
   if (adjustment.name2026 === product.name && adjustment.cashCode2026 && !product.members && !product.combinedFlan) {
     return { ...product, cashCode: adjustment.cashCode2026, articleAmbiguous: false };
   }
-  return { ...product, name: adjustment.name2026, cashCode: adjustment.cashCode2026 || "", members: undefined, combinedFlan: undefined, unitsPerSale: undefined, quantityLabel: undefined, overviewSubtitle: undefined,
+  return { ...product, name: adjustment.name2026, salesVariant: undefined, cashCode: adjustment.cashCode2026 || "", members: undefined, combinedFlan: undefined, unitsPerSale: undefined, quantityLabel: undefined, overviewSubtitle: undefined,
     articleAmbiguous: !adjustment.cashCode2026, searchNames: [...(product.searchNames || []), product.name] };
 }
 
@@ -117,17 +118,26 @@ export function mappedProductsFor2026(products: SalesProduct[], choices: Record<
     if (period === null || period <= 0) continue;
     for (const code of salesArticleCodes(product).filter(usableSalesArticle)) counts.set(code, (counts.get(code) || 0) + 1);
   }
-  return mapped.map((product, index) => {
-    const ambiguous = salesArticleCodes(product).some(code => (counts.get(code) || 0) > 1);
-    const subcode = dispatchSubcode2026(product);
-    if (subcode) {
-      const overlaps = mapped.some((other, otherIndex) => otherIndex !== index
-        && !hiddenStockProduct(other, choices[other.id]) && articles[otherIndex].includes(product.cashCode)
-        && (!dispatchSubcode2026(other) || dispatchSubcode2026(other) === subcode));
-      // The parent stock article still covers both sizes. Only dispatch is split.
-      return { ...product, articleAmbiguous: true, dispatchSubcode: overlaps ? undefined : subcode };
+  const sizes = mapped.map(forecastCakeSizes);
+  const byArticle = new Map<string, number[]>();
+  articles.forEach((codes, index) => {
+    for (const code of codes) {
+      const indices = byArticle.get(code) ?? [];
+      indices.push(index);
+      byArticle.set(code, indices);
     }
-    return ambiguous ? { ...product, articleAmbiguous: true } : product;
+  });
+  return mapped.map((product, index) => {
+    const ambiguous = articles[index].some(code => (counts.get(code) || 0) > 1);
+    const family = byArticle.get(product.cashCode) ?? [];
+    const siblings = family.filter(i => i !== index && !hiddenStockProduct(mapped[i], choices[mapped[i].id]));
+    if (sizes[index].length && (product.articleAmbiguous || family.length > 1)) {
+      const overlaps = siblings.some(i => sizes[i].some(other => sizes[index].some(size =>
+        cakeSizesOverlap(size, other))));
+      return { ...product, articleAmbiguous: true, dispatchSizes: overlaps ? undefined : sizes[index] };
+    }
+    const sharesSizedArticle = siblings.some(i => sizes[i].length > 0);
+    return ambiguous || sharesSizedArticle ? { ...product, articleAmbiguous: true } : product;
   });
 }
 

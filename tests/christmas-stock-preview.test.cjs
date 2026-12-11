@@ -17,9 +17,11 @@ function load(file, imports = {}, globals = {}) {
 const planning = load('app/productie/planning.ts');
 const materials = load('app/productie/materialPlanning.ts', { './planning': planning });
 const expansion = load('app/productie/recipePlanning.ts', { './planning': planning, './materialPlanning': materials });
-const salesArticles = load('app/preview/productie/kerstvoorraad/salesArticles.ts');
+const cakeFormats = load('app/productie/cakeFormats.ts');
+const cakeImports = { '../../../productie/cakeFormats': cakeFormats };
+const salesArticles = load('app/preview/productie/kerstvoorraad/salesArticles.ts', cakeImports);
 const christmasCakes = load('app/preview/productie/kerstvoorraad/christmasCakes.ts');
-const forecast = load('app/preview/productie/kerstvoorraad/forecast.ts', { '../../../productie/recipePlanning': expansion, './salesArticles': salesArticles, './christmasCakes': christmasCakes });
+const forecast = load('app/preview/productie/kerstvoorraad/forecast.ts', { ...cakeImports, '../../../productie/recipePlanning': expansion, './salesArticles': salesArticles, './christmasCakes': christmasCakes });
 const examples = load('app/preview/productie/kerstvoorraad/examples.ts', { './forecast': forecast });
 const inventory = load('app/productie/inventory.ts', { './planning': planning });
 const variants = load('app/preview/productie/kerstvoorraad/variants.ts');
@@ -27,7 +29,7 @@ const petitProducts = load('app/preview/productie/kerstvoorraad/petitProducts.ts
 const assortment = load('app/preview/productie/kerstvoorraad/assortment.ts', { './forecast': forecast, './variants': variants, './petitProducts': petitProducts, './christmasCakes': christmasCakes });
 const assorted = load('app/preview/productie/kerstvoorraad/assortedPastries.ts');
 const flans = load('app/preview/productie/kerstvoorraad/flanVariants.ts');
-const campaign = load('app/preview/productie/kerstvoorraad/campaignNeed.ts', { '../../../productie/planning': planning, '../../../productie/inventory': inventory, './assortedPastries': assorted, './salesArticles': salesArticles });
+const campaign = load('app/preview/productie/kerstvoorraad/campaignNeed.ts', { ...cakeImports, '../../../productie/planning': planning, '../../../productie/inventory': inventory, './assortedPastries': assorted, './salesArticles': salesArticles });
 
 test('dispatch pace compares like dates and reserves the product-specific Christmas week', () => {
   const pace = (through, issued, season = 1902, week = 338) =>
@@ -1723,4 +1725,50 @@ test('Red Velvet uses the printed 2026 receipt suffix for each size and keeps th
   assert.equal(campaign.remainingNeed(small,167,campaignReceipts([old]),'2026-12-12').issued,null);
   const [duplicate] = forecast.mappedProductsFor2026([...originals,{...originals[0],id:'another'}],{},10);
   assert.equal(calculate(duplicate).issued,null);
+});
+
+test('current receipts split multiple cake families, horeca sizes, returns and whole sliced flans', () => {
+  const size = (code, name, size) => ({...product(code+name+size),cashCode:code,name:name+' · '+size,salesVariant:size});
+  const frambo = [size('20101','Framboyant','6–8p'),size('20101','Framboyant','10–12p')];
+  const brown = [size('20102','Brownie Salty Caramel','6–8p'),size('20102','Brownie Salty Caramel','10–12p')];
+  const flanRows = ['8p','10–12p','gesneden 14 punten'].map(v=>size('30103','Kersenvlaai',v));
+  const rows = forecast.mappedProductsFor2026([...frambo,...brown,...flans.combineLargeFlans(flanRows)],{},10);
+  const receipts = campaignReceipts([{...receiptDay('2026-11-16',0),lines:[
+    {article:'20101',description:'',quantity:7,subcodes:{'686':3,'689':5,'690':-1}},
+    {article:'20102.686',description:'',quantity:2},
+    {article:'30103',description:'',quantity:15,subcodes:{'201':3,'202':7,'026':5}},
+  ]}]);
+  assert.deepEqual(Array.from(rows,r=>campaign.remainingNeed(r,100,receipts,'2026-11-17').issued),[3,4,2,0,3,12]);
+  const unknown = {...receipts, days:[{...receipts.days[0],lines:[{article:'20101',description:'',quantity:2,subcodes:{'999':2}}]}]};
+  assert.match(campaign.remainingNeed(rows[0],100,unknown,'2026-11-17').note,/20101\.999/);
+});
+
+test('a newly printed subcode uses the size next to its catalog title; conflicting receipts or duplicate forecasts need review', () => {
+  const productRows = ['6–8p','10–12p'].map(v=>({...product(v),cashCode:'20301',name:'Appel Kruimeltaart · '+v,salesVariant:v}));
+  const [small,large] = forecast.mappedProductsFor2026(productRows,{},10);
+  const sizeFor = (parent,desc) => parent === '20301' ? cakeFormats.printedCakeSize(desc,'Appel Kruimeltaart') : undefined;
+  const batch = (date,desc) => ({date,importedAt:date+'T12:00:00Z',status:'definitief',receipts:[{id:'one',lines:[
+    {articleNumber:'20301.012',quantity:'4',description:desc},
+  ]}]});
+  const first = inventory.dispatchDay(batch('2026-11-16','Appel Kruimeltaart 6-8 pers.'),sizeFor);
+  const second = inventory.dispatchDay(batch('2026-11-17','Appel Kruimeltaart 10-12 pers.'),sizeFor);
+  assert.equal(first.lines[0].subcodeSizes['012'],'6-8');
+  assert.equal(sizeFor('20301','Appel Kruimeltaart voor feestje 6-8 personen'),undefined);
+  const calc = (p,days) => campaign.remainingNeed(p,30,campaignReceipts(days),'2026-11-18');
+  assert.equal(calc(small,[first]).issued,4);
+  assert.equal(calc(large,[first]).issued,0);
+  assert.equal(calc(small,[first,second]).issued,null);
+  assert.equal(calc(small,[second,first]).issued,null);
+  const duplicated=forecast.mappedProductsFor2026([...productRows,{...productRows[0],id:'copy'}],{},10);
+  assert.equal(calc(duplicated[0],[first]).issued,null);
+  assert.equal(calc(duplicated[1],[first]).issued,0);
+});
+
+test('conflicting printed and noted suffixes cannot reappear as a trusted dotted cake article', () => {
+  const productRows = ['6–8p','10–12p'].map(v=>({...product(v),cashCode:'20101',name:'Framboyant · '+v,salesVariant:v}));
+  const [small] = forecast.mappedProductsFor2026(productRows,{},10);
+  const day = inventory.dispatchDay({status:'definitief',date:'2026-11-16',importedAt:'2026-11-16T18:00:00Z',receipts:[{id:'one',
+    lines:[{articleNumber:'20101.686',note:'Subcode 689',description:'Framboyant',quantity:'2'}]}]});
+  assert.equal(day.lines[0].article,'20101');
+  assert.equal(campaign.remainingNeed(small,100,campaignReceipts([day]),'2026-11-17').issued,null);
 });

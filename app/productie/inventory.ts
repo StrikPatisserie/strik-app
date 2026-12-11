@@ -1,6 +1,6 @@
 import {addDays,mondayOf,weekNumber,productionUnit,type Item,type PreviewState} from "./planning";
 import type {LogisticsBatch, LogisticsReceiptLine} from "../bakkerij/logistiek/logisticsTypes";
-export type DispatchDay={date:string;importedAt:string;lines:{article:string;description:string;quantity:number;subcodes?:Record<string,number>}[];unknownLines:number};
+export type DispatchDay={date:string;importedAt:string;lines:{article:string;description:string;quantity:number;subcodes?:Record<string,number>;subcodeSizes?:Record<string,string>}[];unknownLines:number};
 export type InventoryCount={id:string;itemId:string;unit:string;date:string;quantity:number;who:string;actorId:string;at:string;stockUse?:{taskId:string;countedQuantity:number;quantity:number}};
 export type InventoryLink={itemId:string;article:string;factor:number;leadDays:number;unit:string};
 export type InventoryState={revision:number;counts:InventoryCount[];links:InventoryLink[];actions:string[]};
@@ -55,7 +55,7 @@ function dispatchReceiptLines(lines: LogisticsReceiptLine[]) {
   return lines.filter((_, index) => !copies.has(index));
 }
 
-export function dispatchDay(batch:LogisticsBatch):DispatchDay|null{
+export function dispatchDay(batch:LogisticsBatch, sizeFor?: (article:string, description:string)=>string|undefined):DispatchDay|null{
  if(batch.status!=="definitief")return null;
  validDate(batch.date);
  const lines=new Map<string,DispatchDay["lines"][number]>(),seen=new Set<string>();let unknownLines=0;
@@ -63,7 +63,9 @@ export function dispatchDay(batch:LogisticsBatch):DispatchDay|null{
   const identity=receipt.receiptNumber||receipt.id;
   if(!identity||seen.has(identity))continue;seen.add(identity);
   for(const line of dispatchReceiptLines(receipt.lines)){
-   const article=articleKey(line.catalogArticleNumber||line.articleNumber||"");
+   const key = articleKey(line.catalogArticleNumber || line.articleNumber || "");
+   // Keep size-specific cake lines together even if no catalog lookup was saved.
+   const article = key.match(/^((?:20|25|30)\d{3})\.[A-Z0-9]{1,8}$/)?.[1] ?? key;
    const raw=line.quantity.trim().replace(/\s/g,"");
    // Parser quantities use a decimal comma; do not guess at ambiguous 1.000.
    const value=/^-?\d+(?:[.,]\d+)?$/.test(raw)&&!/^\d{1,3}(?:\.\d{3})+$/.test(raw)?Number(raw.replace(",",".")):NaN;
@@ -78,7 +80,14 @@ export function dispatchDay(batch:LogisticsBatch):DispatchDay|null{
    if (subcode && parent === article && (!previous || previous.subcodes)) {
      total.subcodes ??= {};
      total.subcodes[subcode] = round((total.subcodes[subcode] ?? 0) + value);
+     const size = parent && sizeFor?.(parent, line.description);
+     if (size) {
+       total.subcodeSizes ??= {};
+       const seenSize = total.subcodeSizes[subcode];
+       total.subcodeSizes[subcode] = seenSize && seenSize !== size ? "conflict" : size;
+     }
    } else {
+     delete total.subcodeSizes;
      // Keep a breakdown only if every contributing row identifies its variant.
      delete total.subcodes;
    }
@@ -94,8 +103,8 @@ export function mergeDispatchDays(current:DispatchDay[],incoming:DispatchDay[]){
  for(const day of incoming){const old=days.get(day.date);if(!old||day.importedAt>=old.importedAt)days.set(day.date,day);}
  return [...days.values()].sort((a,b)=>a.date.localeCompare(b.date));
 }
-export function dispatchDaysFromBatches(batches:LogisticsBatch[]){
- const days:DispatchDay[]=[];for(const batch of batches){const day=dispatchDay(batch);if(day)days.push(day);}return mergeDispatchDays([],days);
+export function dispatchDaysFromBatches(batches:LogisticsBatch[], sizeFor?: Parameters<typeof dispatchDay>[1]){
+ const days:DispatchDay[]=[];for(const batch of batches){const day=dispatchDay(batch, sizeFor);if(day)days.push(day);}return mergeDispatchDays([],days);
 }
 export type InventoryCommand={kind:"count";date:string;who:string;entries:{itemId:string;quantity:number}[]}|{kind:"link";itemId:string;article:string;factor:number;leadDays:number};
 export function applyInventory(state:InventoryState,command:InventoryCommand,items:Item[],actorId:string,actionId:string,now:string,today:string):InventoryState{
