@@ -142,7 +142,7 @@ export default async function Home() {
             {!hasFullAccess(profile) && canViewOrders(profile) && <BestellijstLink />}
             {canReceiveLentEmballage(profile) && <LentEmballageNotice />}
             {canViewHomeDayRevenue(profile) && <HomeDayRevenue />}
-            {hasFullAccess(profile) && <Suspense fallback={null}><WeeklyReportCard compact /></Suspense>}
+            {hasFullAccess(profile) && ["roos@strik-patisserie.nl", "feline@strik-patisserie.nl"].includes(profile?.email?.trim().toLowerCase() ?? "") && <Suspense fallback={null}><WeeklyReportCard /></Suspense>}
           </div>
 
           <div className="relative hidden justify-center lg:flex">
