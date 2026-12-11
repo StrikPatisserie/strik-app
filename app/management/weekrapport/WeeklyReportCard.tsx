@@ -1,3 +1,5 @@
+import { readOperational } from "../../productie/operationalStore.server";
+import { cashWeekKey, type CashWeek } from "./cashIt";
 import { addDays, weekLabel } from "../../productie/planning";
 import { getIsoWeek } from "../revenueData";
 import { latestWeekReport } from "./report.server";
@@ -22,6 +24,7 @@ export default async function WeeklyReportCard() {
     return <p role="status" className="my-3 rounded-xl bg-[#fffaf0] p-3 text-sm">Het weekrapport is tijdelijk niet beschikbaar.</p>;
   }
   const { start, shops, products } = report;
+  const cash = (await Promise.all(shops.map(row => readOperational<CashWeek|null>(cashWeekKey(start,row.shop),null)))).filter((week): week is CashWeek => week !== null);
   const complete = shops.every(row => row.missing.length === 0);
   const known = shops.some(row => row.amount !== null);
   const sum = known ? shops.reduce((total, row) => total + (row.amount ?? 0), 0) : null;
@@ -49,7 +52,12 @@ export default async function WeeklyReportCard() {
         </ul>
       </div>
       <details className="mt-3 border-t border-[#c3d3bc] pt-2">
-        <summary className="cursor-pointer text-xs font-semibold">Jaarvergelijking en uitleveringen</summary>
+        <summary className="cursor-pointer text-xs font-semibold">Winkelverkopen en jaarvergelijking</summary>
+      {cash.length>0 && <div className="mt-3 space-y-2"><strong className="text-sm">Cash-it · verkocht per winkel</strong>
+        {cash.map(week => <details key={week.shop} className="rounded-lg bg-white px-3 py-2 text-sm"><summary className="cursor-pointer font-semibold">{week.shop} · Top 50</summary>
+          {(["stuks","gram"] as const).map(unit=><div key={unit}><p className="mt-2 text-xs font-bold">{unit==="stuks"?"Verkochte aantallen":"Gewogen verkoop (gram)"}</p>
+            <ol className="list-decimal pl-5">{week.items.filter(i=>i.unit===unit && i.quantity>0 && !/^(?:Tasje |Fooi |Strik Kadobon)/i.test(i.name)).sort((a,b)=>b.quantity-a.quantity||a.name.localeCompare(b.name,"nl")).slice(0,50).map(i=><li key={i.article+i.name}><span className="flex justify-between gap-2"><span>{i.name}</span><b>{numbers.format(i.quantity)}</b></span></li>)}</ol></div>)}
+        </details>)}</div>}
       <div className="mt-4 grid items-start gap-4 grid-cols-1">
         <div>
           <table className="w-full text-left text-xs tabular-nums sm:text-sm">

@@ -1,0 +1,27 @@
+import type { RevenueShop } from "../revenueData";
+
+export type CashItem = {article:string; name:string; quantity:number; unit:"stuks"|"gram"};
+export type CashWeek = {revision:number; printed:string; shop:RevenueShop; start:string; items:CashItem[]};
+const shops:Record<string,RevenueShop>={ZIEK:"Ziekerstraat",ZIEKERSTRAAT:"Ziekerstraat",HEY:"Heyendaal",HEYENDAAL:"Heyendaal",HEYENDAALSEWEG:"Heyendaal",DAALS:"Daalseweg",DAAL:"Daalseweg",DAALSEWEG:"Daalseweg",LENT:"Lent"};
+const months="januari februari maart april mei juni juli augustus september oktober november december".split(" ");
+export function parseCashWeek(text:string):CashWeek {
+  const title=text.match(/^omzet artikel\s+(\S+)/im);
+  const shop=shops[title?.[1].toUpperCase() || ""];
+  const period=text.match(/Datum levering\s+(\d\d)\/(\d\d)\/(\d{4}) t\/m (\d\d)\/(\d\d)\/(\d{4})/i);
+  const location=text.match(/Locatie\s+(\d+) t\/m (\d+)/i);
+  const stamp=text.match(/Afdrukdatum:\s*(\d{1,2}) (\w+) (\d{4}) (\d\d:\d\d:\d\d)/i);
+  if(!shop||!period||!location||location[1]!==location[2]||!stamp||!months.includes(stamp[2].toLowerCase()))throw Error("Onbekend filiaal, periode of afdrukdatum.");
+  const start=period[3]+"-"+period[2]+"-"+period[1], end=period[6]+"-"+period[5]+"-"+period[4];
+  if(new Date(start).getUTCDay()!==1 || Date.parse(end)-Date.parse(start)!==6*86400000)throw Error("Verwacht een volledige maandag-zondagweek.");
+  const printed=[stamp[3],String(months.indexOf(stamp[2].toLowerCase())+1).padStart(2,"0"),stamp[1].padStart(2,"0")].join("-")+"T"+stamp[4];
+  const items:CashItem[]=[];
+  for(const line of text.split(/\r?\n/)){
+    if(!/^\d/.test(line)||/\bTotaal\s*$/i.test(line))continue;
+    const match=line.match(/^(\d+(?:\.\d+)?)\s*(.+?)\s+(-?[\d.]+(?:,\d+)?)\s+(gram\s+)?€\s*[-\d.,]+\s+(gram\s+)?€\s*[-\d.,]+\s*$/i);
+    if(!match)throw Error("Onbekende artikelregel.");
+    items.push({article:match[1],name:match[2].trim(),quantity:Number(match[3].replace(/\./g,"").replace(",",".")),unit:match[4]||match[5]?"gram":"stuks"});
+  }
+  if(!items.length||!text.match(/\bTotaal\s*$/im)||new Set(items.map(i=>i.article+"|"+i.name)).size!==items.length)throw Error("Onvolledig of dubbel artikeloverzicht.");
+  return {shop,start,printed,items,revision:1};
+}
+export function cashWeekKey(start:string,shop:RevenueShop){return "cash_it_week_"+start+"_"+shop.toLowerCase();}
