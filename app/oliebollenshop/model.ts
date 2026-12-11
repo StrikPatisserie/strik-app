@@ -162,8 +162,12 @@ const crateCapacities = new Map<string, number>([
   ['appelbeignet', 90],
 ]);
 
+export function piecesPerCrate(productId: string) {
+  return crateCapacities.get(productId) ?? null;
+}
+
 export function estimatedReservedCrates(productId: string, reservedPieces: number) {
-  const capacity = crateCapacities.get(productId);
+  const capacity = piecesPerCrate(productId);
   if (!capacity) return null;
   if (reservedPieces === 0) return 0;
   if (reservedPieces <= capacity) return 1;

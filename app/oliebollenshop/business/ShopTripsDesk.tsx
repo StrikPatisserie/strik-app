@@ -3,15 +3,21 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { estimatedReservedCrates, pickupDateLabel } from '../model';
+import { pickupDateLabel, piecesPerCrate } from '../model';
 import { saveShopTrip } from './shopTripActions';
 import { looseStock, tripRows, type TripBook, type TripChange, type TripDemand } from './shopTrips';
 import styles from './business.module.css';
 
-function crates(product: string, pieces: number) {
-  const count = estimatedReservedCrates(product, pieces);
-  if (!count) return null;
-  return '± ' + count.toLocaleString('nl-NL') + (count > 1 && Number.isInteger(count) ? ' kratten' : ' krat');
+function crateLabel(count: number) {
+  return count.toLocaleString('nl-NL') + (count === 1 ? ' krat' : ' kratten');
+}
+function handoffLabel(entry: { quantity: number; crates?: number }) {
+  const pieces = entry.quantity.toLocaleString('nl-NL') + ' stuks';
+  return entry.crates === undefined ? pieces : crateLabel(entry.crates) + ' (' + pieces + ')';
+}
+function registeredCrates(crates: number, legacyPieces: number) {
+  if (!crates) return null;
+  return <small>{crateLabel(crates)}{legacyPieces > 0 && ' + ' + legacyPieces + ' stuks'}</small>;
 }
 
 export default function ShopTripsDesk({ year, dates, demand, initial }: {
@@ -34,9 +40,16 @@ export default function ShopTripsDesk({ year, dates, demand, initial }: {
   const window = demand.windows.find(w => w.start === selectedStart) ?? demand.windows[0];
   const rows = tripRows(demand, book, product?.id ?? '', window.start);
   const selected = rows.find(row => row.shop.id === shopId)!;
+  const capacity = piecesPerCrate(product?.id ?? '');
+  const maxCrates = capacity ? Math.floor(100000 / capacity) : 0;
+  const crateInput = draft ?? (selected.cratesNeeded || '');
+  const crateCount = Number(crateInput);
+  const validCrates = Number.isSafeInteger(crateCount) && crateCount >= 1 && crateCount <= maxCrates;
+  const totalCrates = rows.reduce((sum,row) => sum + (row.cratesNeeded ?? 0), 0);
   const totals = rows.reduce((a,r) => ({
     ordered:a.ordered+r.ordered, loose:a.loose+r.loose, sent:a.sent+r.sent, remaining:a.remaining+r.remaining,
-  }), { ordered:0, loose:0, sent:0, remaining:0 });
+    sentCrates:a.sentCrates+r.sentCrates, legacyPieces:a.legacyPieces+r.legacyPieces,
+  }), { ordered:0, loose:0, sent:0, remaining:0, sentCrates:0, legacyPieces:0 });
   const loose = looseStock(selected.shop, product?.id ?? '', demand, book);
   const log = book.handoffs.filter(e => e.shop === shopId && e.start === window.start && e.product === product?.id);
   const latest = selected.last;
@@ -69,9 +82,12 @@ export default function ShopTripsDesk({ year, dates, demand, initial }: {
   }
   function dispatch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const quantity = Number(new FormData(event.currentTarget).get('quantity'));
-    void save({kind:'dispatch', id:crypto.randomUUID(), shop:shopId, product:product.id, start:window.start, quantity},
-      selected.shop.name + ' · ' + quantity + ' stuks meegegeven voor afhalen vanaf ' + window.start + '.');
+    if (!capacity || !validCrates) return;
+    void save({kind:'dispatch', id:crypto.randomUUID(), shop:shopId, product:product.id, start:window.start, crates:crateCount},
+      selected.shop.name + ' · ' + handoffLabel({crates:crateCount, quantity:crateCount * capacity}) + ' meegegeven voor afhalen vanaf ' + window.start + '.');
+  }
+  function setCrateInput(value: string) {
+    setDraft(value); setRevision(revision ?? book.revision); setNotice('');
   }
   function plan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -99,24 +115,35 @@ export default function ShopTripsDesk({ year, dates, demand, initial }: {
         <thead><tr><th scope="col">Winkel</th><th scope="col">Besteld</th><th scope="col">Los gepland</th>
           <th scope="col">Al mee voor dit vak</th><th scope="col">Nog mee</th></tr></thead>
         <tbody>{rows.map(row=><tr key={row.shop.id}><th scope="row">{row.shop.name}</th>
-          <td>{row.ordered}</td><td>{row.loose}</td><td>{row.sent}</td><td><strong>{row.remaining}</strong><small>{crates(product.id,row.remaining)}</small></td>
+          <td>{row.ordered}</td><td>{row.loose}</td><td>{row.sent}{registeredCrates(row.sentCrates,row.legacyPieces)}</td><td><strong>{row.remaining} stuks</strong>
+            {row.cratesNeeded !== null && <small>{crateLabel(row.cratesNeeded)}</small>}</td>
         </tr>)}</tbody>
         <tfoot><tr><th scope="row">Alle winkels</th><td>{totals.ordered}</td><td>{totals.loose}</td>
-          <td>{totals.sent}</td><td><strong>{totals.remaining}</strong></td></tr></tfoot>
+          <td>{totals.sent}{registeredCrates(totals.sentCrates,totals.legacyPieces)}</td><td><strong>{totals.remaining} stuks</strong>{capacity && <small>{crateLabel(totalCrates)}</small>}</td></tr></tfoot>
       </table></div>
       <section className={styles.card}>
         <h2>Meegeven aan de winkel</h2>
         <form className={styles.filters} onSubmit={dispatch}>
           <label>Winkel<select disabled={busy} value={shopId} onChange={e=>{reset();setShop(e.target.value);}}>
             {demand.shops.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-          <label>Stuks deze rit<input disabled={busy || editPlan} name="quantity" type="number" inputMode="numeric" min="1" max="100000" required
-            value={draft ?? (selected.remaining || '')} onChange={e=>{setDraft(e.target.value);setRevision(revision ?? book.revision);setNotice('');}}/></label>
-          <button disabled={busy || editPlan} className={styles.primary}>Meegegeven ✓</button>
+          {capacity ? <>
+            <div className={styles.crateField}><label htmlFor="trip-crates">Kratten deze rit</label>
+              <div className={styles.crateStepper}>
+                <button type="button" aria-label="Eén krat minder" disabled={busy || editPlan || !(crateCount > 0)}
+                  onClick={()=>setCrateInput(String(Math.max(0, Math.ceil(crateCount) - 1)))}>−</button>
+                <input id="trip-crates" aria-describedby="trip-pieces" name="crates" type="number" inputMode="numeric" min="1" max={maxCrates} step="1" required
+                  disabled={busy || editPlan} value={crateInput} onChange={e=>setCrateInput(e.target.value)}/>
+                <button type="button" aria-label="Eén krat meer" disabled={busy || editPlan || crateCount >= maxCrates}
+                  onClick={()=>setCrateInput(String(Math.max(1, Math.floor(crateCount) + 1)))}>+</button>
+              </div></div>
+            <output id="trip-pieces" htmlFor="trip-crates">{validCrates ? crateCount + ' × ' + capacity + ' = ' + (crateCount * capacity).toLocaleString('nl-NL') + ' stuks' : capacity + ' stuks per krat'}</output>
+            <button disabled={busy || editPlan || !validCrates} className={styles.primary}>Meegegeven ✓</button>
+          </> : <p>Voor dit product is geen kratinhoud ingesteld.</p>}
         </form>
         {latest && <button disabled={busy || editPlan} type="button" onClick={()=>void save({kind:'undo', shop:shopId, product:product.id, id:latest.id}, 'Laatste invoer teruggedraaid voor '+selected.shop.name+'.')}>
-          Laatste invoer terugdraaien · {latest.quantity} stuks</button>}
+          Laatste invoer terugdraaien · {handoffLabel(latest)}</button>}
         {log.length>0 && <details className={styles.tripHistory}><summary>Ritregistraties ({log.length})</summary>
-          <ul>{[...log].reverse().map(e=><li key={e.id}>{e.quantity} stuks · {new Date(e.at).toLocaleString('nl-NL',{timeZone:'Europe/Amsterdam', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'})} · {e.by}{e.undone && ' · teruggedraaid'}</li>)}</ul>
+          <ul>{[...log].reverse().map(e=><li key={e.id}>{handoffLabel(e)} · {new Date(e.at).toLocaleString('nl-NL',{timeZone:'Europe/Amsterdam', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'})} · {e.by}{e.undone && ' · teruggedraaid'}</li>)}</ul>
         </details>}
       </section>
       {error && <p role="alert" className={styles.error}>{error}</p>}

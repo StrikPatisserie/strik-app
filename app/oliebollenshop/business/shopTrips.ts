@@ -1,10 +1,10 @@
-import { pickupDates, SHOPS, ShopError, slotsForDate, storeForDate, type Product, type StoreState } from '../model';
+import { pickupDates, piecesPerCrate, SHOPS, ShopError, slotsForDate, storeForDate, type Product, type StoreState } from '../model';
 import { PICKUP_STARTS } from '../reminders';
 
 type Counts = Record<string, number>;
 type ShopPlan = { shop: string; product: string; later: Counts };
 type Handoff = {
-  id: string; shop: string; product: string; start: string; quantity: number;
+  id: string; shop: string; product: string; start: string; quantity: number; crates?: number;
   by: string; at: string; undone?: { by: string; at: string };
 };
 export type TripBook = { revision: number; plans: ShopPlan[]; handoffs: Handoff[] };
@@ -15,7 +15,7 @@ export function tripBookKey(year: number, date: string) {
   return 'oliebollen:winkelritten:' + date;
 }
 export type TripChange = { shop: string; product: string } & (
-  { kind: 'dispatch'; id: string; start: string; quantity: number } |
+  { kind: 'dispatch'; id: string; start: string; crates: number } |
   { kind: 'undo'; id: string } |
   { kind: 'plan'; quantities: Counts }
 );
@@ -74,12 +74,17 @@ export function looseStock(shop: TripShop, product: string, demand: TripDemand, 
   return counts;
 }
 export function tripRows(demand: TripDemand, book: TripBook, product: string, start: string) {
+  const capacity = piecesPerCrate(product);
   return demand.shops.map(shop => {
     const entries = book.handoffs.filter(e => !e.undone && e.shop === shop.id && e.product === product && e.start === start);
     const sent = entries.reduce((sum, e) => sum + e.quantity, 0);
+    const sentCrates = entries.reduce((sum, e) => sum + (e.crates ?? 0), 0);
+    const legacyPieces = entries.reduce((sum, e) => sum + (e.crates === undefined ? e.quantity : 0), 0);
     const ordered = shop.ordered[start]?.[product] ?? 0;
     const loose = looseStock(shop, product, demand, book)[start] ?? 0;
-    return { shop, ordered, loose, sent, remaining: Math.max(0, ordered + loose - sent), last: entries.at(-1) };
+    const remaining = Math.max(0, ordered + loose - sent);
+    const cratesNeeded = capacity ? Math.ceil(remaining / capacity) : null;
+    return { shop, ordered, loose, sent, sentCrates, legacyPieces, remaining, cratesNeeded, last: entries.at(-1) };
   });
 }
 export function applyTripChange(book: TripBook, demand: TripDemand, change: TripChange, by: string, at: string): TripBook {
@@ -87,17 +92,22 @@ export function applyTripChange(book: TripBook, demand: TripDemand, change: Trip
   if (!shop || !demand.products.some(p => p.id === change.product)) throw new ShopError('Kies een geldige winkel en een product.');
   const next = { ...book, revision: book.revision + 1 };
   if (change.kind === 'dispatch') {
-    if (!demand.windows.some(w => w.start === change.start) || !Number.isSafeInteger(change.quantity) || change.quantity < 1 || change.quantity > 100000)
-      throw new ShopError('Kies een tijdvak en vul 1 tot 100.000 hele stuks in.');
+    if (!demand.windows.some(w => w.start === change.start)) throw new ShopError('Kies een geldig tijdvak.');
+    const capacity = piecesPerCrate(change.product);
+    if (!capacity) throw new ShopError('Voor dit product is geen kratinhoud ingesteld.');
+    if (change.crates === undefined) throw new ShopError('Vernieuw Winkelritten om hele kratten te registreren.');
+    if (!Number.isSafeInteger(change.crates) || change.crates < 1 || change.crates > Math.floor(100000 / capacity))
+      throw new ShopError('Vul een geldig aantal hele kratten in.');
+    const quantity = change.crates * capacity;
     if (typeof change.id !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(change.id))
       throw new ShopError('Open de rit opnieuw.');
     const existing = book.handoffs.find(e => e.id === change.id);
     if (existing) {
-      if (existing.shop === shop.id && existing.product === change.product && existing.start === change.start && existing.quantity === change.quantity) return book;
+      if (existing.shop === shop.id && existing.product === change.product && existing.start === change.start && existing.crates === change.crates) return book;
       throw new ShopError('Deze rit is al geregistreerd.');
     }
-    const { id, product, start, quantity } = change;
-    return { ...next, handoffs: [...book.handoffs, { id, shop: shop.id, product, start, quantity, by, at }] };
+    const { id, product, start, crates } = change;
+    return { ...next, handoffs: [...book.handoffs, { id, shop: shop.id, product, start, crates, quantity, by, at }] };
   }
   if (change.kind === 'undo') {
     const entry = book.handoffs.find(e => e.id === change.id && e.shop === shop.id && e.product === change.product);

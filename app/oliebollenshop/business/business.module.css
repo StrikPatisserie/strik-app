@@ -61,6 +61,11 @@
 .tripHistory { margin-top: 12px; }
 .tripHistory summary { cursor: pointer; text-decoration: underline; }
 .tripHistory li { margin-top: 5px; }
+.crateField { display: grid; gap: 4px; }
+.crateStepper { display: flex; gap: 4px; }
+.crateStepper button { min-width: 44px; font-size: 1.15rem; }
+.crateStepper input { width: 5em; text-align: center; }
+.filters output { align-self: end; padding: 10px 0; font-variant-numeric: tabular-nums; }
 @media (max-width: 620px) {
   .tripTable :is(th,td) { padding: 8px 5px; font-size: .86rem; }
 }
