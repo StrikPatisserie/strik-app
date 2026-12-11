@@ -378,7 +378,7 @@ export default async function ManagementHolidayEvaluationPage({
         />
 
         {seasonArchive && <SeasonArchivePanel archive={seasonArchive} />}
-        {report ? <details className="rounded-2xl bg-white/95 p-4"><summary className="cursor-pointer font-bold text-base">Volledige evaluatie, tips en eigen notities</summary><div className="mt-4"><EvaluationDocumentEditor slug={holiday.slug} document={document} /></div></details> : <EvaluationDocumentEditor slug={holiday.slug} document={document} />}
+        {report || holiday.slug === "speculaas-2026" ? <details className="rounded-2xl bg-white/95 p-4"><summary className="cursor-pointer font-bold text-base">Volledige evaluatie, tips en eigen notities</summary><div className="mt-4"><EvaluationDocumentEditor slug={holiday.slug} document={document} /></div></details> : <EvaluationDocumentEditor slug={holiday.slug} document={document} />}
 
         {files.length || holiday.group === "feestdag" ? (
           <EvaluationFiles files={files} season={seasonDefinition?.id} year={Number(holiday.year)} />
