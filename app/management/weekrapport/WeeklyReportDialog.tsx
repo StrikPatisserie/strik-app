@@ -32,7 +32,9 @@ export default function WeeklyReportDialog({ weeks, period, children }: {
         </header>
         <div className="flex flex-wrap gap-2 px-4 py-3 text-sm">
           <select aria-label="Overzicht" value={view} onChange={event => setView(event.target.value)} className="rounded-lg border bg-white p-2">
-            <option value="omzet">25% van de omzet</option><option value="stuks">Top 15 · stuks</option><option value="gram">Top 15 · gram</option><option value="jaar">Jaarvergelijking</option>
+            <option value="omzet">25% van de omzet</option>
+            <option value="stuks">Top 15 · stuks</option>
+            <option value="jaar">Jaarvergelijking</option>
           </select>
           {week && view !== "jaar" && <select aria-label="Winkel" value={week.shop} onChange={event => setShop(event.target.value)} className="rounded-lg border bg-white p-2">
             {weeks.map(row => <option key={row.shop}>{row.shop}</option>)}
