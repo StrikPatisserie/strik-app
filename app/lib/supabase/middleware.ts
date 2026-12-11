@@ -48,6 +48,7 @@ const PUBLIC_API_PATHS = new Set([
   "/api/bakkerij-logistiek/webshop-images/prepare",
   "/api/persoonlijke-noot/mail-import",
   "/api/management-revenue/day-import",
+  "/api/management-weekrapport/cash-it",
   "/api/personnel-sheet-agenda",
   "/api/personnel-mail-orders/cron",
   "/api/business-order-reminders",
