@@ -18,6 +18,14 @@ function importCashItWeekrapporten() {
       }
       if(complete)props.setProperty(key,'done');
     }
+    const label=GmailApp.getUserLabelByName('Cash-it weekrapporten') || GmailApp.createLabel('Cash-it weekrapporten');
+    for(const thread of threads){
+      const messages=thread.getMessages();
+      if(messages.length && messages.every(mail=>props.getProperty('cashweek:'+mail.getId())==='done')){
+        thread.addLabel(label);
+        if(thread.isInInbox())thread.moveToArchive();
+      }
+    }
   } finally {lock.releaseLock();}
 }
 function activeerCashItWeekrapporten(){
