@@ -24,23 +24,23 @@ export async function christmasProductionSource(): Promise<ProductionSource> {
     production: { mode: "live", items: [], recipes: [], overview: inventoryOverview(emptyPlanner, emptyInventory(), [], today) },
     campaignReceipts: { mode: "live", available: false, days: [] },
   };
+  const [days, planner, recipes, inventory] = await Promise.all([
+    inventoryDispatchDays().catch(() => null),
+    readDocument<PreviewState>("planner").catch(() => null),
+    readDocument<RecepturenData>("recipes").catch(() => null),
+    readOperational(INVENTORY_KEY, emptyInventory()).catch(() => null),
+  ]);
+  const campaignDays = days?.filter(day => day.date >= CAMPAIGN_START && day.date <= CAMPAIGN_END);
+  if (validCampaignDays(campaignDays)) {
+    unavailable.campaignReceipts = { mode: "live", available: true, days: campaignDays, checkedAt: new Date().toISOString() };
+  }
   try {
-    const [planner, recipes, inventory, days] = await Promise.all([
-      readDocument<PreviewState>("planner"),
-      readDocument<RecepturenData>("recipes"),
-      readOperational(INVENTORY_KEY, emptyInventory()),
-      inventoryDispatchDays().catch(() => null),
-    ]);
-    if (!planner || !recipes) throw Error("Productiegegevens ontbreken.");
-    const views = recipeViews(recipes.data);
-    const state = syncRecipeCatalog(planner.data, recipes.data, views);
-    const campaignDays = days?.filter(day => day.date >= CAMPAIGN_START && day.date <= CAMPAIGN_END);
-    const receiptsAvailable = validCampaignDays(campaignDays);
+    if (!planner || !inventory) throw Error("Productiegegevens ontbreken.");
+    const views = recipes ? recipeViews(recipes.data) : [];
+    const state = recipes ? syncRecipeCatalog(planner.data, recipes.data, views) : planner.data;
     return {
       production: { mode: "live", items: state.items, recipes: views, inventoryRevision: inventory.revision, overview: inventoryOverview(state, inventory, days || [], today) },
-      campaignReceipts: receiptsAvailable
-        ? { mode: "live", available: true, days: campaignDays, checkedAt: new Date().toISOString() }
-        : unavailable.campaignReceipts,
+      campaignReceipts: unavailable.campaignReceipts,
       ...(days === null ? { productionError: "Productie ingelezen · bonnen zijn nog niet bereikbaar" } : {}),
     };
   } catch {

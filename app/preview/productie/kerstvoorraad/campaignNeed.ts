@@ -7,8 +7,8 @@ import { ASSORTED_ARTICLE, ASSORTED_PASTRIES, assortedShares } from "./assortedP
 export const CAMPAIGN_START = "2026-11-16";
 export const CAMPAIGN_END = "2026-12-31";
 export type CampaignReceipts = { mode: "example" | "live"; available: boolean; days: DispatchDay[]; checkedAt?: string; error?: string };
-export type RemainingNeed = { remaining: number | null; issued: number | null; through: string | null; note: string; provisional?: boolean; unresolvedLines?: number; assortedIssued?: number };
-export type CampaignWindow = { through: string | null; problem: string | null; quantities: Map<string, number>; unresolvedLines?: number; assortedQuantities?: Map<string, number> };
+export type RemainingNeed = { remaining: number | null; issued: number | null; through: string | null; note: string; provisional?: boolean; missingDays?: number; unresolvedLines?: number; assortedIssued?: number };
+export type CampaignWindow = { through: string | null; problem: string | null; quantities: Map<string, number>; missingDays?: number; unresolvedLines?: number; assortedQuantities?: Map<string, number> };
 export function todayInAmsterdam() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
@@ -31,7 +31,7 @@ export function campaignWindow(receipts: CampaignReceipts, today: string): Campa
   const covered = new Set(days.map(day => day.date));
   let missing = 0;
   for (let date = CAMPAIGN_START; date <= through; date = addDays(date, 1)) if (!covered.has(date)) missing++;
-  if (missing) return { through, problem: `${missing} bondag${missing === 1 ? "" : "en"} controleren`, quantities };
+  if (!days.length) return { through, problem: "Nog geen bonnen in deze periode", quantities };
   for (const day of days) for (const line of day.lines) {
     const article = articleKey(line.article);
     quantities.set(article, (quantities.get(article) ?? 0) + line.quantity);
@@ -47,12 +47,12 @@ export function campaignWindow(receipts: CampaignReceipts, today: string): Campa
     assortedQuantities.set(article, quantity);
     quantities.set(article, (quantities.get(article) ?? 0) + quantity);
   });
-  return { through, problem: null, quantities, assortedQuantities, unresolvedLines: days.reduce((total, day) => total + day.unknownLines, 0) };
+  return { through, problem: null, quantities, missingDays: missing, assortedQuantities, unresolvedLines: days.reduce((total, day) => total + day.unknownLines, 0) };
 }
 
 /** Remaining dispatch demand, not a stock balance. Today's requirement is
  * still needed today. Recipe/stock links are independent of receipt articles.
- * Incomplete lines keep a visibly provisional total; missing days stay unknown. */
+ * Incomplete lines keep a visibly provisional total; incomplete day coverage marks the known subtotal as provisional. */
 export function remainingNeed(product: SalesProduct, forecast: number | null, receipts: CampaignReceipts, today: string, window = campaignWindow(receipts, today)): RemainingNeed {
   const unknown = (note: string): RemainingNeed => ({ remaining: null, issued: null, through: null, note });
   if (forecast === null) return unknown("Prognose controleren");
@@ -68,10 +68,10 @@ export function remainingNeed(product: SalesProduct, forecast: number | null, re
   const issued = Math.round(articles.reduce((total, code) => total + (window.quantities.get(code) ?? 0) * (product.unitsPerSale ?? 1), 0) * 1e6) / 1e6;
   const remaining = Math.max(0, Math.ceil(Math.round((forecast - issued) * 1e6) / 1e6));
   const assortedIssued = articles.reduce((total, article) => total + (window.assortedQuantities?.get(article) ?? 0), 0);
-  const provisional = !!window.unresolvedLines || assortedIssued !== 0;
-  const note = window.unresolvedLines ? `${window.unresolvedLines} bonregels controleren · voorlopig aantal`
+  const provisional = !!window.missingDays || !!window.unresolvedLines || assortedIssued !== 0;
+  const note = window.missingDays ? `${window.missingDays} bondag${window.missingDays === 1 ? "" : "en"} zonder gegevens · voorlopig aantal` : window.unresolvedLines ? `${window.unresolvedLines} bonregels controleren · voorlopig aantal`
     : issued > forecast ? `${Math.round((issued - forecast) * 1e6) / 1e6} boven prognose` : "Afgeronde bondagen verwerkt";
-  return { remaining, issued, through: window.through, note: assortedIssued ? `${note} · ${assortedIssued} uit gesorteerd gebak (geschat)` : note, provisional, unresolvedLines: window.unresolvedLines, assortedIssued };
+  return { remaining, issued, through: window.through, note: assortedIssued ? `${note} · ${assortedIssued} uit gesorteerd gebak (geschat)` : note, provisional, missingDays: window.missingDays, unresolvedLines: window.unresolvedLines, assortedIssued };
 }
 
 /** Deliberately future-dated fixtures for the preview date selector. */

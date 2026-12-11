@@ -90,6 +90,9 @@ export function productFor2026(product: SalesProduct, choice: ProductChoice): Sa
     };
     return product;
   }
+  if (adjustment.name2026 === product.name && adjustment.cashCode2026 && !product.members && !product.combinedFlan) {
+    return { ...product, cashCode: adjustment.cashCode2026, articleAmbiguous: false };
+  }
   return { ...product, name: adjustment.name2026, cashCode: adjustment.cashCode2026 || "", members: undefined, combinedFlan: undefined, unitsPerSale: undefined, quantityLabel: undefined, overviewSubtitle: undefined,
     articleAmbiguous: !adjustment.cashCode2026, searchNames: [...(product.searchNames || []), product.name] };
 }

@@ -3,16 +3,19 @@ import type { ProductChoice, SalesProduct } from "./forecast";
 
 export const SALES_KEY = "production-christmas-forecast-sales-2026";
 export const SETTINGS_KEY = "production-christmas-forecast-settings-2026";
+export type HolidayCount = { id: string; date: string; quantity: number; who: string; productKey: string };
 export type SharedForecastSettings = ForecastSettings & {
   version: 1; revision: number; updatedAt: string | null; updatedBy: string | null;
   /** Kept apart from imported historical sales, including during a re-import. */
   newProducts?: SalesProduct[];
+  stockCounts?: Record<string, HolidayCount>;
 };
 export type ForecastProductSettings = {
   adjustment: NonNullable<ProductChoice["adjustment"]>;
   mapping: ForecastSettings["mappings"][string];
 };
 export type ForecastCommand =
+  | { kind: "count"; productId: string; previousId: string | null; count: HolidayCount }
   | { kind: "growth"; value: number; previous: number }
   | { kind: "product"; productId: string; value: ForecastProductSettings; previous: ForecastProductSettings };
 export type ForecastSales = {
@@ -67,6 +70,22 @@ export function applyForecastCommand(current: SharedForecastSettings, input: unk
     if (current.growth === command.value) return current;
     if (current.growth !== command.previous) throw new ForecastConflictError("De algemene groei is intussen aangepast. Controleer de actuele waarde.");
     next = { ...current, growth: command.value };
+  } else if (command.kind === "count") {
+    if (!productIds.has(command.productId)) throw Error("Onbekend product.");
+    const count = command.count;
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(now));
+    if (!count || typeof count.id !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(count.id)
+      || typeof count.who !== "string" || count.who.trim().length < 2 || count.who.length > 80
+      || typeof count.productKey !== "string" || !count.productKey || count.productKey.length > 1000
+      || !Number.isInteger(count.quantity) || count.quantity < 0 || count.quantity > 1e6
+      || !/^\d{4}-\d{2}-\d{2}$/.test(count.date) || count.date < "2026-11-15" || count.date > today
+      || !Number.isFinite(Date.parse(count.date)) || new Date(count.date).toISOString().slice(0, 10) !== count.date) throw Error("Controleer de teldatum, naam en voorraad.");
+    const previous = current.stockCounts?.[command.productId];
+    if (previous?.id === count.id && previous.productKey === count.productKey && previous.quantity === count.quantity && previous.date === count.date && previous.who === count.who.trim()) return current;
+    if ((previous?.id ?? null) !== command.previousId || previous && previous.date > count.date) throw new ForecastConflictError("Er is een nieuwere telling. Open de telling opnieuw.");
+    next = { ...current, stockCounts: { ...current.stockCounts, [command.productId]: {
+      id: count.id, quantity: count.quantity, date: count.date, who: count.who.trim(), productKey: count.productKey,
+    } } };
   } else if (command.kind === "product") {
     if (!productIds.has(command.productId)) throw Error("Dit product staat niet in de verkoopbasis.");
     const value = validateProduct(command.value), previous = validateProduct(command.previous);

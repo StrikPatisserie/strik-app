@@ -491,7 +491,7 @@ test('before the campaign the whole forecast remains, afterwards missing and unr
   const receipts = campaignReceipts([receiptDay('2026-11-16',100),receiptDay('2026-11-18',80)]);
   assert.equal(campaign.remainingNeed(product('a'), 4829, {...receipts,available:false}, '2026-11-10').remaining, 4829);
   assert.equal(campaign.remainingNeed(product('a'), 4829, receipts, '2026-11-16').issued, 0);
-  assert.equal(campaign.remainingNeed(product('a'), 4829, receipts, '2026-11-19').remaining, null);
+  assert.equal(campaign.remainingNeed(product('a'), 4829, receipts, '2026-11-19').remaining, 4649);
   assert.match(campaign.remainingNeed(product('a'), 4829, receipts, '2026-11-19').note, /1 bondag/);
   const unreadable = campaignReceipts([{...receiptDay('2026-11-16',100),unknownLines:1}]);
   const partial = campaign.remainingNeed(product('a'), 4829, unreadable, '2026-11-17');
@@ -613,7 +613,7 @@ test('live forecast data works in production, rejects unauthorized access and ne
   assert.equal(failed.production.items.length,0);
   assert.equal(failed.production.recipes.length,0);
   assert.equal(failed.production.overview.rows.length,0);
-  assert.equal(failed.campaignReceipts.available,false);
+  assert.equal(failed.campaignReceipts.available,true);
   assert.match(failed.productionError,/niet bereikbaar/);
   const missingReceipts = await liveForecastSource('development',{receiptsFail:true}).christmasProductionSource();
   assert.equal(missingReceipts.campaignReceipts.available,false);
@@ -732,7 +732,8 @@ test('incomplete lines cannot masquerade as a complete zero or a definitive fore
   assert.equal(result.remaining, 500);
   assert.equal(result.provisional, true);
   const missingDay = campaign.remainingNeed(product('a'), 500, campaignReceipts(days), '2026-11-18');
-  assert.equal(missingDay.remaining, null);
+  assert.equal(missingDay.remaining, 500);
+  assert.equal(missingDay.provisional, true);
 });
 
 const pastryProducts = () => assorted.ASSORTED_PASTRIES.map(target => ({...product(target.id), cashCode:target.article, cash:100, bake:20, week52:{cash:10,bake:2}}));
@@ -823,7 +824,7 @@ test('daily assorted demand includes direct sales and allocates the deduplicated
   assert.equal(results[0].provisional,true);
   assert.match(results[0].note,/gesorteerd gebak \(geschat\)/);
   assert.equal(results[2].provisional,false);
-  assert.equal(campaign.remainingNeed(pastryProducts()[0],100,receipts,'2026-11-19').remaining,null);
+  assert.equal(campaign.remainingNeed(pastryProducts()[0],100,receipts,'2026-11-19').remaining,94);
 });
 
 test('assorted dispatch honors dates, returns, unmapped replacements and hidden recipients without redistributing shares', () => {
@@ -992,12 +993,13 @@ test('zero stock, excess stock and a missing count remain distinguishable', () =
   assert.equal(overview.productionRequirement(product('a'), 1000, null, campaignReceipts(days)).quantity, null);
 });
 
-test('today counts wait for complete same-day demand and ambiguous formats stay unresolved', () => {
+test('incomplete days mark the production gap provisional and ambiguous formats stay unresolved', () => {
   const days = campaignDaysThrough('2026-11-26');
   const row = countedRow([counted('today', '2026-11-27', 300)], days, '2026-11-27');
   const missing = overview.productionRequirement(product('a'), 1000, row, campaignReceipts(days));
   assert.equal(missing.stock, 300);
-  assert.equal(missing.quantity, null);
+  assert.equal(missing.quantity, 700);
+  assert.equal(missing.provisional, true);
   assert.match(missing.note, /1 bondag/);
   const complete = [...days, receiptDay('2026-11-27',0)];
   assert.equal(overview.productionRequirement({...product('a'),articleAmbiguous:true}, 1000, row, campaignReceipts(complete)).quantity, null);
@@ -1604,4 +1606,38 @@ test('completion settings reject invalid values rather than silently changing a 
     assert.throws(()=>applyShared(original,{...command,value:{...command.value,adjustment:{...command.value.adjustment,madeTotal}}}),/Controleer/);
   }
   assert.throws(()=>applyShared(original,{...command,value:{...command.value,adjustment:{totalOnly:'true'}}}),/Controleer/);
+});
+
+const bakery = load('app/preview/productie/kerstvoorraad/bakeryBalance.ts', {
+  '../../../productie/planning': planning, './campaignNeed':campaign, './salesArticles':salesArticles,
+});
+test('a count without recipe or inventory item rolls forward once, including a corrected receipt day', () => {
+  const apple = product('a');
+  const saved = {id:'count-one',date:'2026-11-16',quantity:45,who:'Bakker',productKey:bakery.countProductKey(apple)};
+  const calc = (days, stock, ledger=null) => {
+    const receipts=campaignReceipts(days);
+    return bakery.bakeryBalance(apple,150,'2026-11-19',ledger,stock,
+      through=>campaign.remainingNeed(apple,150,receipts,planning.addDays(through,1)));
+  };
+  const days=[receiptDay('2026-11-16',30),receiptDay('2026-11-17',10),receiptDay('2026-11-18',5)];
+  assert.equal(calc(days,undefined).toMake,null);
+  assert.equal(calc(days,saved).balance,30);
+  assert.equal(calc(days,saved).toMake,75);
+  assert.equal(calc(days,{...saved,quantity:0,date:'2026-11-18'}).toMake,105);
+  assert.equal(calc(days,{...saved,productKey:'old article'}).count,null);
+  assert.equal(calc(days.slice(0,2),saved).provisional,true);
+  assert.equal(calc([...days,{...days[1],lines:receiptDay('2026-11-17',12).lines}],saved).balance,28);
+  assert.equal(calc(days,undefined,{count:saved,through:'2026-11-18',made:8,used:2,checkpoint:false}).toMake,69);
+});
+test('holiday counts persist independently of recipes and settings with per-product conflict detection', () => {
+  const now='2026-12-11T08:30:00Z';
+  const save=(state,command)=>sharedForecast.applyForecastCommand(state,command,new Set(['a','b']),'actor',now);
+  const c={kind:'count',productId:'a',previousId:null,count:{id:'original',who:'Jelle',quantity:0,date:'2026-12-10',productKey:'current'}};
+  const first=save(sharedForecast.emptySharedSettings(),c);
+  assert.equal(save(first,c),first);
+  const second=save(first,{...c,productId:'b'});
+  assert.equal(second.stockCounts.a.quantity,0);
+  assert.throws(()=>save(second,{...c,count:{...c.count,id:'new',quantity:1}}),/nieuwere telling/);
+  assert.throws(()=>save(second,{...c,previousId:'original',count:{...c.count,date:'2026-12-12'}}),/teldatum/);
+  assert.equal(save(second,{...c,previousId:'original',count:{...c.count,id:'new',quantity:1}}).stockCounts.a.quantity,1);
 });
