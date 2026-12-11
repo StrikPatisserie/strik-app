@@ -85,6 +85,24 @@ test('inventory import accepts final snapshots only, deduplicates receipts, pres
  const corrected=inventory.dispatchDay(batch('2026-11-05','12',{importedAt:'2026-11-06T09:00:00Z'}));
  const merged=inventory.mergeDispatchDays([data],[corrected,data]);assert.equal(merged.length,1);assert.equal(merged[0].lines[0].quantity,12);
 });
+test('a mirrored PDF sequence counts once per receipt without removing unrelated repeated articles',()=>{
+ const line=(name,code,quantity,numbered)=>({description:name, catalogArticleNumber:code,
+   articleNumber:numbered?code:undefined,quantity,unitPrice:3.60});
+ const brownie=line('Brownie Trésor','10403','10',true);
+ const carrot=line('Carrot Rondo','10409','5',true);
+ const copy=row=>({...row,articleNumber:undefined});
+ const source=batch();
+ source.receipts=[
+   {id:'one',lines:[copy(brownie),copy(carrot),brownie,carrot,carrot]},
+   {id:'two',lines:[brownie,copy(brownie)]},
+   {id:'three',lines:[copy(carrot),copy(brownie),brownie,carrot]},
+   {id:'four',lines:[carrot,brownie,copy(carrot),copy(brownie)]},
+ ];
+ const day=inventory.dispatchDay(source);
+ assert.equal(day.unknownLines,0);
+ assert.equal(day.lines.find(row=>row.article==='10403').quantity,60);
+ assert.equal(day.lines.find(row=>row.article==='10409').quantity,25);
+});
 test('unreadable quantities and missing article numbers are explicit gaps, while negative correction lines remain signed',()=>{
  for(const value of ['?','1.000','', '1000001']){const data=inventory.dispatchDay(batch('2026-11-05',value));assert.equal(data.unknownLines,1);assert.equal(data.lines.length,0);}
  assert.equal(inventory.dispatchDay(batch('2026-11-05','-2')).lines[0].quantity,-2);
@@ -160,7 +178,7 @@ test('the inventory API reads task stock-use checkpoints directly from the atomi
 });
 test('monthly dispatch archive preserves corrected days, retries CAS conflicts and backfills once without storing raw receipts',async()=>{
  const docs=new Map();let conflicts=1,writes=0;
- const source=load('app/productie/inventorySource.server.ts',{'server-only':{},'../lib/supabase/admin':{},'./inventory':inventory,'./documents.server':{ProductionStoreError:StoreError},'./operationalStore.server':{readOperational:async(key,empty)=>docs.get(key)||empty,saveOperational:async(key,revision,next)=>{if(conflicts-->0)throw new StoreError('conflict',409);docs.set(key,next);writes++;}}});
+ const source=load('app/productie/inventorySource.server.ts',{'server-only':{},'../lib/bakeryLogisticsStorage':{},'../lib/supabase/admin':{},'./inventory':inventory,'./documents.server':{ProductionStoreError:StoreError},'./operationalStore.server':{readOperational:async(key,empty)=>docs.get(key)||empty,saveOperational:async(key,revision,next)=>{if(conflicts-->0)throw new StoreError('conflict',409);docs.set(key,next);writes++;}}});
  await source.archiveInventoryDispatch(batch());assert.equal(writes,1);await source.archiveInventoryDispatch(batch());assert.equal(writes,1);
  await source.archiveInventoryDispatch(batch('2026-11-05','12',{importedAt:'2026-11-06T09:00:00Z'}));assert.equal(writes,2);assert.equal(docs.get(inventory.DISPATCH_PREFIX+'2026-11').days[0].lines[0].quantity,12);
  await source.archiveInventoryDays(days28());assert.equal(docs.size,2);const after=writes;await source.archiveInventoryDays(days28());assert.equal(writes,after);assert(!JSON.stringify([...docs.values()]).includes('PRIVATE'));

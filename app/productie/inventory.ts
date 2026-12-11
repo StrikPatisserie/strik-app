@@ -1,5 +1,5 @@
 import {addDays,mondayOf,weekNumber,productionUnit,type Item,type PreviewState} from "./planning";
-import type {LogisticsBatch} from "../bakkerij/logistiek/logisticsTypes";
+import type {LogisticsBatch, LogisticsReceiptLine} from "../bakkerij/logistiek/logisticsTypes";
 export type DispatchDay={date:string;importedAt:string;lines:{article:string;description:string;quantity:number}[];unknownLines:number};
 export type InventoryCount={id:string;itemId:string;unit:string;date:string;quantity:number;who:string;actorId:string;at:string;stockUse?:{taskId:string;countedQuantity:number;quantity:number}};
 export type InventoryLink={itemId:string;article:string;factor:number;leadDays:number;unit:string};
@@ -10,6 +10,51 @@ export const emptyInventory=():InventoryState=>({revision:0,counts:[],links:[],a
 export const articleKey=(value:string)=>value.trim().toUpperCase().replace(/\s+/g,"");
 const round=(n:number)=>Math.round(n*1000000)/1000000;
 const validDate=(date:string)=>{addDays(date,0);return date;};
+
+// Some PDF pages were imported twice on one receipt, once with printed
+// article numbers and once without. Match ordered runs of distinct products.
+// A single repeated item or an identical line on another receipt is valid.
+function dispatchReceiptLines(lines: LogisticsReceiptLine[]) {
+  if (!lines.some(line => !line.articleNumber) || !lines.some(line => line.articleNumber)) return lines;
+  const keys = lines.map(line => JSON.stringify([line.description.trim().toLowerCase(), line.quantity.trim(), line.unitPrice ?? null]));
+  const numberedPositions = new Map<string, number[]>();
+  lines.forEach((line, index) => {
+    if (!line.articleNumber) return;
+    const positions = numberedPositions.get(keys[index]) || [];
+    positions.push(index);
+    numberedPositions.set(keys[index], positions);
+  });
+  const paired = new Set<number>();
+  const copies = new Set<number>();
+  const sameProduct = (copy: LogisticsReceiptLine, numbered: LogisticsReceiptLine) =>
+    !copy.catalogArticleNumber || copy.catalogArticleNumber === (numbered.catalogArticleNumber || numbered.articleNumber);
+  for (let index = 0; index < lines.length; index++) {
+    if (lines[index].articleNumber) continue;
+    let bestStart = 0;
+    let bestLength = 0;
+    for (const start of numberedPositions.get(keys[index]) || []) {
+      let length = 0;
+      let distinct = false;
+      while (index + length < lines.length && !lines[index + length].articleNumber &&
+             lines[start + length]?.articleNumber && !paired.has(start + length) &&
+             keys[index + length] === keys[start + length] && sameProduct(lines[index + length], lines[start + length])) {
+        if (keys[index + length] !== keys[index]) distinct = true;
+        length++;
+      }
+      if (distinct && length > bestLength) {
+        bestStart = start;
+        bestLength = length;
+      }
+    }
+    for (let offset = 0; offset < bestLength; offset++) {
+      copies.add(index + offset);
+      paired.add(bestStart + offset);
+    }
+    if (bestLength) index += bestLength - 1;
+  }
+  return lines.filter((_, index) => !copies.has(index));
+}
+
 export function dispatchDay(batch:LogisticsBatch):DispatchDay|null{
  if(batch.status!=="definitief")return null;
  validDate(batch.date);
@@ -17,7 +62,7 @@ export function dispatchDay(batch:LogisticsBatch):DispatchDay|null{
  for(const receipt of batch.receipts){
   const identity=receipt.receiptNumber||receipt.id;
   if(!identity||seen.has(identity))continue;seen.add(identity);
-  for(const line of receipt.lines){
+  for(const line of dispatchReceiptLines(receipt.lines)){
    const article=articleKey(line.catalogArticleNumber||line.articleNumber||"");
    const raw=line.quantity.trim().replace(/\s/g,"");
    // Parser quantities use a decimal comma; do not guess at ambiguous 1.000.

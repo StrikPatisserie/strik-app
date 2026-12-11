@@ -55,30 +55,6 @@ export function reportRevenue(start: string, records: RevenueDayRecord[], histor
   });
 }
 
-// In older PDF imports a page's product list can appear twice, first without
-// printed article numbers and then with them. Pair the copies one-to-one and
-// keep legitimate repeat purchases within the numbered list.
-function productLines(lines: LogisticsReceiptLine[]) {
-  const signature = (line: LogisticsReceiptLine) =>
-    JSON.stringify([line.description.trim().toLowerCase(), line.quantity.trim(), line.unitPrice ?? null]);
-  const numbered = new Map<string, number>();
-  for (const line of lines) {
-    if (line.articleNumber) {
-      const key = signature(line);
-      numbered.set(key, (numbered.get(key) || 0) + 1);
-    }
-  }
-  const mirrored = new Set(lines.filter(line => !line.articleNumber && numbered.has(signature(line))).map(signature));
-  return lines.filter(line => {
-    if (line.articleNumber || mirrored.size < 2) return true;
-    const key = signature(line);
-    const copies = numbered.get(key) || 0;
-    if (!copies) return true;
-    numbered.set(key, copies - 1);
-    return false;
-  });
-}
-
 const excludedGroups = new Set(["Diversen toeslagen", "Bezorgkosten", "Verkoop kadobonnen",
   "Coupon codes", "Winkel benodigdheden divers", "Horeca Benodigdheden", "Productie Bakkerij", "Proeverij"]);
 export function reportProducts(start: string, batches: LogisticsBatch[], overrides: LogisticsReceiptOverride[]) {
@@ -86,7 +62,7 @@ export function reportProducts(start: string, batches: LogisticsBatch[], overrid
   const end = addDays(start, 6);
   const shops = batches.filter(batch => batch.status === "definitief" && batch.date >= start && batch.date <= end)
     .map(batch => ({ ...batch, receipts: batch.receipts.filter(r => isInternalShopCustomer(r.customer) &&
-      !removed.has(batch.date + ":" + (r.receiptNumber || r.id))).map(receipt => ({ ...receipt, lines: productLines(receipt.lines) })) }));
+      !removed.has(batch.date + ":" + (r.receiptNumber || r.id))).map(receipt => ({ ...receipt })) }));
   // Older receipts can have an item name and price, but no printed article number.
   // Match their names to this week's numbered lines before grouping the remainder by name.
   const numbersByName = new Map<string, Set<string>>();

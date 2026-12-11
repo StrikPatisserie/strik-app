@@ -1656,6 +1656,19 @@ test('a count without recipe or inventory item rolls forward once, including a c
   assert.equal(calc([...days,{...days[1],lines:receiptDay('2026-11-17',12).lines}],saved).balance,28);
   assert.equal(calc(days,undefined,{count:saved,through:'2026-11-18',made:8,used:2,checkpoint:false}).toMake,69);
 });
+test('corrected deliveries use the saved end-of-day count when calculating how much to make', () => {
+  for (const [season, issued, counted, expected] of [[1027,459,350,218],[849,418,160,271]]) {
+    const saved = {id:'original',date:'2026-12-11',quantity:counted};
+    const ledger = {count:saved,through:saved.date,checkpoint:false};
+    const result = bakery.bakeryBalance(product('a'),season,saved.date,ledger,undefined,through=>{
+      assert.equal(through,saved.date);
+      return {issued,remaining:season-issued,through,note:''};
+    });
+    assert.equal(result.count,saved);
+    assert.equal(result.balance,counted);
+    assert.equal(result.toMake,expected);
+  }
+});
 test('holiday counts persist independently of recipes and settings with per-product conflict detection', () => {
   const now='2026-12-11T08:30:00Z';
   const save=(state,command)=>sharedForecast.applyForecastCommand(state,command,new Set(['a','b']),'actor',now);

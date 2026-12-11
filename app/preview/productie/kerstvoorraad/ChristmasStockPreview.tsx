@@ -587,7 +587,8 @@ export default function ChristmasStockPreview({
                   {row.stock?.latest && <small>Laatst gemaakt · {dateLabel(row.stock.latest.date)} · {number(row.stock.latest.quantity)} {row.stock.unit}</small>}
                   <button className={s.countButton} aria-label={`Voorraad tellen ${row.currentProduct.name}`} disabled={saving} onClick={() => setCountId(row.product.id)}><Icon name="stock" size={15} />{count ? "Nieuwe telling" : "Telling noteren"}</button>
                 </td>
-                <td className={s.workQuantity} data-label={`Nog te maken · vanaf ${dateLabel(viewDate)}`}>{toMake !== null ? <><strong>{provisional ? "ca. " : ""}{number(toMake)}</strong><small>{unit} t/m 31 dec</small></>
+                <td className={s.workQuantity} data-label={`Nog te maken · vanaf ${dateLabel(viewDate)}`}>{toMake !== null ? <><strong>{provisional ? "ca. " : ""}{number(toMake)}</strong><small>{unit} t/m 31 dec</small>
+                  <small>{number(need.remaining)} nog te leveren − {number(balance)} op voorraad</small></>
                   : made && !count ? <><strong>0</strong><small>Hele doel afgevinkt</small></>
                   : <><b>{need.remaining === null || count || row.projection === null ? "Controleren" : "Eerst tellen"}</b>
                     <small>{!count && need.remaining !== null && row.projection !== null ? `${provisional ? "ca. " : ""}${number(need.remaining)} ${unit} vóór telling` : row.projection === null ? "Prognose invullen" : note}</small></>}
