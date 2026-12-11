@@ -1,5 +1,4 @@
 import { timingSafeEqual } from "node:crypto";
-import { PDFParse } from "pdf-parse";
 import { parseCashWeek, cashWeekKey, type CashWeek } from "../../../management/weekrapport/cashIt";
 import { readOperational, saveOperational } from "../../../productie/operationalStore.server";
 export const runtime="nodejs";
@@ -9,6 +8,12 @@ export async function POST(request:Request){
   if(!key||Buffer.byteLength(key)!==supplied.length||!timingSafeEqual(Buffer.from(key),supplied))return new Response(null,{status:403});
   const bytes=new Uint8Array(await request.arrayBuffer());
   if(!bytes.length||bytes.length>3000000)return new Response(null,{status:413});
+  const canvas = await import("@napi-rs/canvas");
+  const globals = globalThis as unknown as Record<string, unknown>;
+  globals.DOMMatrix ||= canvas.DOMMatrix;
+  globals.ImageData ||= canvas.ImageData;
+  globals.Path2D ||= canvas.Path2D;
+  const { PDFParse } = await import("pdf-parse");
   const pdf=new PDFParse({data:bytes});
   let week:CashWeek;
   try {week=parseCashWeek((await pdf.getText()).text);}catch{return Response.json({error:"Rapportindeling niet herkend."},{status:422});}finally{await pdf.destroy();}

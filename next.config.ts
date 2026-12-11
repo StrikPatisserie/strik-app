@@ -14,6 +14,7 @@ const nextConfig: NextConfig = {
     },
   },
   outputFileTracingIncludes: {
+    "/api/management-weekrapport/cash-it": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs", "./node_modules/@napi-rs/canvas-linux-x64-gnu/**/*"],
     "/api/recepturen/import": [
       "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
     ],
