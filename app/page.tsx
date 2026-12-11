@@ -108,7 +108,7 @@ export default async function Home() {
     filterVisibleMainNavigationItems(baseSections, featureVisibility),
     profile
   );
-  const showWeeklyReport = hasFullAccess(profile) && ["roos@strik-patisserie.nl", "feline@strik-patisserie.nl"].includes(profile?.email?.trim().toLowerCase() ?? "");
+  const isManagerHome = hasFullAccess(profile) && ["roos@strik-patisserie.nl", "feline@strik-patisserie.nl"].includes(profile?.email?.trim().toLowerCase() ?? "");
   const now = new Date();
   const localDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Amsterdam" }).format(now);
   const firstName = getFirstName(profile);
@@ -125,9 +125,9 @@ export default async function Home() {
 
         <div className="relative z-10 grid flex-1 items-center gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(13rem,.6fr)] lg:gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(16rem,.75fr)] xl:gap-12">
           <div className="min-w-0">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/40 bg-[#edf3e5]/70 px-3 py-1.5 text-[0.62rem] font-medium tracking-[0.03em] text-[#60705a] sm:text-[0.68rem]">
+            <div className={`inline-flex ${isManagerHome ? "lg:hidden" : ""} items-center gap-2 rounded-full border border-white/40 bg-[#edf3e5]/70 px-3 py-1.5 text-[0.62rem] font-medium tracking-[0.03em] text-[#60705a] sm:text-[0.68rem]`}>
               <span className="h-1.5 w-1.5 rounded-full bg-[#7e9670]" />
-              {currentDate.label}{showWeeklyReport && <strong>· Week {getIsoWeek(new Date(localDay))}</strong>}
+              {isManagerHome && "Vandaag · "}{currentDate.label}{isManagerHome && <strong>· Week {getIsoWeek(new Date(localDay))}</strong>}
             </div>
 
             <h1 className="mt-5 text-[#49342d]">
@@ -145,7 +145,7 @@ export default async function Home() {
             {!hasFullAccess(profile) && canViewOrders(profile) && <BestellijstLink />}
             {canReceiveLentEmballage(profile) && <LentEmballageNotice />}
             {canViewHomeDayRevenue(profile) && <HomeDayRevenue />}
-            {showWeeklyReport && <Suspense fallback={null}><WeeklyReportCard /></Suspense>}
+            {isManagerHome && <Suspense fallback={null}><WeeklyReportCard /></Suspense>}
           </div>
 
           <div className="relative hidden justify-center lg:flex">
@@ -160,15 +160,15 @@ export default async function Home() {
                 {currentDate.month}
               </span>
               <span className="mt-3 rounded-full bg-white/45 px-3 py-1 text-[0.55rem] font-medium tracking-[0.05em] text-[#64745b] xl:text-[0.6rem]">
-                {currentDate.weekday}
+                {currentDate.weekday}{isManagerHome && ` · Week ${getIsoWeek(new Date(localDay))}`}
               </span>
             </div>
           </div>
         </div>
 
-        <WelcomeHighlights canEditOffers={canManageWeeklyOffers(profile)} />
+        <WelcomeHighlights compact={isManagerHome} canEditOffers={canManageWeeklyOffers(profile)} />
 
-        <details className="group relative z-20 mt-8 w-full max-w-4xl lg:mt-4">
+        {!isManagerHome && <details className="group relative z-20 mt-8 w-full max-w-4xl lg:mt-4">
           <summary className="flex min-h-16 cursor-pointer list-none items-center justify-between gap-3 rounded-[1.3rem] bg-[#fffaf0] px-3 py-2.5 text-[#49342d] shadow-[0_12px_35px_rgba(73,52,45,.16)] transition hover:-translate-y-0.5 hover:shadow-[0_15px_40px_rgba(73,52,45,.22)] sm:inline-flex sm:min-w-[28rem] sm:px-4 [&::-webkit-details-marker]:hidden">
             <span className="flex min-w-0 items-center gap-3">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#d75a48]">
@@ -248,7 +248,7 @@ export default async function Home() {
               </Link>
             ))}
           </section>
-        </details>
+        </details>}
       </section>
     </main>
   );

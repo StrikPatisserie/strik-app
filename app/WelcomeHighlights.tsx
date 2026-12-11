@@ -155,7 +155,7 @@ function formatNewsDate(value: string) {
   }).format(date);
 }
 
-export default function WelcomeHighlights({canEditOffers=false}:{canEditOffers?:boolean}) {
+export default function WelcomeHighlights({canEditOffers=false, compact=false}:{canEditOffers?:boolean; compact?:boolean}) {
   const [editingOffer,setEditingOffer]=useState(false);
   const [events, setEvents] = useState<TeamAgendaEvent[]>([]);
   const [agendaStatus, setAgendaStatus] = useState("Agenda laden...");
@@ -270,7 +270,7 @@ export default function WelcomeHighlights({canEditOffers=false}:{canEditOffers?:
   }
 
   return (
-    <section aria-label="Agenda, aanbieding en nieuws" className="relative z-20 mt-7 grid auto-rows-[22rem] items-stretch gap-2.5 sm:grid-cols-2 lg:mt-4 lg:grid-cols-3">
+    <section aria-label="Agenda, aanbieding en nieuws" className={compact ? "relative z-20 mt-4 grid w-full max-w-4xl auto-rows-[13rem] gap-2 sm:grid-cols-3" : "relative z-20 mt-7 grid auto-rows-[22rem] items-stretch gap-2.5 sm:grid-cols-2 lg:mt-4 lg:grid-cols-3"}>
       <article aria-label="Agenda" className="flex min-h-0 min-w-0 flex-col rounded-[1.25rem] border border-[#a27a8e]/30 bg-[#fffaf0]/85 p-4 text-[#49342d] shadow-sm backdrop-blur transition hover:bg-[#fffaf0]">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
@@ -407,9 +407,9 @@ export default function WelcomeHighlights({canEditOffers=false}:{canEditOffers?:
       <Link
         href="/nieuws"
         aria-label="Laatste nieuws"
-        className="group flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[1.25rem] border border-[#a27a8e]/25 bg-[#f3eadc] p-3 text-[#49342d] shadow-sm transition hover:shadow-md sm:col-span-2 lg:col-span-1"
+        className={`group flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[1.25rem] border border-[#a27a8e]/25 bg-[#f3eadc] p-3 text-[#49342d] shadow-sm transition hover:shadow-md ${compact ? "" : "sm:col-span-2 lg:col-span-1"}`}
       >
-        <div className="h-36 shrink-0 overflow-hidden rounded-[0.9rem] bg-[#ece7df] sm:h-40">
+        <div className={`shrink-0 overflow-hidden rounded-[0.9rem] bg-[#ece7df] ${compact ? "h-16" : "h-36 sm:h-40"}`}>
           {news ? (
             <img
               src={newsImage}
@@ -428,7 +428,7 @@ export default function WelcomeHighlights({canEditOffers=false}:{canEditOffers?:
         <p className="mt-1.5 line-clamp-2 text-sm font-black leading-tight">
           {news ? stripNewsTitleMarkers(news.title) : newsStatus}
         </p>
-        {newsExcerpt && (
+        {!compact && newsExcerpt && (
           <p className="mt-2 line-clamp-3 text-[0.68rem] font-semibold leading-relaxed text-[#6f675e]">
             {newsExcerpt}
             {newsText.length > newsExcerpt.length ? "…" : ""}
