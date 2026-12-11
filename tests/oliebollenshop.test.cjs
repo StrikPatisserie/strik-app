@@ -560,3 +560,88 @@ test('all-store production returns only aggregate B2B amounts to management and 
   assert.equal(data.entryStores.length, 4);
   assert.equal(reads, 2);
 });
+
+test('winkelritten use the actual shop, date and pickup window, including bonus and older orders', () => {
+  const t = loader('app/oliebollenshop/business/shopTrips.ts');
+  const date = '2026-12-29';
+  const stores = m.SHOPS.map(shop => m.emptyStore(2026, shop.id));
+  const order = orderState({pickupDate:date,slot:'after12'}).orders[0];
+  const lent = stores.find(s => s.store === 'lent');
+  lent.orders.push(order, {...order,status:'cancelled'}, {...order,movedTo:'heyendaal'},
+    {...order,pickupDate:undefined,slot:'08-10'}, {...order,slot:'after14',status:'collected'});
+  lent.extra = {rozijnen:99};
+  lent.extraByDate = {[date]:{rozijnen:40}};
+  const book = t.emptyTripBook();
+  const demand = t.tripDemand(stores, config().products, date, book);
+  assert.deepEqual(Array.from(demand.windows, w=>w.arrival), ['09:00','11:00','13:00']);
+  const rows = start => t.tripRows(demand,book,'rozijnen',start).find(r=>r.shop.id==='lent');
+  assert.equal(rows('10:00').remaining,40);
+  assert.equal(rows('12:00').ordered,6);
+  assert.equal(rows('14:00').ordered,6);
+  assert.equal(t.tripRows(demand,book,'rozijnen','12:00')[0].remaining,0);
+  const oldYear = t.tripDemand(stores, config().products, '2026-12-31',book);
+  assert.deepEqual(Array.from(oldYear.windows,w=>w.arrival),['07:00','09:00','11:00','13:00']);
+  assert.equal(t.tripRows(oldYear,book,'rozijnen','08:00').find(r=>r.shop.id==='lent').remaining,105);
+  assert.throws(()=>t.tripBookKey(2026,'2026-12-27'),/afhaaldag/);
+});
+
+test('one daily forecast across trips, partial and extra handoffs, retry and undo do not affect production or B2B', () => {
+  const t = loader('app/oliebollenshop/business/shopTrips.ts');
+  const stores = m.SHOPS.map(s=>m.emptyStore(2026,s.id));
+  stores[0].extra = {naturel:100};
+  const empty = t.emptyTripBook();
+  const demand = t.tripDemand(stores,config().products,'2026-12-31',empty);
+  const base = {shop:stores[0].store, product:'naturel'};
+  const plan = {...base,kind:'plan',quantities:{'08:00':40,'10:00':0,'12:00':60,'14:00':0}};
+  const apply = (book,cmd) => t.applyTripChange(book,demand,cmd,'Bakker',at);
+  let book = apply(empty,plan);
+  const dayTotal = () => demand.windows.reduce((sum,w)=>sum+t.tripRows(demand,book,'naturel',w.start)[0].loose,0);
+  assert.equal(dayTotal(),100);
+  assert.throws(()=>apply(book,{...plan,quantities:{...plan.quantities,'08:00':50}}),/precies/);
+  const dispatch = {...base,kind:'dispatch',id:randomUUID(),start:'12:00',quantity:24};
+  book = apply(book,dispatch);
+  const row = () => t.tripRows(demand,book,'naturel','12:00')[0];
+  assert.equal(apply(book,dispatch),book);
+  assert.equal(row().remaining,36);
+  const second = {...dispatch,id:randomUUID(),quantity:50};
+  book = apply(book,second);
+  assert.equal(row().sent,74);
+  assert.equal(row().remaining,0);
+  assert.equal(t.tripRows(demand,book,'naturel','08:00')[0].remaining,40);
+  assert.equal(dayTotal(),100);
+  book = apply(book,{...base,kind:'undo',id:second.id});
+  assert.equal(row().sent,24);
+  assert.equal(row().remaining,36);
+  assert.equal(book.handoffs[1].undone.by,'Bakker');
+  assert.throws(()=>apply(book,{...dispatch,id:randomUUID(),quantity:-1}),/hele stuks/);
+  const adjusted = structuredClone(demand); adjusted.shops[0].extra.naturel=30;
+  assert.equal(t.looseStock(adjusted.shops[0],'naturel',adjusted,book)['12:00'],30);
+  assert.equal(t.looseStock(adjusted.shops[0],'naturel',adjusted,book)['08:00'],0);
+  assert.equal(stores[0].extra.naturel,100);
+});
+
+test('winkelritten check permissions and revisions and save to a separate date-specific register', async () => {
+  const t = loader('app/oliebollenshop/business/shopTrips.ts');
+  const date = '2026-12-31', stores = m.SHOPS.map(s=>m.emptyStore(2026,s.id));
+  let profile = {active:true,role:'winkel'}, book = t.emptyTripBook(), reads = 0, writes = 0;
+  const api=loader('app/oliebollenshop/business/shopTripActions.ts',{
+    '../../lib/auth/session':{getCurrentProfile:async()=>profile},
+    '../../feestdagen/visibility.server':{getHolidaySelection:async()=>({ids:['oud-en-nieuw']})},
+    '../../productie/documents.server':{ProductionStoreError:class extends Error{}},
+    './shopTrips.server':{readShopTrips:async()=>{reads++;return {book,demand:t.tripDemand(stores,config().products,date,book)}}},
+    '../../productie/operationalStore.server':{saveOperational:async(key,revision,next,actor)=>{
+      assert.equal(key,'oliebollen:winkelritten:'+date);assert.equal(revision,book.revision);
+      assert.equal(actor,'bakker-id');writes++;book=next;
+    }},
+  });
+  const cmd={kind:'dispatch',id:randomUUID(),shop:'lent',product:'appelbeignet',start:'10:00',quantity:90};
+  assert.match((await api.saveShopTrip(2026,date,0,cmd)).error,/geen toegang/);
+  assert.equal(reads,0);
+  profile={active:true,role:'bakkerij',id:'bakker-id',full_name:'Bakker'};
+  assert.equal((await api.saveShopTrip(2026,date,0,cmd)).book.revision,1);
+  assert.match((await api.saveShopTrip(2026,date,0,cmd)).error,/bijgewerkt/);
+  assert.equal(writes,1);
+  assert.equal((await api.saveShopTrip(2026,date,1,{kind:'undo',id:cmd.id,shop:'lent',product:cmd.product})).book.revision,2);
+  assert.equal(book.handoffs[0].quantity,90);
+  assert.ok(book.handoffs[0].undone);
+});

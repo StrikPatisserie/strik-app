@@ -127,6 +127,7 @@ export default function BusinessDesk({year, initial}: {year: number; initial: Bo
     <nav className={styles.tabs} aria-label="Oliebollenlogistiek">
       <button aria-pressed={tab==='plan'} disabled={busy} onClick={()=>{reset();setTab('plan')}}>Prognoses &amp; bestellingen</button>
       <button aria-pressed={tab==='deliver'} disabled={busy} onClick={()=>{reset();setTab('deliver')}}>Leveringen afvinken</button>
+      <Link href={'/feestdagen/oud-en-nieuw/b2b/winkelritten?jaar='+year}>Winkelritten</Link>
     </nav>
     <div className={styles.filters}><label>Bedrijf<select value={company} disabled={busy} onChange={e=>{reset();setCompany(e.target.value)}}><option value="">Alle bedrijven</option>{companies.map(c=><option key={c}>{c}</option>)}</select></label>
       <label>Leverdatum<select value={day} disabled={busy} onChange={e=>{reset();setDay(e.target.value)}}><option value="">Alle dagen</option>{dates.map(d=><option key={d} value={d}>{dayLabel(d)}</option>)}</select></label>

@@ -1,0 +1,24 @@
+import { notFound } from 'next/navigation';
+import { StrikShell } from '../../../../StrikUI';
+import { requireCurrentProfile } from '../../../../lib/auth/session';
+import { localDate, pickupDates, yearNow } from '../../../../oliebollenshop/model';
+import { canOpenBusinessDesk } from '../../../../oliebollenshop/business/access.server';
+import { readShopTrips } from '../../../../oliebollenshop/business/shopTrips.server';
+import ShopTripsDesk from '../../../../oliebollenshop/business/ShopTripsDesk';
+
+export const dynamic = 'force-dynamic';
+export default async function ShopTripsPage({ params, searchParams }: {
+  params: Promise<{ season: string }>; searchParams: Promise<{ jaar?: string; dag?: string }>;
+}) {
+  const profile = await requireCurrentProfile();
+  if ((await params).season !== 'oud-en-nieuw' || !(await canOpenBusinessDesk(profile))) notFound();
+  const query = await searchParams;
+  const year = Number(query.jaar || yearNow());
+  if (!Number.isInteger(year) || year < 2026 || year > 2099) notFound();
+  const dates = pickupDates(year);
+  const today = localDate();
+  const date = query.dag ?? dates.find(d => d >= today) ?? dates[dates.length - 1];
+  if (!dates.includes(date)) notFound();
+  const { book, demand } = await readShopTrips(year, date);
+  return <StrikShell extraWide><ShopTripsDesk key={date} year={year} dates={dates} demand={demand} initial={book} /></StrikShell>;
+}

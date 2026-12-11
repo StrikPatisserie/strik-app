@@ -41,3 +41,26 @@
   .page { padding: 15px; }.filters label { flex: 1 1 130px; }.page button { font-size: .92rem; }
   .fields label { flex-basis: 100px; }.total strong { width: 100%; }.form, .card { padding: 13px; }
 }
+
+.tabs a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 8px 13px;
+  background: white; border: 1px solid #b5bcae; border-radius: 9px;
+  color: inherit; text-decoration: none; font-weight: 700;
+}
+.tabs a[aria-current] { background: #344a3c; color: white; border-color: #344a3c; }
+.tripTable { background: white; border: 1px solid #c3d3bc; border-radius: 12px; overflow-x: auto; }
+.tripTable table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.tripTable caption { text-align: left; padding: 14px; font-size: 1.15rem; font-weight: 800; }
+.tripTable :is(th,td) { text-align: right; padding: 10px 14px; border-top: 1px solid #dde4d9; }
+.tripTable th:first-child { text-align: left; }
+.tripTable thead { background: #eff3ed; }
+.tripTable td:last-child { background: #f3f6f1; }
+.tripTable tfoot, .tripTable tfoot td:last-child { background: #c3d3bc; font-weight: 700; }
+.tripTable td strong { font-size: 1.25rem; }
+.tripTable small { display: block; color: #4a604c; white-space: nowrap; }
+.tripHistory { margin-top: 12px; }
+.tripHistory summary { cursor: pointer; text-decoration: underline; }
+.tripHistory li { margin-top: 5px; }
+@media (max-width: 620px) {
+  .tripTable :is(th,td) { padding: 8px 5px; font-size: .86rem; }
+}

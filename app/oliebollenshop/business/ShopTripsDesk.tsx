@@ -1,0 +1,137 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { estimatedReservedCrates, pickupDateLabel } from '../model';
+import { saveShopTrip } from './shopTripActions';
+import { looseStock, tripRows, type TripBook, type TripChange, type TripDemand } from './shopTrips';
+import styles from './business.module.css';
+
+function crates(product: string, pieces: number) {
+  const count = estimatedReservedCrates(product, pieces);
+  if (!count) return null;
+  return '± ' + count.toLocaleString('nl-NL') + (count > 1 && Number.isInteger(count) ? ' kratten' : ' krat');
+}
+
+export default function ShopTripsDesk({ year, dates, demand, initial }: {
+  year: number; dates: string[]; demand: TripDemand; initial: TripBook;
+}) {
+  const router = useRouter();
+  const [saved, setSaved] = useState(initial);
+  const book = initial.revision >= saved.revision ? initial : saved;
+  const [productId, setProduct] = useState(demand.products[0]?.id ?? '');
+  const [selectedStart, setStart] = useState(demand.windows[0].start);
+  const [shopId, setShop] = useState<string>(demand.shops[0].id);
+  const [editPlan, setEditPlan] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [revision, setRevision] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const product = demand.products.find(p => p.id === productId) ?? demand.products[0];
+  const window = demand.windows.find(w => w.start === selectedStart) ?? demand.windows[0];
+  const rows = tripRows(demand, book, product?.id ?? '', window.start);
+  const selected = rows.find(row => row.shop.id === shopId)!;
+  const totals = rows.reduce((a,r) => ({
+    ordered:a.ordered+r.ordered, loose:a.loose+r.loose, sent:a.sent+r.sent, remaining:a.remaining+r.remaining,
+  }), { ordered:0, loose:0, sent:0, remaining:0 });
+  const loose = looseStock(selected.shop, product?.id ?? '', demand, book);
+  const log = book.handoffs.filter(e => e.shop === shopId && e.start === window.start && e.product === product?.id);
+  const latest = selected.last;
+  useEffect(() => {
+    if (busy || editPlan || draft !== null) return;
+    const refresh = () => { if (!document.hidden) router.refresh(); };
+    const timer = globalThis.setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { globalThis.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
+  }, [router, busy, editPlan, draft]);
+  function reset() {
+    setDraft(null); setRevision(null); setEditPlan(false); setError(''); setNotice('');
+  }
+  async function save(change: TripChange, message: string) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const result = await saveShopTrip(year, demand.date, revision ?? book.revision, change);
+      reset();
+      if (result.book) setSaved(result.book);
+      if (result.error) setError(result.error);
+      else setNotice(message);
+    } catch {
+      reset();
+      setError('Opslaan kon niet worden bevestigd. Controleer de laatste invoer.');
+    } finally {
+      router.refresh(); setBusy(false); inFlight.current = false;
+    }
+  }
+  function dispatch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const quantity = Number(new FormData(event.currentTarget).get('quantity'));
+    void save({kind:'dispatch', id:crypto.randomUUID(), shop:shopId, product:product.id, start:window.start, quantity},
+      selected.shop.name + ' · ' + quantity + ' stuks meegegeven voor afhalen vanaf ' + window.start + '.');
+  }
+  function plan(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const quantities = Object.fromEntries(demand.windows.map(w => [w.start, Number(form.get(w.start))]));
+    void save({kind:'plan', shop:shopId, product:product.id, quantities}, 'Winkelvoorraad verdeeld voor ' + selected.shop.name + '.');
+  }
+  return <main className={styles.page} aria-busy={busy}>
+    <Link href={'/feestdagen/oud-en-nieuw/b2b?jaar='+year}>← Logistiek</Link>
+    <h1>Winkelritten</h1>
+    <nav className={styles.tabs} aria-label="Leverdag">{dates.map(date =>
+      <Link key={date} href={'?jaar='+year+'&dag='+date} aria-current={date===demand.date?'date':undefined}
+        onClick={e=>{if(inFlight.current)e.preventDefault();}}>{pickupDateLabel(date,false)}</Link>
+    )}</nav>
+    {product ? <>
+      <div className={styles.filters}>
+        <label>In de winkel om<select disabled={busy} value={window.start} onChange={e=>{reset();setStart(e.target.value);}}>
+          {demand.windows.map(w=><option key={w.start} value={w.start}>{w.arrival} · afhalen vanaf {w.start}</option>)}
+        </select></label>
+        <label>Product<select disabled={busy} value={product.id} onChange={e=>{reset();setProduct(e.target.value);}}>
+          {demand.products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+      </div>
+      <div className={styles.tripTable}><table>
+        <caption>{product.name} · in de winkel om {window.arrival}</caption>
+        <thead><tr><th scope="col">Winkel</th><th scope="col">Besteld</th><th scope="col">Los gepland</th>
+          <th scope="col">Al mee voor dit vak</th><th scope="col">Nog mee</th></tr></thead>
+        <tbody>{rows.map(row=><tr key={row.shop.id}><th scope="row">{row.shop.name}</th>
+          <td>{row.ordered}</td><td>{row.loose}</td><td>{row.sent}</td><td><strong>{row.remaining}</strong><small>{crates(product.id,row.remaining)}</small></td>
+        </tr>)}</tbody>
+        <tfoot><tr><th scope="row">Alle winkels</th><td>{totals.ordered}</td><td>{totals.loose}</td>
+          <td>{totals.sent}</td><td><strong>{totals.remaining}</strong></td></tr></tfoot>
+      </table></div>
+      <section className={styles.card}>
+        <h2>Meegeven aan de winkel</h2>
+        <form className={styles.filters} onSubmit={dispatch}>
+          <label>Winkel<select disabled={busy} value={shopId} onChange={e=>{reset();setShop(e.target.value);}}>
+            {demand.shops.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+          <label>Stuks deze rit<input disabled={busy || editPlan} name="quantity" type="number" inputMode="numeric" min="1" max="100000" required
+            value={draft ?? (selected.remaining || '')} onChange={e=>{setDraft(e.target.value);setRevision(revision ?? book.revision);setNotice('');}}/></label>
+          <button disabled={busy || editPlan} className={styles.primary}>Meegegeven ✓</button>
+        </form>
+        {latest && <button disabled={busy || editPlan} type="button" onClick={()=>void save({kind:'undo', shop:shopId, product:product.id, id:latest.id}, 'Laatste invoer teruggedraaid voor '+selected.shop.name+'.')}>
+          Laatste invoer terugdraaien · {latest.quantity} stuks</button>}
+        {log.length>0 && <details className={styles.tripHistory}><summary>Ritregistraties ({log.length})</summary>
+          <ul>{[...log].reverse().map(e=><li key={e.id}>{e.quantity} stuks · {new Date(e.at).toLocaleString('nl-NL',{timeZone:'Europe/Amsterdam', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'})} · {e.by}{e.undone && ' · teruggedraaid'}</li>)}</ul>
+        </details>}
+      </section>
+      {error && <p role="alert" className={styles.error}>{error}</p>}
+      {notice && <p role="status" className={styles.notice}>{notice}</p>}
+      {editPlan ? <form className={styles.form} onSubmit={plan}>
+        <h2>Losse winkelvoorraad verdelen · {selected.shop.name}</h2><p>{selected.shop.extra[product.id] ?? 0} stuks {product.name.toLowerCase()} voor deze dag.</p>
+        <div className={styles.fields}>{demand.windows.map(w=><label key={w.start}>Rit {w.arrival}
+          <input type="number" min="0" step="1" inputMode="numeric" required name={w.start} defaultValue={loose[w.start]} /></label>)}</div>
+        <div className={styles.buttons}><button className={styles.primary} disabled={busy}>Verdeling opslaan</button>
+          <button type="button" disabled={busy} onClick={reset}>Annuleren</button></div>
+      </form> : <section className={styles.card}>
+        <h2>Losse winkelvoorraad · {selected.shop.name}</h2>
+        <p>{selected.shop.extra[product.id] ?? 0} stuks {product.name.toLowerCase()} voor deze dag. De dagvoorraad staat standaard op de eerste rit.</p>
+        {(selected.shop.extra[product.id] ?? 0)>0 && <div className={styles.buttons}><button disabled={busy} onClick={()=>{reset();setRevision(book.revision);setEditPlan(true);}}>Verdelen over ritten</button></div>}
+      </section>}
+    </> : <p className={styles.empty}>Er zijn nog geen producten voor deze dag.</p>}
+  </main>;
+}
