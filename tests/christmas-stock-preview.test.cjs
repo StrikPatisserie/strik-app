@@ -1845,3 +1845,16 @@ test('one Christmas tiramisu box issues two glasses per flavour and never also a
   const [unmapped] = forecast.mappedProductsFor2026([flavours[0]], {}, 10);
   assert.equal(unmapped.dispatchUnitsPerPack, undefined);
 });
+
+test('seasonal cheesecake forecasts convert only the large 2025 Cash-it quantities into whole cakes', () => {
+  const small = { ...product('small'), cashCode: '20106', salesVariant: '6–8p', cash: 115, bake: 4, week52: { cash: 34, bake: 0 } };
+  const large = { ...product('large'), cashCode: '20106', salesVariant: '10–12p', cash: 7.25, bake: 112, week52: { cash: 5.8, bake: 21 } };
+  const corrected = [small, large].map(christmasCakes.cheesecakeSalesInPieces);
+  const projected = corrected.map(p => forecast.productProjection(p, forecast.emptyChoice(), 10));
+  assert.deepEqual(projected.map(p => [p.historical, p.period, p.week52]), [[119, 131, 38], [117, 129, 28]]);
+  assert.equal(large.cash, 7.25);
+  assert.equal(large.week52.cash, 5.8);
+  const mapped = forecast.mappedProductsFor2026(corrected, {}, 10);
+  const day = { ...receiptDay('2026-11-16', 0), lines: [{article:'20106', description:'', quantity:4, subcodes:{'686':1,'689':3}}] };
+  assert.deepEqual(Array.from(mapped, p => campaign.remainingNeed(p, 100, campaignReceipts([day]), '2026-11-17').issued), [1, 3]);
+});

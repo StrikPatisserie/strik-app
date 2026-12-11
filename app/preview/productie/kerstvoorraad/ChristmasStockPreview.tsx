@@ -11,7 +11,7 @@ import { ADJUSTMENTS_STORAGE_KEY, parseForecastSettings, type ForecastMapping } 
 import { choicesFromSettings, forecastProductSettings, type ForecastCommand, type SharedForecastSettings } from "./sharedSettings";
 import { exampleChoices, exampleRecipes } from "./examples";
 import { normalizePetitProducts } from "./petitProducts";
-import { alsoInChristmasAssortment, christmasCakeVariant, hiddenStockProduct } from "./christmasCakes";
+import { alsoInChristmasAssortment, cheesecakeSalesInPieces, christmasCakeVariant, hiddenStockProduct } from "./christmasCakes";
 import { compareStockProducts } from "./productOrder";
 import { combineKruidcakes, combinePetitFours, combineWholeCakes, includeInStockOverview, normalizeStockCategories, salesVolume, stockCategories } from "./assortment";
 import { campaignWindow, dispatchPaceAlert, exampleCampaignReceipts, remainingNeed, todayInAmsterdam, validCampaignDays, type CampaignReceipts, type CampaignWindow, type RemainingNeed } from "./campaignNeed";
@@ -268,7 +268,8 @@ export default function ChristmasStockPreview({
   returnHref = "/preview/productie?view=feestdagen", planningHref = "/preview/productie",
 }: Props) {
   const products = useMemo(() => {
-    const cakes = combineWholeCakes(normalizeStockCategories(normalizePetitProducts(sourceProducts)));
+    const sales = sourceProducts.map(cheesecakeSalesInPieces);
+    const cakes = combineWholeCakes(normalizeStockCategories(normalizePetitProducts(sales)));
     return combineKruidcakes(combinePetitFours(combineLargeFlans(allocateAssortedSales(cakes))));
   }, [sourceProducts]);
   const shared = !!sharedSettings;
