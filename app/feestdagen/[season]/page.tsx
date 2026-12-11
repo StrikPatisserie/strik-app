@@ -1,7 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import {notFound} from "next/navigation";
-import {StrikShell} from "../../StrikUI";
+import {StrikShell,strikIcons} from "../../StrikUI";
 import {requireCurrentProfile} from "../../lib/auth/session";
 import {hasFullAccess,canAccessPath,canAccessOliebollenB2B} from "../../lib/auth/access";
 import {getHolidaySelection} from "../visibility.server";
@@ -30,8 +30,8 @@ export default async function SeasonPage({params,searchParams}:{params:Promise<{
      <span>Oliebollen</span><strong>Winkel &amp; webshop</strong>
    </Link>}
    {canAccessOliebollenB2B(profile) && <Link className={styles.oliebollenButton} href={`/feestdagen/oud-en-nieuw/b2b?jaar=${year}`}>
-     <Image src="/oliebollen/albert-heijn.svg" width={50} height={52} alt="" />
-     <span>Oliebollen</span><strong>B2B</strong>
+     <Image src={strikIcons.logistiek} width={52} height={52} alt="" />
+     <span>Oliebollen</span><strong>Logistiek</strong>
    </Link>}
  </nav>}
  {manager&&<details className={styles.managementTools}><summary>Beheer</summary><nav aria-label="Seizoensbeheer">

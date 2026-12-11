@@ -8,7 +8,7 @@ import { bookKey, changeBook, emptyBook, InputError, type Book, type Change } fr
 type Result = { book?: Book; error?: string };
 export async function saveRounds(year: number, revision: number, change: Change): Promise<Result> {
   const profile = await getCurrentProfile();
-  if (!profile || !(await canOpenBusinessDesk(profile))) return { error: 'Je hebt geen toegang tot Oliebollen B2B.' };
+  if (!profile || !(await canOpenBusinessDesk(profile))) return { error: 'Je hebt geen toegang tot de oliebollenlogistiek.' };
   const key = bookKey(year);
   const conflict = 'De lijst is intussen bijgewerkt. Controleer de nieuwe aantallen voordat je opnieuw opslaat.';
   try {

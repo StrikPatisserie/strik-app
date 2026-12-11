@@ -123,8 +123,8 @@ export default function BusinessDesk({year, initial}: {year: number; initial: Bo
   </form>;
   return <main className={styles.page} aria-busy={busy}>
     <Link href={'/feestdagen/oud-en-nieuw?jaar='+year}>← Oud &amp; Nieuw {year}</Link>
-    <h1>Oliebollen B2B</h1>
-    <nav className={styles.tabs} aria-label="Zakelijke oliebollen">
+    <h1>Logistiek</h1>
+    <nav className={styles.tabs} aria-label="Oliebollenlogistiek">
       <button aria-pressed={tab==='plan'} disabled={busy} onClick={()=>{reset();setTab('plan')}}>Prognoses &amp; bestellingen</button>
       <button aria-pressed={tab==='deliver'} disabled={busy} onClick={()=>{reset();setTab('deliver')}}>Leveringen afvinken</button>
     </nav>

@@ -45,7 +45,7 @@ test('Oud & Nieuw links directly to the shop desk and limits both the business m
   let profile = bakery, reads = 0;
   const session = { requireCurrentProfile: async () => profile };
   const page = load('app/feestdagen/[season]/page.tsx', {
-    'next/link': {default:'link'}, 'next/navigation':{}, '../../StrikUI':{StrikShell:'shell'},
+    'next/link': {default:'link'}, 'next/navigation':{}, '../../StrikUI':{StrikShell:'shell',strikIcons:{logistiek:'/aoo-logistiek.svg'}},
     '../../lib/auth/session':session, '../../lib/auth/access':access, '../server':{getSeason:async()=>null},
     '../visibility.server':{getHolidaySelection:async()=>({ids:['oud-en-nieuw']})},
     '../model':{holiday:()=>({id:'oud-en-nieuw',name:'Oud & Nieuw'})}, '../Feestdagen.module.css':{default:{}},
@@ -65,7 +65,12 @@ test('Oud & Nieuw links directly to the shop desk and limits both the business m
     profile=user;
     const menu=await page.default(params);
     assert.equal(nodes(menu,n=>n.props?.href==='/winkel/oliebollen?jaar=2026').length,1);
-    assert.equal(nodes(menu,n=>n.props?.href==='/feestdagen/oud-en-nieuw/b2b?jaar=2026').length,Number(allowed));
+    const logisticsLinks = nodes(menu,n=>n.props?.href==='/feestdagen/oud-en-nieuw/b2b?jaar=2026');
+    assert.equal(logisticsLinks.length,Number(allowed));
+    if (allowed) {
+      assert.equal(nodes(logisticsLinks[0], n => n.props?.children === 'Logistiek').length, 1);
+      assert.equal(nodes(logisticsLinks[0], n => n.props?.src === '/aoo-logistiek.svg').length, 1);
+    }
     const before=reads;
     if (allowed) await desk.default(params); else await assert.rejects(desk.default(params),/geen toegang/);
     assert.equal(reads-before,Number(allowed));
