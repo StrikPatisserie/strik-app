@@ -16,7 +16,7 @@ import { routePrintPaginationScript } from "./routePrintPagination";
 import { photoPrintEditorScript } from "./photoPrintEditor";
 import { photoPrintStudioStyles } from "./photoPrintStudioStyles";
 import { isInternalShopCustomer, normalizeReceiptDelivery } from "./receiptDelivery";
-import BusinessDeliveries from "./BusinessDeliveries";
+const OliebollenDistribution = dynamic(() => import("./OliebollenDistribution"));
 import styles from "./Dagstart.module.css";
 import { hasIncompleteWebshopPhotos, webshopPhotoDuplicateKey } from "./webshopPhotoIdentity";
 import { PhotoPrintChoiceModal } from "./PhotoPrintChoiceModal";
@@ -11598,12 +11598,7 @@ export default function BakkerijLogistiekDashboard() {
       />
 
       {activeBusinessData?.warnings.map(message => <p role="alert" key={message}>{message}</p>)}
-      <BusinessDeliveries
-        date={selectedPlan.date}
-        today={dateState.today}
-        reloadKey={batchReloadCounter}
-        receipts={receiptSummaries}
-      />
+      <OliebollenDistribution date={selectedPlan.date} onSelectDate={selectDate} reloadKey={batchReloadCounter} />
 
       {futureGateMessage ? (
         <div className="relative mt-5 min-h-[35rem]">

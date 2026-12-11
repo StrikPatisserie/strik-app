@@ -1,5 +1,6 @@
 import { planned, PRODUCTS, type Round } from './business/rounds';
-import { localDate, pickupDateLabel, pickupDateOf, SHOPS, storeForDate, type Product, type StoreState } from './model';
+import { localDate, pickupDateLabel, type Product, type StoreState } from './model';
+import { shopDistribution } from './shopDistribution';
 
 export function eveningPickupDate(now: Date) {
   const day = localDate(now);
@@ -8,24 +9,13 @@ export function eveningPickupDate(now: Date) {
 }
 
 export function eveningMail(states: StoreState[], products: Product[], date: string, capturedAt: Date, rounds: Round[] = []) {
-  const names = new Map(products.filter(p => p.active).map(p => [p.id, p.name]));
-  const totals = new Map<string, number>();
-  const stores = SHOPS.map(shop => {
-    const state = states.find(s => s.store === shop.id);
-    if (!state) throw new Error('Afhaallijst ontbreekt.');
-    const amounts = new Map<string, number>();
-    for (const order of state.orders) {
-      if (order.status === 'cancelled' || order.movedTo || pickupDateOf(order, state.year) !== date) continue;
-      for (const line of order.lines) {
-        if (!names.has(line.productId)) names.set(line.productId, line.name);
-        amounts.set(line.productId, (amounts.get(line.productId) || 0) + line.quantity);
-        totals.set(line.productId, (totals.get(line.productId) || 0) + line.quantity);
-      }
-    }
-    const extra = new Map(Object.entries(storeForDate(state, date).extra));
-    for (const id of extra.keys()) if (!names.has(id)) names.set(id, products.find(p=>p.id===id)?.name ?? id);
-    return { name: shop.name, amounts, extra };
-  });
+  const distribution = shopDistribution(states, products, date);
+  const names = new Map(distribution.products.map(p => [p.id, p.name]));
+  const stores = distribution.stores.map(store => ({
+    name: store.name,
+    amounts: new Map(store.lines.map(line => [line.id, line.ordered])),
+    extra: new Map(store.lines.map(line => [line.id, line.extra])),
+  }));
   const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const open = rounds.filter(r=>r.date===date && !r.receipt).sort((a,b)=>a.round-b.round || a.company.localeCompare(b.company,'nl'));
   for (const {id,name} of PRODUCTS) if (open.some(r=>planned(r)[id]) && !names.has(id)) names.set(id,name);
@@ -41,7 +31,7 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
   const extras = stores.map(s=>({ name:s.name, amounts:s.extra }));
   const business = open.map(r=>({name:r.company+' · ronde '+r.round+(r.confirmed?' · bevestigd':' · prognose'), confirmed: Boolean(r.confirmed), amounts:new Map(Object.entries(planned(r)))}));
   const breakdown: Row[] = [
-    {name:'Klantbestellingen',amounts:totals}, {name:'Extra winkelvoorraad',amounts:sum(extras)},
+    {name:'Klantbestellingen',amounts:sum(stores)}, {name:'Extra winkelvoorraad',amounts:sum(extras)},
     {name:'B2B bevestigd',amounts:sum(business.filter(r=>r.confirmed))}, {name:'B2B alleen prognose',amounts:sum(business.filter(r=>!r.confirmed))},
   ];
   const dateLabel = pickupDateLabel(date);

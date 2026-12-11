@@ -138,6 +138,56 @@ test('evening email uses the following pickup day, across both channels, with ph
   assert.equal(await h.api.sendEveningSummary(now),'sent'); assert.equal(h.delivered,1);
 });
 
+test('day logistics reports the load by destination and pickup date, including collected orders and dated extra stock', async () => {
+  const pickupDate = '2026-12-29';
+  const lent = state('lent', { pickupDate });
+  lent.extra = { naturel: 99 };
+  lent.extraByDate = { [pickupDate]: { naturel: 60 } };
+  const migrated = state('lent').orders[0];
+  delete migrated.pickupDate;
+  lent.orders.push(migrated);
+  for (const patch of [{ status: 'collected', source: 'winkel' }, { status: 'cancelled' }, { movedTo: 'daalseweg' }]) {
+    lent.orders.push(state('lent', { pickupDate, ...patch }).orders[0]);
+  }
+  const states = m.SHOPS.map(shop => shop.id === 'lent' ? lent :
+    shop.id === 'daalseweg' ? state('daalseweg', { pickupDate }) : m.emptyStore(2026, shop.id));
+  const { shopDistribution } = loader('app/oliebollenshop/shopDistribution.ts');
+  const data = shopDistribution(states, config.products, pickupDate);
+  const lines = (distribution, store) => Array.from(distribution.stores.find(s => s.id === store).lines,
+    line => [line.ordered, line.extra]);
+  assert.deepEqual(lines(data, 'lent'), [[10, 60], [12, 0], [8, 0]]);
+  assert.deepEqual(lines(data, 'daalseweg'), [[5, 0], [6, 0], [4, 0]]);
+  assert.deepEqual(lines(data, 'ziekerstraat'), [[0, 0], [0, 0], [0, 0]]);
+  assert.deepEqual(lines(shopDistribution(states, config.products, '2026-12-31'), 'lent'), [[5, 99], [6, 0], [4, 0]]);
+  assert(!JSON.stringify(data).includes('Testklant'));
+});
+
+test('logistics distribution requires logistics access, accepts only pickup dates and reports storage failures', async () => {
+  let profile = null;
+  let states = m.SHOPS.map(shop => m.emptyStore(2026, shop.id));
+  let reads = 0;
+  const { GET } = loader('app/api/bakkerij-logistiek/oliebollen/route.ts', {
+    '../../../lib/auth/session': { getCurrentProfile: async () => profile },
+    '../../../oliebollenshop/server': {
+      readStoreSnapshot: async () => { reads++; return states; },
+      readConfig: async () => config,
+    },
+  });
+  const request = date => GET(new Request('https://example.test/api/bakkerij-logistiek/oliebollen?date=' + date));
+  assert.equal((await request('2026-12-29')).status, 403);
+  profile = { active: true, role: 'winkel', email: 'strikpatisserielent@gmail.com', permissions: { 'bakkerij.logistiek': true } };
+  assert.equal((await request('2026-12-29')).status, 403);
+  profile = { active: true, role: 'logistiek' };
+  assert.equal((await request('2026-12-27')).status, 400);
+  assert.equal(reads, 0);
+  const ok = await request('2026-12-29');
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal((await ok.json()).stores.length, 4);
+  states = [];
+  assert.equal((await request('2026-12-29')).status, 503);
+});
+
 test('no evening mail with incomplete data; lost response is retried using the original snapshot', async () => {
   const now=new Date('2026-12-30T19:05:00Z');
   const broken=harness([state()],{evening:true,snapshotFails:true});

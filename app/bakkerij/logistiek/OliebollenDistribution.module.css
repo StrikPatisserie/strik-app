@@ -1,0 +1,30 @@
+.panel {
+  margin: 12px 0; overflow: hidden; border: 1px solid #bdcdb6; border-radius: 12px;
+  background: #fffdf9; color: #23392d; font-size: 14px;
+}
+.header, .legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 8px 14px; }
+.header { background: #e8eee4; border-bottom: 1px solid #c3d3bc; }
+.header h2 { font-size: 18px; font-weight: 800; }
+.header nav { display: flex; flex-wrap: wrap; gap: 4px; }
+.panel button { min-height: 40px; padding: 6px 12px; border: 1px solid #b5c5b0; border-radius: 8px; background: #fff; font-weight: 700; cursor: pointer; }
+.panel button[aria-pressed=true] { border-color: #375640; background: #375640; color: white; }
+.panel :is(button,input):focus-visible { outline: 3px solid #785467; outline-offset: 2px; }
+.legend, .message { color: #4a594d; font-size: 13px; }
+.legend label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; }
+.message { padding: 12px 14px; }
+.scroll { overflow-x: auto; }
+.panel table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.panel caption { text-align: left; padding: 4px 14px 8px; font-weight: 750; }
+.panel th, .panel td { padding: 8px 12px; text-align: right; vertical-align: top; border-top: 1px solid #e1e6dc; }
+.panel tr > th:first-child { position: sticky; left: 0; text-align: left; background: #fffdf9; }
+.panel th { font-weight: 700; }
+.panel td strong { font-size: 18px; line-height: 1.15; }
+.panel td small { display: block; color: #506150; font-size: 12px; }
+.panel tfoot td, .panel tfoot tr > th { background: #e8eee4; font-weight: 800; }
+@media (max-width: 600px) {
+  .panel { font-size: 12px; }
+  .panel th, .panel td { padding: 7px; }
+  .panel td strong { font-size: 16px; }
+  .header nav { gap: 3px; }
+  .panel button { padding: 5px 8px; }
+}
