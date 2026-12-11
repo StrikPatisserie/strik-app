@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
 import { Suspense } from "react";
+import { getIsoWeek } from "./management/revenueData";
 import WeeklyReportCard from "./management/weekrapport/WeeklyReportCard";
 import { ProductionAppIcon, strikIcons } from "./StrikUI";
 import { filterVisibleMainNavigationItems } from "./featureVisibility";
@@ -107,7 +108,9 @@ export default async function Home() {
     filterVisibleMainNavigationItems(baseSections, featureVisibility),
     profile
   );
+  const showWeeklyReport = hasFullAccess(profile) && ["roos@strik-patisserie.nl", "feline@strik-patisserie.nl"].includes(profile?.email?.trim().toLowerCase() ?? "");
   const now = new Date();
+  const localDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Amsterdam" }).format(now);
   const firstName = getFirstName(profile);
   const greeting = getGreeting(now);
   const currentDate = getCurrentDateParts(now);
@@ -124,7 +127,7 @@ export default async function Home() {
           <div className="min-w-0">
             <div className="inline-flex items-center gap-2 rounded-full border border-white/40 bg-[#edf3e5]/70 px-3 py-1.5 text-[0.62rem] font-medium tracking-[0.03em] text-[#60705a] sm:text-[0.68rem]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#7e9670]" />
-              {currentDate.label}
+              {currentDate.label}{showWeeklyReport && <strong>· Week {getIsoWeek(new Date(localDay))}</strong>}
             </div>
 
             <h1 className="mt-5 text-[#49342d]">
@@ -142,7 +145,7 @@ export default async function Home() {
             {!hasFullAccess(profile) && canViewOrders(profile) && <BestellijstLink />}
             {canReceiveLentEmballage(profile) && <LentEmballageNotice />}
             {canViewHomeDayRevenue(profile) && <HomeDayRevenue />}
-            {hasFullAccess(profile) && ["roos@strik-patisserie.nl", "feline@strik-patisserie.nl"].includes(profile?.email?.trim().toLowerCase() ?? "") && <Suspense fallback={null}><WeeklyReportCard /></Suspense>}
+            {showWeeklyReport && <Suspense fallback={null}><WeeklyReportCard /></Suspense>}
           </div>
 
           <div className="relative hidden justify-center lg:flex">

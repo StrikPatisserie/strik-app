@@ -27,19 +27,30 @@ export default async function WeeklyReportCard() {
   const sum = known ? shops.reduce((total, row) => total + (row.amount ?? 0), 0) : null;
   const previous = shops.every(row => row.previous !== null) ? shops.reduce((total, row) => total + (row.previous ?? 0), 0) : null;
   const change = complete ? difference(sum, previous) : null;
-  const above = shops.filter(row => row.amount !== null && row.previous !== null && row.amount > row.previous).length;
-  const title = "Weekrapport · week " + getIsoWeek(new Date(start));
-  const period = weekLabel(start, true);
+  const highest = Math.max(1, ...shops.map(row => row.amount ?? 0));
   return (
-    <details id="weekrapport" className="mt-3 max-w-2xl rounded-xl border border-[#c3d3bc] bg-[#fffaf0] px-3 py-2 text-sm text-[#49342d]">
-      <summary className="cursor-pointer rounded">
-        <strong>{title}</strong>
-        <span className="ml-2 inline-block">{amount(sum)} {complete ? "winkelomzet" : "voorlopige winkelomzet"}</span>
-        {change && <span className="ml-2 inline-block font-semibold">{change} t.o.v. vorig jaar</span>}
-      </summary>
-      <p className="mt-2 text-xs">{period} {addDays(start, 6).slice(0, 4)}</p>
-      {complete && previous !== null && <p className="mt-1 text-sm">{above === 4 ? "Alle vier de winkels draaiden meer omzet dan vorig jaar." : above === 0 ? "Geen van de vier winkels kwam boven de omzet van vorig jaar uit." : above === 1 ? "Eén winkel draaide meer omzet dan vorig jaar." : above + " van de 4 winkels draaiden meer omzet dan vorig jaar."}</p>}
-      <div className="mt-4 grid items-start gap-4 md:grid-cols-[1.25fr_1fr]">
+    <section id="weekrapport" aria-label="Weekrapport" className="mt-3 max-w-2xl rounded-2xl border border-[#c3d3bc] bg-[#fffaf0] px-4 py-3 text-[#49342d]">
+      <div className="flex items-baseline justify-between gap-2">
+        <strong className="text-sm">Weekrapport · {getIsoWeek(new Date(start))}</strong>
+        <span className="text-xs">{weekLabel(start, true)}</span>
+      </div>
+      <div className="mt-3 grid gap-4 sm:grid-cols-[1fr_1.2fr] sm:items-center">
+        <div>
+          <div className="text-xs">{complete ? "Winkelomzet" : "Voorlopige winkelomzet"}</div>
+          <strong className="block text-3xl leading-tight tabular-nums">{amount(sum)}</strong>
+          {change && <span className="mt-1 inline-block rounded-full bg-[#c3d3bc]/50 px-2 py-0.5 text-xs font-semibold">{change} t.o.v. vorig jaar</span>}
+        </div>
+        <ul className="space-y-1">
+          {shops.map(row => <li key={row.shop} className="grid grid-cols-[5rem_1fr_auto] items-center gap-2 text-xs">
+            <span>{row.shop}</span>
+            <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-[#c3d3bc]/40"><span className="block h-full rounded-full bg-[#627b5c]" style={{width: Math.max(0, (row.amount ?? 0) / highest * 100) + "%"}} /></span>
+            <strong className="tabular-nums">{amount(row.amount)}</strong>
+          </li>)}
+        </ul>
+      </div>
+      <details className="mt-3 border-t border-[#c3d3bc] pt-2">
+        <summary className="cursor-pointer text-xs font-semibold">Jaarvergelijking en uitleveringen</summary>
+      <div className="mt-4 grid items-start gap-4 grid-cols-1">
         <div>
           <table className="w-full text-left text-xs tabular-nums sm:text-sm">
             <caption className="sr-only">Weekomzet per winkel</caption>
@@ -55,14 +66,15 @@ export default async function WeeklyReportCard() {
           <p className="mt-2 text-xs">Vorig jaar · {weekLabel(addDays(start, -364))}</p>
         </div>
         <div className="rounded-xl border border-[#c3d3bc] bg-white px-3 py-2">
-          <h3 className="py-1 font-bold">Top 10 uitgeleverd aan de winkels
-          </h3>
+          <strong className="block py-1 text-sm">Top 10 uitgeleverd aan de winkels
+          </strong>
           {products.top.length > 0 ? <ol className="mt-2 list-decimal space-y-1 pl-6 text-sm">
             {products.top.map(row => <li key={row.article} className="pl-1"><span className="flex justify-between gap-2"><span>{row.name}</span><strong className="tabular-nums">{numbers.format(row.quantity)}</strong></span></li>)}
           </ol> : <p className="py-2 text-sm">Er zijn voor deze week nog geen productaantallen op winkelbonnen gevonden.</p>}
           <p className="mt-2 text-xs">Aantallen per artikel op definitieve daglogistiekbonnen · {products.days} {products.days === 1 ? "bondag" : "bondagen"}.</p>
         </div>
       </div>
-    </details>
+      </details>
+    </section>
   );
 }
