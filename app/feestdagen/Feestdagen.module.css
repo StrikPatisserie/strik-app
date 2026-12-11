@@ -54,3 +54,34 @@
 @media print{.productMenu,.productPhotoDialog{display:none}.productCard{break-inside:avoid}}
 
 .managementTools{margin-top:24px;color:#776d64;font-size:13px}.managementTools summary{display:list-item;cursor:pointer;width:fit-content;padding:10px 0;font-weight:700}.managementTools nav{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:4px}.managementTools a{display:inline-flex;align-items:center;min-height:44px;text-decoration:underline;text-underline-offset:3px}.managementTools summary:focus-visible,.managementTools a:focus-visible{outline:2px solid #49342d;outline-offset:4px}
+
+.oliebollenMenu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 20px 0 28px;
+}
+.oliebollenMenu:empty { display: none; }
+.oliebollenButton {
+  box-sizing: border-box;
+  width: clamp(112px, calc((100% - 16px) / 2), 172px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 2px solid #a27a8e;
+  background: #fffaf1;
+  color: #49342d;
+  box-shadow: 0 2px 5px #49342d16;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  text-align: center;
+  text-decoration: none;
+  line-height: 1.15;
+}
+.oliebollenButton img { width: 32%; height: auto; margin-bottom: 8px; }
+.oliebollenButton span { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.oliebollenButton strong { margin-top: 3px; font-size: clamp(14px, 2vw, 18px); font-weight: 800; text-wrap: balance; }
+.oliebollenButton:hover { background: #fff; border-color: #785467; }
+.oliebollenButton:focus-visible { outline: 3px solid #49342d; outline-offset: 4px; }
