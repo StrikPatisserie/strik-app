@@ -13,7 +13,7 @@ import { exampleChoices, exampleRecipes } from "./examples";
 import { normalizePetitProducts } from "./petitProducts";
 import { christmasCakeVariant, hiddenStockProduct } from "./christmasCakes";
 import { compareStockProducts } from "./productOrder";
-import { combineKruidcakes, combinePetitFours, includeInStockOverview, normalizeStockCategories, salesVolume, stockCategories } from "./assortment";
+import { combineKruidcakes, combinePetitFours, combineWholeCakes, includeInStockOverview, normalizeStockCategories, salesVolume, stockCategories } from "./assortment";
 import { campaignWindow, dispatchPaceAlert, exampleCampaignReceipts, remainingNeed, todayInAmsterdam, validCampaignDays, type CampaignReceipts, type CampaignWindow, type RemainingNeed } from "./campaignNeed";
 import { exampleProduction, productInventory, type ProductionReading, type StockRow, type StockOverview } from "./productionOverview";
 import { allocateAssortedSales } from "./assortedPastries";
@@ -170,7 +170,7 @@ function ProductDetails({ row, source, recipes, growth, shared, onSave, onCount,
       <button type="button" className={s.secondary} onClick={onCount}><Icon name="stock" size={18} />Voorraad tellen</button>
       {row.product.members && <details className={s.recipeBox}><summary>{row.product.members.length} samengevoegde varianten</summary><div className={s.variantList}>{row.product.members.map(member => <div key={member.id}><span>{member.name}<small>Cash-it {member.cashCode || "onbekend"} · Bake-it {member.bakeCode || "onbekend"}</small></span><b>{member.cash === null && member.bake === null ? "Nog geen verkoop gekoppeld" : number((member.cash ?? 0) + (member.bake ?? 0))}</b></div>)}</div></details>}
       <details className={s.recipeBox}><summary>Productieartikel en recept (optioneel)</summary>
-      {source.mode === "live" && !currentProduct.members && <SearchableChoice label="Productieartikel" value={stock?.itemId || draft.productionItemId || ""}
+      {source.mode === "live" && (!currentProduct.members || currentProduct.wholeCakeArticle) && <SearchableChoice label="Productieartikel" value={stock?.itemId || draft.productionItemId || ""}
         choices={source.overview.rows.filter(item => item.kind === "product" && item.unit === "stuks").map(item => ({ id: item.itemId, name: item.name, description: item.link?.article ? `Artikel ${item.link.article}` : "Nog geen verkoopartikel gekoppeld" }))}
         onChange={id => setDraft(current => ({ ...current, productionItemId: id, recipeId: source.items.find(item => item.id === id)?.recipeId || "", checked: false }))}
         placeholder="Zoek het juiste productieartikel…" />}
@@ -263,9 +263,10 @@ export default function ChristmasStockPreview({
   products: sourceProducts, today, error, week52Error, production, campaignReceipts, productionError, sharedSettings,
   returnHref = "/preview/productie?view=feestdagen", planningHref = "/preview/productie",
 }: Props) {
-  const products = useMemo(() => combineKruidcakes(
-    combinePetitFours(combineLargeFlans(allocateAssortedSales(normalizeStockCategories(normalizePetitProducts(sourceProducts))))),
-  ), [sourceProducts]);
+  const products = useMemo(() => {
+    const cakes = combineWholeCakes(normalizeStockCategories(normalizePetitProducts(sourceProducts)));
+    return combineKruidcakes(combinePetitFours(combineLargeFlans(allocateAssortedSales(cakes))));
+  }, [sourceProducts]);
   const shared = !!sharedSettings;
   const sharedRef = useRef(sharedSettings);
   const [stockCounts, setStockCounts] = useState(sharedSettings?.stockCounts || {});

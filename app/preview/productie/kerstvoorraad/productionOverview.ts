@@ -18,7 +18,7 @@ export type ProductionReading = {
 /** Article numbers are matched only in the current Cash-it namespace.
  * Old Bake-it numbers and names must not silently match another product. */
 export function productInventory(product: SalesProduct, choice: ProductChoice, source: ProductionReading): StockRow | null {
-  if (product.members || product.quantityLabel && product.quantityLabel !== "stuks") return null;
+  if ((product.members && !product.wholeCakeArticle) || product.quantityLabel && product.quantityLabel !== "stuks") return null;
   // Counts/production are in pieces. A pack article may only use a stock
   // ledger with its matching conversion, never a one-pack-as-one-piece balance.
   const compatible = (row: StockRow) => !product.unitsPerSale || row.link?.article === product.cashCode && row.link.factor === product.unitsPerSale;

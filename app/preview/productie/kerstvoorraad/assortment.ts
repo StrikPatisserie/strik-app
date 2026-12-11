@@ -197,12 +197,14 @@ function combineArticleFamily(products: SalesProduct[], family: {
   group: StockCategory;
   codes: string[];
   note: string;
+  wholeCakePrimary?: string;
 }): SalesProduct[] {
   const articles = new Set(family.codes);
   const members = products.filter(product => !product.members && articles.has(product.cashCode)
-    && (!product.salesVariant || product.salesVariant === "standaard"));
-  if (members.length < 2) return products;
-  const preferred = members.find(product => product.cashCode === family.codes[0]) || members[0];
+    && (family.wholeCakePrimary || !product.salesVariant || product.salesVariant === "standaard"));
+  if (!members.length || (members.length === 1 && !family.wholeCakePrimary)) return products;
+  const preferred = (family.wholeCakePrimary && members.find(product => product.id === family.wholeCakePrimary))
+    || members.find(product => product.cashCode === family.codes[0]) || members[0];
   const sum = (channel: "cash" | "bake") => members.every(member => member[channel] === null)
     ? null : Math.round(members.reduce((total, member) => total + (member[channel] ?? 0), 0) * 1e6) / 1e6;
   const weeks = members.flatMap(member => member.week52 ? [member.week52] : []);
@@ -215,6 +217,7 @@ function combineArticleFamily(products: SalesProduct[], family: {
   const merged: SalesProduct = {
     ...preferred,
     name: family.name,
+    ...(family.wholeCakePrimary ? { wholeCakeArticle: true, salesVariant: undefined } : {}),
     group: family.group,
     cash: sum("cash"),
     bake: sum("bake"),
@@ -230,6 +233,20 @@ function combineArticleFamily(products: SalesProduct[], family: {
   return products
     .filter(product => product.id === preferred.id || !ids.has(product.id))
     .map(product => product.id === preferred.id ? merged : product);
+}
+
+// These three parent articles each represent one whole cake in production.
+// Legacy sales rows also distinguish serving, cutting or naming variants.
+export function combineWholeCakes(products: SalesProduct[]): SalesProduct[] {
+  const families = [
+    { code: "20305", name: "Appel Royale", primary: "bakery:appel royale" },
+    { code: "20701", name: "Vegan pistache lemon (6-8 pers)", primary: "bakery:vegan pistache lemon (6-8 pers)" },
+    { code: "20702", name: "Vegan Sticky Choco", primary: "bakery:vegan sticky choco pecan (6-8 pers)" },
+  ];
+  return families.reduce((rows, family) => combineArticleFamily(rows, {
+    codes: [family.code], name: family.name, group: "taart", wholeCakePrimary: family.primary,
+    note: family.code === "20305" ? "Gesneden en ongesneden tellen samen als hele taarten." : "Alle uitleveringen tellen per hele taart op het hoofdartikel.",
+  }), products);
 }
 
 export function combinePetitFours(products: SalesProduct[]): SalesProduct[] {
@@ -253,7 +270,7 @@ export function combineKruidcakes(products: SalesProduct[]): SalesProduct[] {
 }
 
 export function includeInStockOverview(product: SalesProduct, growth: number): boolean {
-  if (product.introducedYear === 2026 || christmasCakeVariant(product)) return true;
+  if (product.introducedYear === 2026 || christmasCakeVariant(product) || product.cashCode === "25300") return true;
   const articleNumber = /^\d+$/.test(product.cashCode.trim()) ? Number(product.cashCode) : null;
   if (articleNumber !== null && articleNumber >= 145100 && articleNumber <= 150802) return false;
   const names = normalize([product.name, ...(product.searchNames || [])].join(" "));

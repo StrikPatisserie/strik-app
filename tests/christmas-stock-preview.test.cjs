@@ -1772,3 +1772,53 @@ test('conflicting printed and noted suffixes cannot reappear as a trusted dotted
   assert.equal(day.lines[0].article,'20101');
   assert.equal(campaign.remainingNeed(small,100,campaignReceipts([day]),'2026-11-17').issued,null);
 });
+
+test('whole vegan cakes and Appel Royale count each parent once across older variants and receipt formats', () => {
+  const row = (id, name, cashCode, salesVariant, cash, bake) => ({
+    ...product(id), name, cashCode, salesVariant, cash, bake, group:'taart', articleAmbiguous:true,
+    week52:{cash:2,bake:1},
+  });
+  const primary = row('bakery:appel royale','Appel Royale','20305','',null,144);
+  const input = [
+    row('cut','Appel Royale · 10 punten gesneden','20305','10 punten gesneden',1,0),
+    primary, row('whole','Appel Royale · ongesneden','20305','ongesneden',3,0),
+    row('pist-horeca','Vegan pistache lemon · 8p','20701','8p',1,7),
+    row('bakery:vegan pistache lemon (6-8 pers)','Vegan pistache lemon (6-8 pers)','20701','',92,43),
+    row('pecan','Vegan Sticky Choco pecan','20702','',10,3),
+    row('walnoot','Vegan Sticky Choco walnoot','20702','',null,0),
+    row('slice','Appel Royale punt','10433','',40,0),
+  ];
+  const combined = assortment.combineWholeCakes(input);
+  const mapped = forecast.mappedProductsFor2026(combined,{},10);
+  assert.equal(mapped.length,4);
+  const apple = mapped.find(p=>p.cashCode==='20305');
+  assert.equal(apple.id,primary.id);
+  assert.equal(apple.cash,4); assert.equal(apple.bake,144);
+  assert.equal(apple.week52.cash,6); assert.equal(apple.week52.bake,3);
+  assert.equal(bakery.countProductKey(apple),bakery.countProductKey(primary));
+  const day = {...receiptDay('2026-11-16',0),lines:[
+    {article:'20305',description:'Appel Royale',quantity:7},
+    {article:'20305.690',description:'Appel Royale',quantity:2},
+    {article:'20701',description:'Vegan pistache',quantity:5},
+    {article:'20702',description:'Vegan Sticky Choco',quantity:3},
+    {article:'10433',description:'Appel Royale punt',quantity:12},
+  ]};
+  const calc = p=>campaign.remainingNeed(p,100,campaignReceipts([day]),'2026-11-17').issued;
+  assert.equal(calc(apple),9);
+  assert.equal(calc(mapped.find(p=>p.cashCode==='20701')),5);
+  assert.equal(calc(mapped.find(p=>p.cashCode==='20702')),3);
+  const ledger = {itemId:'apple',kind:'product',unit:'stuks',link:{article:'20305',factor:1}};
+  assert.equal(overview.productInventory(apple,forecast.emptyChoice(),{mode:'live',overview:{rows:[ledger]}}),ledger);
+  const overlap=forecast.mappedProductsFor2026([...combined,{...product('different'),cashCode:'20305'}],{},10);
+  assert.equal(calc(overlap.find(p=>p.id===primary.id)),null);
+});
+
+test('ordinary cream cake sizes remain visible below the volume minimum and keep their separate receipt totals', () => {
+  const sizes=['6–8p','10–12p','14–16p'];
+  const products=sizes.map(v=>({...product(v),name:'Slagroomtaart · '+v,salesVariant:v,cashCode:'25300',group:'taart',cash:1,bake:0}));
+  const mapped=forecast.mappedProductsFor2026(products,{'6–8p':{...forecast.emptyChoice(),adjustment:{name2026:'Slagroomtaart · 4–6p',cashCode2026:'25300'}}},10);
+  const day={...receiptDay('2026-11-16',0),lines:[{article:'25300',description:'Slagroomtaart',quantity:8,subcodes:{'109':5,'110':3}}]};
+  assert(mapped.every(p=>assortment.includeInStockOverview(p,10)));
+  assert.deepEqual(Array.from(mapped,p=>campaign.remainingNeed(p,10,campaignReceipts([day]),'2026-11-17').issued),[5,3,0]);
+  assert.equal(assortment.includeInStockOverview({...products[0],cashCode:'20101'},10),false);
+});

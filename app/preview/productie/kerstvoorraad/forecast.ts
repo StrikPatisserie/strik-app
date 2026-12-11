@@ -19,6 +19,7 @@ export type SalesProduct = {
   articleAmbiguous?: boolean;
   dispatchSizes?: string[];
   members?: SalesProduct[];
+  wholeCakeArticle?: boolean;
   combinedFlan?: { cashCodes: string[] };
   debtorSources?: { code: string; subcode: string; name: string; quantity: number; row: number }[];
   articleGroup?: string;
@@ -95,7 +96,7 @@ export function productFor2026(product: SalesProduct, choice: ProductChoice): Sa
   if (adjustment.name2026 === product.name && adjustment.cashCode2026 && !product.members && !product.combinedFlan) {
     return { ...product, cashCode: adjustment.cashCode2026, articleAmbiguous: false };
   }
-  return { ...product, name: adjustment.name2026, salesVariant: undefined, cashCode: adjustment.cashCode2026 || "", members: undefined, combinedFlan: undefined, unitsPerSale: undefined, quantityLabel: undefined, overviewSubtitle: undefined,
+  return { ...product, name: adjustment.name2026, salesVariant: undefined, cashCode: adjustment.cashCode2026 || "", members: undefined, wholeCakeArticle: undefined, combinedFlan: undefined, unitsPerSale: undefined, quantityLabel: undefined, overviewSubtitle: undefined,
     articleAmbiguous: !adjustment.cashCode2026, searchNames: [...(product.searchNames || []), product.name] };
 }
 
