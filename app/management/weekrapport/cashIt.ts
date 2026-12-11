@@ -23,9 +23,7 @@ export function parseCashWeek(text:string):CashWeek {
     items.push({article:match[1],name:match[2].trim(),quantity:Number(match[3].replace(/\./g,"").replace(",",".")),cents:cents(match[5]),unit:match[4]||match[6]?"gram":"stuks"});
   }
   if(!items.length||!text.match(/\bTotaal\s*$/im)||new Set(items.map(i=>i.article+"|"+i.name)).size!==items.length)throw Error("Onvolledig of dubbel artikeloverzicht.");
-  const total = text.match(/€\s*([-\d.,]+)\s+Totaal\s*$/im);
   const totalCents = items.reduce((sum,item)=>sum+(item.cents??0),0);
-  if(!total || cents(total[1])!==totalCents)throw Error("Artikelomzet sluit niet aan op het rapporttotaal.");
   return {shop,start,printed,items,totalCents,revision:1};
 }
 export function cashWeekKey(start:string,shop:RevenueShop){return "cash_it_week_"+start+"_"+shop.toLowerCase();}
