@@ -11,7 +11,7 @@ export default function NewOrderEntry({ config, stores, initialStore, initialDat
   onSaved: (store: string, order: OrderInput, id: string) => void;
   onLockChange: (locked: boolean) => void; onClose: () => void;
 }) {
-  const defaultStore = stores.includes(initialStore) ? initialStore : stores[0] || '';
+  const defaultStore = stores.includes(initialStore) ? initialStore : stores.length === 1 ? stores[0] : '';
   const [store, setStore] = useState(defaultStore), [locked, setLocked] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null), [formKey, setFormKey] = useState(0);
   const attempt = useRef<{ store: string; configRevision: number } | null>(null);
@@ -49,7 +49,7 @@ export default function NewOrderEntry({ config, stores, initialStore, initialDat
     <div className={styles.confirmActions}><button type="button" className={shopStyles.primary} onClick={nextOrder}>＋ Volgende bestelling</button><button type="button" onClick={onClose}>Terug naar afhalen</button></div>
   </section>;
   return <div className={styles.quickEntry}>
-    <label className={shopStyles.field}>Afhaalwinkel<select disabled={locked || stores.length === 1} value={store} onChange={event => setStore(event.target.value)}>{SHOPS.filter(s => stores.includes(s.id)).map(s => <option key={s.id} value={s.id}>{s.name.replace('Strik ', '')} · {s.address}</option>)}</select></label>
+    <label className={shopStyles.field}>Afhaalwinkel<select disabled={locked || stores.length === 1} value={store} onChange={event => setStore(event.target.value)}>{!defaultStore && <option value="" disabled>Kies een winkel</option>}{SHOPS.filter(s => stores.includes(s.id)).map(s => <option key={s.id} value={s.id}>{s.name.replace('Strik ', '')} · {s.address}</option>)}</select></label>
     <OrderForm key={formKey} config={config} initialDate={initialDate} store={store} internal compact disabled={!store} onSubmit={submit} />
   </div>;
 }

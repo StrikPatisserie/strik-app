@@ -17,6 +17,7 @@ export function shopStores(profile: UserProfile | null): string[] {
 export function initialShopStore(profile: UserProfile | null, requested?: string): string {
   const stores = shopStores(profile);
   if (stores.length === 1) return stores[0];
+  if (requested === 'alle' && SHOPS.every(shop => stores.includes(shop.id))) return 'alle';
   if (requested && stores.includes(requested)) return requested;
   const assigned = profile?.store?.trim().toLowerCase() || '';
   return stores.includes(assigned) ? assigned : stores[0] || '';

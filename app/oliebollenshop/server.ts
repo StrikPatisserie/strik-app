@@ -5,11 +5,17 @@ import { createAdminClient } from '../lib/supabase/admin';
 import { readOperational, saveOperational } from '../productie/operationalStore.server';
 import { ProductionStoreError } from '../productie/documents.server';
 import { addOrder, emptyConfig, emptyStore, SHOPS, ShopError, validStore, validYear, type Order, type OrderInput, type ShopConfig, type StoreState } from './model';
+import { bookKey, emptyBook } from './business/rounds';
+import { businessTotalsByDate } from './dayProduction';
 import { orderMail } from './mail';
 export function configKey(year: number) { return `oliebollen:config:${validYear(year)}`; }
 export function storeKey(year: number, store: string) { return `oliebollen:orders:${validYear(year)}:${validStore(store)}`; }
 export async function readConfig(year: number) { return readOperational<ShopConfig>(configKey(year), emptyConfig(year)); }
 export async function readStore(year: number, store: string) { return readOperational<StoreState>(storeKey(year, store), emptyStore(year, store)); }
+export async function readBusinessTotals(year: number) {
+  const book = await readOperational(bookKey(year), emptyBook());
+  return businessTotalsByDate(book.rounds);
+}
 // A single database snapshot also sees moves between stores atomically.
 export async function readStoreSnapshot(year: number): Promise<StoreState[]> {
   const keys = SHOPS.map(shop => storeKey(year, shop.id));

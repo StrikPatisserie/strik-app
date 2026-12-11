@@ -181,7 +181,7 @@ export function inventory(state: StoreState, products: Product[]) {
   state.orders.forEach(o => o.lines.forEach(l => { if (!names.has(l.productId)) names.set(l.productId, l.name); }));
   return [...names].map(([id, name]) => {
     let reserved = 0, ordered = 0, collected = 0, free = 0;
-    for (const order of state.orders) if (order.status !== 'cancelled') for (const line of order.lines) if (line.productId === id) {
+    for (const order of state.orders) if (!order.movedTo && order.status !== 'cancelled') for (const line of order.lines) if (line.productId === id) {
       ordered += line.quantity; free += line.freeQuantity;
       if (order.status === 'open') reserved += line.quantity; else collected += line.quantity;
     }

@@ -1,17 +1,24 @@
 import { editOrder, sendOrderChange } from '../../../oliebollenshop/edits.server';
 import { getCurrentProfile } from '../../../lib/auth/session';
 import { canManageShop, orderEntryStores, shopStores } from '../../../oliebollenshop/access';
-import { applyCommand, pickupDateOf, PREVIOUS_EARLY_AFTERNOON_SLOTS, configurationProblems, normalizeConfig, normalizeInput, ShopError, validStore, validYear, yearNow, type Command } from '../../../oliebollenshop/model';
-import { createOrder, errorResponse, inputFingerprint, json, mutateStore, readConfig, readStore, requestBody, saveConfig, sendOrderConfirmation } from '../../../oliebollenshop/server';
+import { applyCommand, pickupDateOf, PREVIOUS_EARLY_AFTERNOON_SLOTS, configurationProblems, normalizeConfig, normalizeInput, ShopError, SHOPS, validStore, validYear, yearNow, type Command } from '../../../oliebollenshop/model';
+import { createOrder, errorResponse, inputFingerprint, json, mutateStore, readConfig, readStore, readStoreSnapshot, readBusinessTotals, requestBody, saveConfig, sendOrderConfirmation } from '../../../oliebollenshop/server';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 export async function GET(request: Request) {
   try {
     const profile = await getCurrentProfile(), stores = shopStores(profile);
     if (!stores.length) throw new ShopError('Geen toegang tot de oliebollenbestellingen.', 403);
-    const year = validYear(Number(new URL(request.url).searchParams.get('year') || yearNow()));
-    const [config, states] = await Promise.all([readConfig(year), Promise.all(stores.map(s => readStore(year, s)))]);
-    return json({ config, states, stores, entryStores: orderEntryStores(profile), manager: canManageShop(profile) });
+    const params = new URL(request.url).searchParams;
+    const year = validYear(Number(params.get('year') || yearNow()));
+    const allShops = params.get('winkel') === 'alle' && SHOPS.every(shop => stores.includes(shop.id));
+    const manager = canManageShop(profile);
+    const [config, states, businessByDate] = await Promise.all([
+      readConfig(year),
+      allShops ? readStoreSnapshot(year) : Promise.all(stores.map(s => readStore(year, s))),
+      allShops && manager ? readBusinessTotals(year).catch(() => null) : undefined,
+    ]);
+    return json({ config, states, stores, entryStores: orderEntryStores(profile), manager, businessByDate });
   } catch (e) { return errorResponse(e); }
 }
 export async function POST(request: Request) {

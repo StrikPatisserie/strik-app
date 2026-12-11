@@ -510,3 +510,53 @@ test('lost staff response recovers the original receipt after price change witho
   assert.equal(receipt.number,first.number); assert.equal(receipt.totalCents,2640); assert.equal(h.calls.orders,1);
   assert.equal((await h.post({id,configRevision:0,order:input({name:'Other'})})).status,409);
 });
+
+test('day production counts each round once, keeps delivered units, and isolates forecasts by date', () => {
+  const { businessTotalsByDate, dayProduction } = loader('app/oliebollenshop/dayProduction.ts');
+  const amounts = (naturel, rozijnen = 0, appelbeignet = 0) => ({ naturel, rozijnen, appelbeignet });
+  const date = '2026-12-29';
+  const days = businessTotalsByDate([
+    { date, forecast: amounts(100), confirmed: amounts(120), receipt: { amounts: amounts(90) } },
+    { date, forecast: amounts(45), confirmed: amounts(30, 2), receipt: null },
+    { date, forecast: amounts(5, 0, 3), confirmed: null, receipt: null },
+    { date: '2026-12-20', forecast: amounts(200) },
+  ]);
+  const shops = config().products.map(product => ({ product, ordered: product.id === 'naturel' ? 11 : 0, extra: product.id === 'rozijnen' ? 6 : 0 }));
+  const rows = dayProduction(shops, days[date]);
+  assert.deepEqual(Array.from(rows, r => r.total), [136, 8, 3]);
+  assert.equal(rows[0].forecast, 5);
+  assert.equal(rows[0].delivered, 90);
+  assert.deepEqual(Array.from(dayProduction(shops), r => r.total), [11, 6, 0]);
+  const moved = orderState();
+  moved.orders[0].movedTo = 'daalseweg';
+  assert.ok(m.inventory(moved, config().products).every(r => r.reserved === 0 && r.ordered === 0));
+});
+
+test('all-store production returns only aggregate B2B amounts to management and keeps an iPad on its own shop', async () => {
+  let profile = { active: true, role: 'manager', email: 'feline@strik-patisserie.nl' };
+  const stores = m.SHOPS.map(s => m.emptyStore(2026, s.id));
+  let reads = 0;
+  let unavailable = false;
+  const api = loader('app/api/oliebollenshop/manage/route.ts', {
+    '../../../lib/auth/session': { getCurrentProfile: async () => profile },
+    '../../../oliebollenshop/server': {
+      readConfig: async () => config(), readStore: async (year, id) => m.emptyStore(year, id),
+      readStoreSnapshot: async () => stores,
+      readBusinessTotals: async () => { reads++; if (unavailable) throw Error(); return {}; },
+      json: data => Response.json(data),
+      errorResponse: e => Response.json({ message: e.message }, {status: e.status || 503}),
+    },
+  });
+  const get = async () => (await api.GET(new Request('https://app.test/api/oliebollenshop/manage?winkel=alle'))).json();
+  assert.equal(access.initialShopStore(profile, 'alle'), 'alle');
+  assert.deepEqual((await get()).businessByDate, {});
+  unavailable = true;
+  assert.equal((await get()).businessByDate, null);
+  profile = { active: true, role: 'admin', email: 'strikpatisserielent@gmail.com' };
+  assert.equal(access.initialShopStore(profile, 'alle'), 'lent');
+  const data = await get();
+  assert.deepEqual(data.states.map(s => s.store), ['lent']);
+  assert.equal(data.businessByDate, undefined);
+  assert.equal(data.entryStores.length, 4);
+  assert.equal(reads, 2);
+});
