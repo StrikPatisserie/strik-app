@@ -29,6 +29,18 @@ test('online and store edits preserve identity and recompute paid/free quantitie
   assert.equal(o.changeMailStatus,'none');assert.equal(o.detailsVersion,1);assert.equal(s.orders[0].totalCents,1500);
  }
 });
+test('moving an order to another day changes reservations, change mail and reminder day; extra stock stays on its own day', () => {
+ const s=initial('online'); delete s.orders[0].pickupDate;
+ const date='2026-12-29', old='2026-12-31';
+ const moved=update(s,m.emptyStore(2026,'heyendaal'),{...input,pickupDate:date},true);
+ assert.equal(m.storeForDate(moved.source,old).orders.filter(o=>!o.movedTo).length,0);
+ assert.equal(m.storeForDate(moved.target,date).orders.length,1);
+ assert(mail.changeMail(moved.order,moved.target).html.includes('29 december 2026'));
+ assert.equal(update(moved.target).order.pickupDate,date);
+ const stock=m.applyCommand(moved.target,{kind:'extra',pickupDate:date,revision:moved.target.revision,quantities:{naturel:30}},config,randomUUID(),'2026-12-20T12:00:00Z','Test');
+ assert.equal(m.storeForDate(stock,date).extra.naturel,30);
+ assert.equal(m.storeForDate(stock,old).extra.naturel,undefined);
+});
 test('store move updates both lists, preserves receipt, and moving back creates one active order',()=>{
  const s=initial('online'), first=update(s,m.emptyStore(2026,'heyendaal'));
  assert.equal(first.source.orders[0].movedTo,'heyendaal');assert.equal(first.source.orders[0].fingerprint,'original-receipt');

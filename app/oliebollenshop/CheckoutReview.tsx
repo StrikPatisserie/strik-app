@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useId, useRef, useState } from 'react';
-import { money, PICKUP_COMMITMENT_TEXT, SHOPS, SLOTS, type OrderInput, type OrderLine } from './model';
+import { money, pickupDateLabel, pickupDateOf, PICKUP_COMMITMENT_TEXT, SHOPS, SLOTS, type OrderInput, type OrderLine } from './model';
 import styles from './shop.module.css';
 
 export type CheckoutSummary = { order: OrderInput; lines: OrderLine[]; total: number };
@@ -36,7 +36,7 @@ export default function CheckoutReview({ summary, store, year, busy, retry, erro
       <div className={styles.reviewBody}>
         <div className={styles.reviewPickup}>
           <p><strong>{shop?.name}</strong><br />{shop?.address}</p>
-          <p><strong>31 december {year}</strong><br />{SLOTS.find(s => s.id === summary.order.slot)?.label}</p>
+          <p><strong>{pickupDateLabel(pickupDateOf(summary.order, year))}</strong><br />{SLOTS.find(s => s.id === summary.order.slot)?.label}</p>
         </div>
         <div className={styles.reviewLines} aria-label="Je bestelling">
           {summary.lines.map(line => <div key={line.productId}>

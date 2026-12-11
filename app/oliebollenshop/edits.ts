@@ -1,7 +1,7 @@
-import { normalizeInput, pricedLines, SLOTS, ShopError, type Order, type OrderInput, type ShopConfig, type StoreState } from './model';
+import { pickupDateOf, normalizeInput, pricedLines, SLOTS, ShopError, type Order, type OrderInput, type ShopConfig, type StoreState } from './model';
 
 export function orderInput(order: Order): OrderInput {
-  return { name: order.name, phone: order.phone, email: order.email, slot: order.slot, quantities: Object.fromEntries(order.lines.filter(l => l.paidQuantity > 0).map(l => [l.productId, l.paidQuantity])), bonusProductId: order.lines.find(l => l.freeQuantity > 0)?.productId || 'naturel' };
+  return { pickupDate: order.pickupDate, name: order.name, phone: order.phone, email: order.email, slot: order.slot, quantities: Object.fromEntries(order.lines.filter(l => l.paidQuantity > 0).map(l => [l.productId, l.paidQuantity])), bonusProductId: order.lines.find(l => l.freeQuantity > 0)?.productId || 'naturel' };
 }
 // Existing products retain the price agreed when the customer ordered.
 export function editConfig(order: Order, config: ShopConfig): ShopConfig {
@@ -17,13 +17,13 @@ export function editedStates(source: StoreState, target: StoreState, orderId: st
   if (!before) throw new ShopError('Bestelling niet gevonden. Vernieuw de lijst.', 404);
   if (before.status !== 'open') throw new ShopError('Alleen open bestellingen kunnen worden gewijzigd. Zet een verkeerd afgevinkte bestelling eerst terug.');
   if (before.revision !== revision) throw new ShopError('Deze bestelling is intussen gewijzigd. Vernieuw en controleer de gegevens.', 409);
-  const input = normalizeInput(raw, editConfig(before, config), before.source === 'online');
+  const input = normalizeInput(raw && typeof raw === 'object' ? { pickupDate: before.pickupDate, ...raw } : raw, editConfig(before, config), before.source === 'online');
   if (notify && !input.email) throw new ShopError('Vul een e-mailadres in om een wijzigingsmail te sturen.');
   const moved = target.store !== source.store;
-  const comparable = (value: OrderInput) => JSON.stringify([value.name, value.phone, value.email, value.slot, value.bonusProductId, Object.entries(value.quantities).sort()]);
+  const comparable = (value: OrderInput) => JSON.stringify([value.name, value.phone, value.email, pickupDateOf(value, config.year), value.slot, value.bonusProductId, Object.entries(value.quantities).sort()]);
   if (!moved && comparable(orderInput(before)) === comparable(input)) throw new ShopError('Er zijn geen wijzigingen om op te slaan.');
   const lines = pricedLines(input, editConfig(before, config));
-  const order: Order = { ...before, name: input.name, phone: input.phone, email: input.email, slot: input.slot, pickupHours: SLOTS.find(s => s.id === input.slot)!.label, lines, totalCents: lines.reduce((n, l) => n + l.paidQuantity * l.priceCents, 0), revision: before.revision + 1, updatedAt: at, detailsVersion: (before.detailsVersion || 0) + 1, lastEditId: actionId, changeMailStatus: notify ? 'pending' : 'none', mailStatus: before.mailStatus === 'sent' ? 'sent' : 'none' };
+  const order: Order = { ...before, pickupDate: input.pickupDate, name: input.name, phone: input.phone, email: input.email, slot: input.slot, pickupHours: SLOTS.find(s => s.id === input.slot)!.label, lines, totalCents: lines.reduce((n, l) => n + l.paidQuantity * l.priceCents, 0), revision: before.revision + 1, updatedAt: at, detailsVersion: (before.detailsVersion || 0) + 1, lastEditId: actionId, changeMailStatus: notify ? 'pending' : 'none', mailStatus: before.mailStatus === 'sent' ? 'sent' : 'none' };
   delete order.movedTo;
   delete order.reminderStatus; delete order.reminderSentAt; delete order.reminderAttempts;
   const event = { id: actionId, at, actor, kind: 'edit', description: `${order.number} · gewijzigd${moved ? ` · ${source.store} → ${target.store}` : ''}${notify ? ' · klantmail gevraagd' : ' · zonder klantmail'}` };

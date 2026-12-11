@@ -4,12 +4,25 @@ import { randomUUID, createHash } from 'node:crypto';
 import { createAdminClient } from '../lib/supabase/admin';
 import { readOperational, saveOperational } from '../productie/operationalStore.server';
 import { ProductionStoreError } from '../productie/documents.server';
-import { addOrder, emptyConfig, emptyStore, ShopError, validStore, validYear, type Order, type OrderInput, type ShopConfig, type StoreState } from './model';
+import { addOrder, emptyConfig, emptyStore, SHOPS, ShopError, validStore, validYear, type Order, type OrderInput, type ShopConfig, type StoreState } from './model';
 import { orderMail } from './mail';
 export function configKey(year: number) { return `oliebollen:config:${validYear(year)}`; }
 export function storeKey(year: number, store: string) { return `oliebollen:orders:${validYear(year)}:${validStore(store)}`; }
 export async function readConfig(year: number) { return readOperational<ShopConfig>(configKey(year), emptyConfig(year)); }
 export async function readStore(year: number, store: string) { return readOperational<StoreState>(storeKey(year, store), emptyStore(year, store)); }
+// A single database snapshot also sees moves between stores atomically.
+export async function readStoreSnapshot(year: number): Promise<StoreState[]> {
+  const keys = SHOPS.map(shop => storeKey(year, shop.id));
+  const { data, error } = await createAdminClient().from('app_settings').select('key,value').in('key', keys);
+  if (error || !data) throw new ShopError('De winkelbestellingen konden niet worden opgehaald.', 503);
+  return SHOPS.map((shop, i) => {
+    const row = data.find(item => item.key === keys[i]);
+    if (!row) return emptyStore(year, shop.id);
+    const state = row.value as unknown as StoreState;
+    if (state?.store !== shop.id || state.year !== year || !Array.isArray(state.orders)) throw new ShopError('Het winkeloverzicht is onvolledig.', 503);
+    return state;
+  });
+}
 export async function mutateStore(year: number, store: string, actor: string | null, change: (state: StoreState) => StoreState) {
   for (let attempt = 0; attempt < 6; attempt++) {
     const before = await readStore(year, store), after = change(before);
@@ -31,7 +44,9 @@ export async function createOrder(config: ShopConfig, store: string, input: Orde
   return state.orders.find(o => o.id === id)!;
 }
 export function inputFingerprint(input: OrderInput, store: string, year: number) {
-  return createHash('sha256').update(JSON.stringify({ ...input, quantities: Object.entries(input.quantities).sort(), store, year })).digest('hex');
+  const { pickupDate, ...legacyInput } = input;
+  const datedInput = pickupDate && pickupDate !== `${year}-12-31` ? { ...legacyInput, pickupDate } : legacyInput;
+  return createHash('sha256').update(JSON.stringify({ ...datedInput, quantities: Object.entries(input.quantities).sort(), store, year })).digest('hex');
 }
 export const mailConfigured = () => Boolean((process.env.WORDPRESS_MEDIA_USERNAME || process.env.WORDPRESS_USERNAME) && (process.env.WORDPRESS_MEDIA_APPLICATION_PASSWORD || process.env.WORDPRESS_APPLICATION_PASSWORD));
 export async function sendOrderConfirmation(year: number, store: string, id: string) {

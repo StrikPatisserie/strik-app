@@ -57,7 +57,7 @@ export async function sendOrderReminder(year: number, store: string, id: string,
 }
 export async function runOrderReminders(now = new Date()) {
   const year = reminderYear(now);
-  if (year === null) return { skipped: 'Buiten de verzendtijd: 31 december, drie uur voor het afhaaltijdvak.' };
+  if (year === null) return { skipped: 'Buiten de verzendtijd: op de afhaaldag, drie uur voor het afhaaltijdvak.' };
   if (!mailConfigured()) throw new ShopError('Herinneringsmail is niet ingesteld.', 503);
   const started = Date.now();
   const results = await Promise.all(SHOPS.map(async shop => {

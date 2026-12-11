@@ -317,12 +317,12 @@ test('stale extra-stock revision cannot overwrite another iPad update', () => {
   const s=orderState(); const changed=m.applyCommand(s,{kind:'extra',revision:s.revision,quantities:{naturel:100}},config(),randomUUID(),at,'One');
   assert.throws(()=>m.applyCommand(changed,{kind:'extra',revision:s.revision,quantities:{naturel:20}},config(),randomUUID(),at,'Two'),/intussen gewijzigd/);
 });
-function checkoutHarness(conf, existing = null) {
+function checkoutHarness(conf, existing = null, now = '2026-12-09T12:00:00Z') {
   const calls = { orders: 0, mail: 0, rate: 0 };
   let created;
   const fingerprint = i => JSON.stringify([i.name, i.phone, i.email, i.slot, i.quantities, i.bonusProductId]);
   const api = loader('app/api/oliebollenshop/checkout/route.ts', {
-    Date: class extends Date { constructor(value) { super(value === undefined ? '2026-12-09T12:00:00Z' : value); } },
+    Date: class extends Date { constructor(value) { super(value === undefined ? now : value); } },
     '../../../oliebollenshop/server': {
       requestBody: r => r.json(), readConfig: async () => conf,
       readStore: async () => ({ orders: existing ? [existing] : [] }),
@@ -337,6 +337,14 @@ function checkoutHarness(conf, existing = null) {
   const send = (patch = {}) => api.POST(new Request('https://app.test/api/oliebollenshop/checkout', {method:'POST',body:JSON.stringify({id:randomUUID(),store:'lent',configRevision:conf.revision,order:input(),pickupCommitmentVersion:m.PICKUP_COMMITMENT_VERSION,...patch})}));
   return { calls, fingerprint, send, created: () => created };
 }
+test('online cutoff at 20:00 only closes the next pickup day', async () => {
+  const h = checkoutHarness(config(), null, '2026-12-28T19:00:00Z');
+  assert.equal((await h.send({ order: input({ pickupDate: '2026-12-29' }) })).status, 409);
+  assert.equal(h.calls.orders + h.calls.mail, 0);
+  const later = await h.send({ order: input({ pickupDate: '2026-12-30' }) });
+  assert.equal(later.status, 200);
+  assert.equal((await later.json()).pickupDate, '2026-12-30');
+});
 test('new public orders require the current pickup acknowledgment before writing or mailing', async () => {
   const h = checkoutHarness(config());
   for (const value of [undefined, null, false, true, '', 'old-version']) {

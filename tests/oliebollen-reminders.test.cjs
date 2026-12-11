@@ -52,7 +52,12 @@ function harness(initial = [state()], options = {}) {
       return Response.json({ sent: true });
     }
   };
-  const api = loader(options.large ? 'app/oliebollenshop/largeOrders.server.ts' : 'app/oliebollenshop/reminders.server.ts', stubs, {}, { WORDPRESS_USERNAME: 'local-test', WORDPRESS_APPLICATION_PASSWORD: 'local-test' });
+  if (options.evening) {
+    stubs['../lib/supabase/admin'] = { createAdminClient: () => ({ from: () => ({ select: () => ({
+      in: async (_col, keys) => options.snapshotFails ? { error: 'unavailable' } : { data: keys.filter(k => data.has(k)).map(key => ({ key, value: data.get(key) })) },
+    }) }) }) };
+  }
+  const api = loader(options.evening ? 'app/oliebollenshop/eveningSummary.server.ts' : options.large ? 'app/oliebollenshop/largeOrders.server.ts' : 'app/oliebollenshop/reminders.server.ts', stubs, {}, { WORDPRESS_USERNAME: 'local-test', WORDPRESS_APPLICATION_PASSWORD: 'local-test' });
   return { api, data, calls, receipts, get delivered() { return delivered; }, get collisions() { return collisions; }, order: (shop='lent') => data.get(`oliebollen:orders:2026:${shop}`).orders[0], send: (shop='lent', now=sendingTime) => api[options.large ? 'sendLargeOrderAlert' : 'sendOrderReminder'](2026, shop, data.get(`oliebollen:orders:2026:${shop}`).orders[0].id, now) };
 }
 test('reminders are due three hours before each pickup slot, never the evening before or after pickup starts', () => {
@@ -65,10 +70,64 @@ test('reminders are due three hours before each pickup slot, never the evening b
     assert.equal(rules.reminderIsDue(o, 2026, new Date(`2026-12-31T${start}:00Z`)), false);
     assert.equal(rules.reminderIsDue(o, 2026, new Date('2026-12-30T19:15:00Z')), false);
   }
-  assert.equal(rules.reminderYear(new Date('2026-12-30T22:59:59Z')), null);
+  assert.equal(rules.reminderYear(new Date('2026-12-27T22:59:59Z')), null);
+  assert.equal(rules.reminderYear(new Date('2026-12-30T22:59:59Z')), 2026);
   assert.equal(rules.reminderYear(new Date('2027-12-31T04:00:00Z')), 2027);
   assert.equal(JSON.parse(fs.readFileSync('vercel.json')).crons.find(c=>c.path==='/api/oliebollenshop/reminders').schedule, rules.REMINDER_CRON);
 });
+test('early pickup slots, cutoff, reminders and collection follow the selected date', () => {
+  for (const date of m.pickupDates(2026)) {
+    const early = !date.endsWith('31');
+    assert.equal(m.slotsForDate(date).length, early ? 3 : 4);
+    const cutoff = Date.parse(date + 'T20:00:00+01:00') - 86400000;
+    assert(m.beforePickupCutoff(date, new Date(cutoff - 1)));
+    assert(!m.beforePickupCutoff(date, new Date(cutoff)));
+    const s = state('lent', { pickupDate: date });
+    assert.equal(rules.reminderDueAt(s.orders[0], 2026).toISOString(), date + 'T06:00:00.000Z');
+    assert(mail.orderMail(s.orders[0], s).html.includes(m.pickupDateLabel(date)));
+    assert.throws(() => m.applyCommand(s, { kind:'collect', orderId:s.orders[0].id, orderRevision:1 }, config, randomUUID(), '2026-12-27T09:00:00Z', 'Test'));
+    assert.equal(m.applyCommand(s, { kind:'collect', orderId:s.orders[0].id, orderRevision:1 }, config, randomUUID(), date+'T10:00:00Z', 'Test').orders[0].status, 'collected');
+  }
+  const dated = { ...loader('app/oliebollenshop/edits.ts').orderInput(state().orders[0]), pickupDate:'2026-12-28', slot:'08-10' };
+  assert.throws(() => m.normalizeInput(dated, config, true), /tijdvak/);
+  assert.throws(() => m.normalizeInput({ ...dated, pickupDate:'2026-12-27' }, config, true), /afhaaldag/);
+});
+
+test('evening email uses the following pickup day, across both channels, with physical units and zero shops', async () => {
+  const overview = loader('app/oliebollenshop/eveningSummary.ts');
+  for (const day of [28,29,30]) {
+    assert.equal(overview.eveningPickupDate(new Date('2026-12-'+day+'T19:04:59Z')), null);
+    assert.equal(overview.eveningPickupDate(new Date('2026-12-'+day+'T19:05:00Z')), '2026-12-'+(day+1));
+  }
+  assert.equal(overview.eveningPickupDate(new Date('2026-12-27T19:05:00Z')), null);
+  const pickupDate='2026-12-29', now=new Date('2026-12-28T19:05:00Z');
+  const lent = state('lent', { pickupDate });
+  lent.extra = { naturel:300 }; lent.extraByDate = { [pickupDate]:{naturel:500} };
+  for (const patch of [{source:'winkel',pickupDate}, {status:'cancelled',pickupDate}, {movedTo:'daalseweg',pickupDate}, {pickupDate:'2026-12-30'}]) lent.orders.push(state('lent',patch).orders[0]);
+  const h = harness([lent], {evening:true});
+  await Promise.all([h.api.sendEveningSummary(now), h.api.sendEveningSummary(now)]);
+  assert.equal(h.delivered, 1);
+  const msg=h.calls[0];
+  assert.equal(msg.email,'info@strik-patisserie.nl'); assert.equal(msg.template,'INTERNAL_CONFIRMATION');
+  assert(msg.subject.includes('29 december 2026'));
+  assert.match(msg.html, /Strik Lent<\/th><td align="right">10<\/td><td align="right">12<\/td><td align="right">8<\/td>/);
+  for (const name of ['Ziekerstraat','Heyendaal','Daalseweg']) assert(msg.html.includes(name+'</th><td align="right">0</td>'));
+  assert(!msg.html.includes('Testklant')); assert(!msg.html.includes('example.invalid'));
+  assert.equal(await h.api.sendEveningSummary(now),'sent'); assert.equal(h.delivered,1);
+});
+
+test('no evening mail with incomplete data; lost response is retried using the original snapshot', async () => {
+  const now=new Date('2026-12-30T19:05:00Z');
+  const broken=harness([state()],{evening:true,snapshotFails:true});
+  await assert.rejects(broken.api.sendEveningSummary(now)); assert.equal(broken.calls.length,0);
+  const old=state(); delete old.orders[0].pickupDate;
+  const h=harness([old],{evening:true,timeoutAfterAcceptance:true});
+  assert.equal(await h.api.sendEveningSummary(now),'failed');
+  h.order().status='cancelled';
+  assert.equal(await h.api.sendEveningSummary(now),'sent'); assert.equal(h.delivered,1);
+  assert.deepEqual(h.calls[0],h.calls[1]); assert.match(h.calls[0].html, /Strik Lent<\/th><td align="right">5</);
+});
+
 test('email shows exact pickup address, slot, physical quantities, free item, amount and escaped name', () => {
   const s = state(), result = mail.reminderMail(s.orders[0], s);
   for (const text of ['31 december 2026', 'Oranje Marieplein 11', 'Tussen 10:00 en 12:00', '6 × Oliebollen met rozijnen (5 betaald + 1 gratis)', '26,40', 'Te betalen bij afhalen', 'op deze mail te antwoorden']) assert(result.html.includes(text), text);

@@ -40,6 +40,7 @@ const PUBLIC_API_PATHS = new Set([
   "/api/lettershop/checkout",
   "/api/oliebollenshop/checkout",
   "/api/oliebollenshop/reminders",
+  "/api/oliebollenshop/avondoverzicht",
   "/api/oliebollenshop/large-orders",
   "/api/lettershop/mail-retry",
   "/api/bakkerij-logistiek",

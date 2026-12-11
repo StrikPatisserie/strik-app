@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { editConfig, orderInput } from '../../oliebollenshop/edits';
-import { money, pricedLines, SHOPS, SLOTS, type Order, type OrderInput, type OrderLine, type ShopConfig } from '../../oliebollenshop/model';
+import { money, pricedLines, SHOPS, pickupDateOf, pickupDateLabel, pickupDates, slotsForDate, type Order, type OrderInput, type OrderLine, type ShopConfig } from '../../oliebollenshop/model';
 import QuantityPicker from '../../oliebollenshop/QuantityPicker';
 import styles from './desk.module.css';
 import shopStyles from '../../oliebollenshop/shop.module.css';
@@ -10,6 +10,7 @@ export default function EditOrderForm({ order, config, stores, disabled, onSave 
   const [input, setInput] = useState(() => orderInput(order));
   const [store, setStore] = useState(order.store);
   const [notify, setNotify] = useState('');
+  const pickupDate = pickupDateOf(input, config.year);
   const pricing = editConfig(order, config);
   let lines: OrderLine[] = [], priceError = '';
   try { lines = pricedLines(input, pricing); }
@@ -27,7 +28,11 @@ export default function EditOrderForm({ order, config, stores, disabled, onSave 
         <label className={shopStyles.field}>Naam<input required maxLength={120} value={input.name} onChange={e => setInput({ ...input, name: e.target.value })} /></label>
         <label className={shopStyles.field}>Telefoon<input type="tel" required maxLength={40} value={input.phone} onChange={e => setInput({ ...input, phone: e.target.value })} /></label>
         <label className={shopStyles.field}>E-mail{order.source === 'winkel' ? ' (optioneel)' : ''}<input type="email" required={order.source === 'online' || notify === 'yes'} maxLength={254} value={input.email} onChange={e => setInput({ ...input, email: e.target.value })} /></label>
-        <label className={shopStyles.field}>Afhaaltijdvak<select value={input.slot} onChange={e => setInput({ ...input, slot: e.target.value })}>{SLOTS.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
+        <label className={shopStyles.field}>Afhaaldag<select value={pickupDate} onChange={e => {
+          const date = e.target.value;
+          setInput({ ...input, pickupDate: date, slot: slotsForDate(date).some(s => s.id === input.slot) ? input.slot : 'after14' });
+        }}>{pickupDates(config.year).map(date => <option key={date} value={date}>{pickupDateLabel(date)}</option>)}</select></label>
+        <label className={shopStyles.field}>Afhaaltijdvak<select value={input.slot} onChange={e => setInput({ ...input, slot: e.target.value })}>{slotsForDate(pickupDate).map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
       </div>
       <div className={styles.editSummary}>{lines.map(l => <span key={l.productId}>{l.quantity} × {l.name}{l.freeQuantity > 0 && ` (incl. ${l.freeQuantity} gratis)`}</span>)}<strong>Te betalen bij afhalen: {money(total)}</strong></div>
       {priceError && <p className={shopStyles.error} role="alert">{priceError}</p>}

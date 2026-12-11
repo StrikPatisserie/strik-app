@@ -8,7 +8,7 @@ export const SLOTS = [
 ] as const;
 export const PREFERRED_PICKUP_SLOT = 'after14';
 export const PICKUP_COMMITMENT_VERSION = 'pickup-and-payment-v1';
-export const PICKUP_COMMITMENT_TEXT = 'Ik haal deze bestelling op 31 december op en betaal in de winkel. Kan ik niet komen, dan annuleer ik via de bevestigingsmail.';
+export const PICKUP_COMMITMENT_TEXT = 'Ik haal deze bestelling op de gekozen afhaaldag op en betaal in de winkel. Kan ik niet komen, dan annuleer ik via de bevestigingsmail.';
 export type Product = { id: string; name: string; priceCents: number | null; active: boolean };
 export type ShopConfig = {
   revision: number; year: number; enabled: boolean; cutoff: string; pickupHours: string;
@@ -19,7 +19,7 @@ export type Order = {
   id: string; requestKey: string; fingerprint: string; number: string; revision: number;
   name: string; phone: string; email: string; lines: OrderLine[]; totalCents: number;
   status: 'open' | 'collected' | 'cancelled'; source: 'online' | 'winkel';
-  createdAt: string; updatedAt: string; collectedAt: string | null; pickupHours: string; slot: string;
+  createdAt: string; updatedAt: string; collectedAt: string | null; pickupDate?: string; pickupHours: string; slot: string;
   mailId: string; mailStatus: 'pending' | 'sent' | 'failed' | 'uncertain' | 'none';
   pickupCommitment?: { version: string; acceptedAt: string };
   largeOrderMailStatus?: 'sent' | 'failed' | 'uncertain'; largeOrderMailSentAt?: string | null; largeOrderMailAttempts?: number;
@@ -29,16 +29,36 @@ export type Order = {
 export type StockEvent = { id: string; at: string; actor: string; kind: string; description: string };
 export type StoreState = {
   revision: number; year: number; store: string; sequence: number;
-  extra: Record<string, number>; extraUpdatedAt: string | null;
+  extra: Record<string, number>; extraByDate?: Record<string, Record<string, number>>; extraUpdatedAt: string | null;
   orders: Order[]; events: StockEvent[]; actions: string[];
 };
-export type OrderInput = { name: string; phone: string; email: string; quantities: Record<string, number>; bonusProductId: string; slot: string };
+export type OrderInput = { pickupDate?: string; name: string; phone: string; email: string; quantities: Record<string, number>; bonusProductId: string; slot: string };
 export type Command =
   | { kind: 'collect' | 'reopen' | 'cancel' | 'delete'; orderId: string; orderRevision: number }
-  | { kind: 'extra'; quantities: Record<string, number>; revision: number };
+  | { kind: 'extra'; pickupDate?: string; quantities: Record<string, number>; revision: number };
 export class ShopError extends Error { constructor(message: string, public status = 400) { super(message); } }
 export function yearNow() { return Number(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' }).format(new Date()).slice(0, 4)); }
 export function localDate(now = new Date()) { return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' }).format(now); }
+export function pickupDates(year: number) {
+  return (year === 2026 ? [28, 29, 30, 31] : [31]).map(day => `${year}-12-${day}`);
+}
+export function pickupDateOf(order: { pickupDate?: string }, year: number) {
+  return order.pickupDate === undefined ? `${year}-12-31` : order.pickupDate;
+}
+export function pickupDateLabel(date: string) {
+  return new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Amsterdam' }).format(new Date(date + 'T12:00:00+01:00'));
+}
+export function slotsForDate(date: string) {
+  return date.endsWith('-12-31') ? SLOTS : SLOTS.filter(slot => slot.id !== '08-10');
+}
+export function beforePickupCutoff(date: string, now = new Date()) {
+  // All pickup dates are in December, when Amsterdam is UTC+1.
+  return now.getTime() < Date.parse(date + 'T20:00:00+01:00') - 86400000;
+}
+export function storeForDate(state: StoreState, date: string): StoreState {
+  return { ...state, orders: state.orders.filter(order => pickupDateOf(order, state.year) === date),
+    extra: date === `${state.year}-12-31` ? state.extra : state.extraByDate?.[date] || {} };
+}
 export function validYear(year: number) { if (!Number.isSafeInteger(year) || year < 2026 || year > 2099) throw new ShopError('Kies een geldig jaar.'); return year; }
 export function validStore(store: string) { if (!SHOPS.some(s => s.id === store)) throw new ShopError('Kies een winkel.'); return store; }
 export function money(cents: number) { return (cents / 100).toLocaleString('nl-NL', { style: 'currency', currency: 'EUR' }); }
@@ -85,13 +105,15 @@ export function normalizeInput(raw: unknown, config: ShopConfig, requireEmail: b
   if (typeof r.name !== 'string' || r.name.trim().length < 2 || r.name.length > 120) throw new ShopError('Vul je naam in.');
   if (typeof r.phone !== 'string' || r.phone.length > 40 || !/^[+\d\s().-]+$/.test(r.phone) || r.phone.replace(/\D/g, '').length < 8) throw new ShopError('Vul een geldig telefoonnummer in.');
   if (typeof r.email !== 'string' || r.email.length > 254 || ((requireEmail || r.email) && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(r.email))) throw new ShopError('Vul een geldig e-mailadres in.');
-  if (!SLOTS.some(s => s.id === r.slot)) throw new ShopError('Kies een afhaaltijdvak.');
+  const pickupDate = pickupDateOf(r, config.year);
+  if (!pickupDates(config.year).includes(pickupDate)) throw new ShopError('Kies een geldige afhaaldag.');
+  if (!slotsForDate(pickupDate).some(s => s.id === r.slot)) throw new ShopError('Kies een afhaaltijdvak.');
   const quantities = normalizeQuantities(r.quantities, config.products.filter(p => p.active), false);
   if (Object.values(quantities).reduce((a, b) => a + b, 0) > 999) throw new ShopError('Neem voor meer dan 999 stuks contact op met de winkel.');
   for (const id of Object.keys(quantities)) if (config.products.find(p => p.id === id)?.priceCents === null) throw new ShopError('De prijs van dit product is nog niet ingesteld.');
   const bonusProductId = typeof r.bonusProductId === 'string' ? r.bonusProductId : '';
   if (bonusProductId && (!['naturel', 'rozijnen'].includes(bonusProductId) || !config.products.some(p => p.id === bonusProductId && p.active))) throw new ShopError('Kies een geldige soort voor de gratis oliebol.');
-  return { name: r.name.trim(), phone: r.phone.trim(), email: r.email.trim().toLowerCase(), quantities, bonusProductId, slot: r.slot };
+  return { name: r.name.trim(), phone: r.phone.trim(), email: r.email.trim().toLowerCase(), quantities, bonusProductId, slot: r.slot, pickupDate };
 }
 function normalizeQuantities(raw: unknown, products: Product[], allowZero: boolean): Record<string, number> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new ShopError('Vul aantallen in.');
@@ -169,7 +191,7 @@ export function addOrder(state: StoreState, input: OrderInput, config: ShopConfi
   const lines = pricedLines(input, config);
   const seq = state.sequence + 1;
   const number = `OB${String(state.year).slice(-2)}-${SHOPS.findIndex(s => s.id === state.store) + 1}-${String(seq).padStart(4, '0')}`;
-  const order: Order = { id: meta.id, requestKey: meta.id, fingerprint: meta.fingerprint, number, revision: 1, name: input.name, email: input.email, phone: input.phone, lines, totalCents: lines.reduce((s, l) => s + l.paidQuantity * l.priceCents, 0), status: 'open', source: meta.source, createdAt: meta.at, updatedAt: meta.at, collectedAt: null, pickupHours: SLOTS.find(s => s.id === input.slot)!.label, slot: input.slot, mailId: meta.mailId, mailStatus: input.email ? 'pending' : 'none' };
+  const order: Order = { id: meta.id, requestKey: meta.id, fingerprint: meta.fingerprint, number, revision: 1, name: input.name, email: input.email, phone: input.phone, lines, totalCents: lines.reduce((s, l) => s + l.paidQuantity * l.priceCents, 0), status: 'open', source: meta.source, createdAt: meta.at, updatedAt: meta.at, collectedAt: null, pickupHours: SLOTS.find(s => s.id === input.slot)!.label, slot: input.slot, pickupDate: pickupDateOf(input, state.year), mailId: meta.mailId, mailStatus: input.email ? 'pending' : 'none' };
   const next = changed(state, meta.id, meta.at, meta.actor, 'order', `${number} · ${input.name}`);
   if (meta.pickupCommitment) order.pickupCommitment = meta.pickupCommitment;
   return { ...next, sequence: seq, orders: [...state.orders, order] };
@@ -189,7 +211,7 @@ export function applyCommand(state: StoreState, command: Command, config: ShopCo
     }
     if (command.kind === 'collect') {
       if (order.status !== 'open') throw new ShopError('Deze bestelling staat niet meer open.', 409);
-      if (localDate(new Date(at)) !== `${state.year}-12-31`) throw new ShopError('Afvinken kan op de afhaaldag: 31 december.');
+      if (localDate(new Date(at)) !== pickupDateOf(order, state.year)) throw new ShopError(`Afvinken kan op de afhaaldag, ${pickupDateLabel(pickupDateOf(order, state.year))}.`);
       order.status = 'collected'; order.collectedAt = at;
     } else if (command.kind === 'reopen') {
       if (order.status !== 'collected') throw new ShopError('Alleen een afgehaalde bestelling kan worden teruggezet.');
@@ -204,7 +226,10 @@ export function applyCommand(state: StoreState, command: Command, config: ShopCo
   if (command.kind !== 'extra') throw new ShopError('Ongeldige actie.');
   if (command.revision !== state.revision) throw new ShopError('De lijst is intussen gewijzigd. Controleer de vernieuwde aantallen en probeer opnieuw.', 409);
   const quantities = normalizeQuantities(command.quantities, config.products, true);
-  next.extra = { ...next.extra, ...quantities }; next.extraUpdatedAt = at;
+  const date = pickupDateOf(command, state.year);
+  if (!pickupDates(state.year).includes(date)) throw new ShopError('Kies een geldige afhaaldag.');
+  if (date === `${state.year}-12-31`) { next.extra = { ...next.extra, ...quantities }; next.extraUpdatedAt = at; }
+  else next.extraByDate = { ...next.extraByDate, [date]: { ...next.extraByDate?.[date], ...quantities } };
   return changed(next, id, at, actor, 'extra', Object.entries(quantities).map(([p, n]) => `${n} × ${config.products.find(x => x.id === p)?.name}`).join(', '));
 }
 

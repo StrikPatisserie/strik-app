@@ -1,7 +1,7 @@
 import { editOrder, sendOrderChange } from '../../../oliebollenshop/edits.server';
 import { getCurrentProfile } from '../../../lib/auth/session';
 import { canManageShop, orderEntryStores, shopStores } from '../../../oliebollenshop/access';
-import { applyCommand, configurationProblems, normalizeConfig, normalizeInput, ShopError, validStore, validYear, yearNow, type Command } from '../../../oliebollenshop/model';
+import { applyCommand, pickupDateOf, configurationProblems, normalizeConfig, normalizeInput, ShopError, validStore, validYear, yearNow, type Command } from '../../../oliebollenshop/model';
 import { createOrder, errorResponse, inputFingerprint, json, mutateStore, readConfig, readStore, requestBody, saveConfig, sendOrderConfirmation } from '../../../oliebollenshop/server';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
       const order = existing || await createOrder(config, store, input, id, 'winkel', profile.id, actor);
       let mailStatus: string = order.mailStatus;
       if (order.email) try { mailStatus = await sendOrderConfirmation(year, store, order.id); } catch { /* Visible for staff to retry. */ }
-      return json({ number: order.number, totalCents: order.totalCents, lines: order.lines, slot: order.slot, mailStatus });
+      return json({ number: order.number, totalCents: order.totalCents, lines: order.lines, slot: order.slot, pickupDate: pickupDateOf(order, year), mailStatus });
     }
     if (body.action === 'mail') { await sendOrderConfirmation(year, store, String(body.orderId ?? '')); return json({ saved: true }); }
     if (body.action !== 'command' || !body.command || typeof body.command !== 'object') throw new ShopError('Ongeldige actie.');

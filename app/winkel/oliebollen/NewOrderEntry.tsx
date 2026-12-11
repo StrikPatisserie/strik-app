@@ -1,13 +1,13 @@
 'use client';
 import { useRef, useState } from 'react';
 import OrderForm from '../../oliebollenshop/OrderForm';
-import { money, pricedLines, SHOPS, SLOTS, type OrderInput, type ShopConfig } from '../../oliebollenshop/model';
+import { money, pickupDateLabel, pickupDateOf, pricedLines, SHOPS, SLOTS, type OrderInput, type ShopConfig } from '../../oliebollenshop/model';
 import shopStyles from '../../oliebollenshop/shop.module.css';
 import styles from './desk.module.css';
 
-type Receipt = { number: string; totalCents: number; slot: string; mailStatus: string; name: string; store: string };
-export default function NewOrderEntry({ config, stores, initialStore, preview, onSaved, onLockChange, onClose }: {
-  config: ShopConfig; stores: string[]; initialStore: string; preview: boolean;
+type Receipt = { number: string; totalCents: number; slot: string; pickupDate: string; mailStatus: string; name: string; store: string };
+export default function NewOrderEntry({ config, stores, initialStore, initialDate, preview, onSaved, onLockChange, onClose }: {
+  config: ShopConfig; stores: string[]; initialStore: string; initialDate: string; preview: boolean;
   onSaved: (store: string, order: OrderInput, id: string) => void;
   onLockChange: (locked: boolean) => void; onClose: () => void;
 }) {
@@ -23,7 +23,7 @@ export default function NewOrderEntry({ config, stores, initialStore, preview, o
     let result: Omit<Receipt, 'name' | 'store'>;
     if (preview) {
       const lines = pricedLines(order, config);
-      result = { number: 'VOORBEELD', totalCents: lines.reduce((n, l) => n + l.paidQuantity * l.priceCents, 0), slot: order.slot, mailStatus: 'preview' };
+      result = { number: 'VOORBEELD', totalCents: lines.reduce((n, l) => n + l.paidQuantity * l.priceCents, 0), slot: order.slot, pickupDate: pickupDateOf(order, config.year), mailStatus: 'preview' };
     } else {
       const response = await fetch('/api/oliebollenshop/manage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'order', id, year: config.year, ...attempt.current, order }) });
       const data = await response.json();
@@ -42,7 +42,7 @@ export default function NewOrderEntry({ config, stores, initialStore, preview, o
   if (receipt) return <section className={styles.quickReceipt} aria-live="polite">
     <h3>✓ {preview ? 'Voorbeeld opgeslagen' : 'Bestelling opgeslagen'}</h3>
     <p><strong>{receipt.name}</strong> · {receipt.number}</p>
-    <p>{SHOPS.find(s => s.id === receipt.store)?.name}<br />31 december · {SLOTS.find(s => s.id === receipt.slot)?.label}</p>
+    <p>{SHOPS.find(s => s.id === receipt.store)?.name}<br />{pickupDateLabel(receipt.pickupDate)} · {SLOTS.find(s => s.id === receipt.slot)?.label}</p>
     <p>Te betalen bij afhalen: <strong>{money(receipt.totalCents)}</strong></p>
     {receipt.mailStatus === 'sent' && <p className={styles.small}>De bevestigingsmail is verstuurd.</p>}
     {['failed', 'pending', 'uncertain'].includes(receipt.mailStatus) && <p className={shopStyles.error}>De bestelling is opgeslagen. De bevestigingsmail is nog niet bevestigd; laat de afhaalwinkel dit controleren.</p>}
@@ -50,6 +50,6 @@ export default function NewOrderEntry({ config, stores, initialStore, preview, o
   </section>;
   return <div className={styles.quickEntry}>
     <label className={shopStyles.field}>Afhaalwinkel<select disabled={locked || stores.length === 1} value={store} onChange={event => setStore(event.target.value)}>{SHOPS.filter(s => stores.includes(s.id)).map(s => <option key={s.id} value={s.id}>{s.name.replace('Strik ', '')} · {s.address}</option>)}</select></label>
-    <OrderForm key={formKey} config={config} store={store} internal compact disabled={!store} onSubmit={submit} />
+    <OrderForm key={formKey} config={config} initialDate={initialDate} store={store} internal compact disabled={!store} onSubmit={submit} />
   </div>;
 }

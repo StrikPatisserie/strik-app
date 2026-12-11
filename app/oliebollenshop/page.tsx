@@ -5,7 +5,7 @@ import { readConfig } from './server';
 import { yearNow } from './model';
 import ShopClient from './ShopClient';
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Oliebollenshop · Strik Patisserie', description: 'Bestel oliebollen en appelbeignets voor 31 december. Afhalen bij jouw Strik-winkel en betalen bij afhalen.' };
+export const metadata: Metadata = { title: 'Oliebollenshop · Strik Patisserie', description: 'Bestel oliebollen en appelbeignets voor de jaarwisseling. Afhalen bij jouw Strik-winkel en betalen bij afhalen.' };
 export default async function Page({ searchParams }: { searchParams: Promise<{ voorbeeld?: string }> }) {
   const query = await searchParams;
   const preview = query.voorbeeld === '1' && canManageShop(await getCurrentProfile());
