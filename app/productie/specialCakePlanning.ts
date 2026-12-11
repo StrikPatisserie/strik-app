@@ -55,6 +55,18 @@ export function cakeDailyTable(text: string, year: string) {
   return result;
 }
 
+/** The bakery can confirm individual pickup days while a commercial quote stays open. */
+export function plannedCakePickup(notes: string, date: string) {
+  const localDate = date.split("-").reverse().join("-");
+  const prefix = `Afhaalplanning ${localDate}: `;
+  for (const line of notes.split(/\r?\n/)) {
+    if (!line.startsWith(prefix)) continue;
+    const match = line.slice(prefix.length).match(/^([^|\n]{1,80}) \| (met|zonder) Bake-it-bon\.$/);
+    if (match) return { round: match[1].trim(), bakeIt: match[2] === "met" };
+  }
+  return null;
+}
+
 function relevant(order: SinterklaasB2BOrder, week: string, end: string) {
   if (order.deliveryDate) return order.deliveryDate <= end && (order.deliveryDateEnd || order.deliveryDate) >= week;
   // An undated period is an attention item, never a made-up daily quantity.
@@ -109,7 +121,7 @@ export function specialCakeWeek(orders: SinterklaasB2BOrder[], week: string): Sp
         continue;
       }
       if (/geen levering op vrijdag/i.test(order.orderText) && table.some(day => new Date(`${day.date}T12:00:00Z`).getUTCDay() === 5)) throw Error("Vrijdag uitgesloten");
-      for (const day of table) if (day.date >= week && day.date <= end && day.total > 0) result.days.push({ id: `${order.id}:${day.date}`, ...group, ...day, ...operationalDetails(order, day.date), provisional: order.status !== "akkoord", done: order.productionDone, });
+      for (const day of table) if (day.date >= week && day.date <= end && day.total > 0) result.days.push({ id: `${order.id}:${day.date}`, ...group, ...day, ...operationalDetails(order, day.date), provisional: order.status !== "akkoord" && !(/^afhalen/i.test(order.deliveryMethod) && plannedCakePickup(order.importantNotes || "", day.date)), done: order.productionDone, });
     } catch {
       if (relevant(order, week, end)) result.notices.push({ id: order.id, ...group, message: "Dagverdeling controleren in B2B · aantallen of data zijn niet eenduidig. Niet in de dagtotalen." });
     }

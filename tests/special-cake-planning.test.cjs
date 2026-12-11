@@ -89,3 +89,11 @@ test('production endpoint checks permissions before source reads and returns onl
  const bad=api(baker);assert.equal((await bad.route.GET(new Request('https://test.invalid?week=2026-02-30'))).status,400);assert.equal(bad.reads(),0);
  const fail=await api(baker,true).route.GET(new Request('https://test.invalid?week=2026-12-07'));assert.equal(fail.status,503);assert(!(await fail.text()).includes('token'));
 });
+
+test('the operational pickup plan confirms only the named day of an open quote',()=>{
+  const order={...ccc,importantNotes:'Afhaalplanning 14-12-2026: Rondje Limburg | met Bake-it-bon.'};
+  const next=cakes.specialCakeWeek([order],'2026-12-14').days;
+  assert.equal(next.find(d=>d.date==='2026-12-14').provisional,false);
+  assert.equal(next.find(d=>d.date==='2026-12-15').provisional,true);
+  assert.equal(order.status,'offerte');
+});

@@ -9800,7 +9800,7 @@ export default function BakkerijLogistiekDashboard() {
   const [dateState, setDateState] = useState<DateState>(createDateState);
   const [fileSnapshot, setFileSnapshot] = useState<FileSnapshot | null>(null);
   const [importedBatch, setImportedBatch] = useState<LogisticsBatch | null>(null);
-  const [businessData, setBusinessData] = useState<{date: string; receipts: LogisticsReceipt[]; valueExclusions: BusinessValueExclusion[]; warnings: string[]; available: boolean}>({date:"",receipts:[],valueExclusions:[],warnings:[],available:false});
+  const [businessData, setBusinessData] = useState<{date: string; receipts: LogisticsReceipt[]; valueExclusions: BusinessValueExclusion[]; pickupNotes: string[]; warnings: string[]; available: boolean}>({date:"",receipts:[],valueExclusions:[],pickupNotes:[],warnings:[],available:false});
   const [batchByDate, setBatchByDate] = useState<
     Record<string, LogisticsBatch | null>
   >({});
@@ -10308,6 +10308,7 @@ export default function BakkerijLogistiekDashboard() {
           businessReceipts?: LogisticsReceipt[];
           businessValueExclusions?: BusinessValueExclusion[];
           businessWarnings?: string[];
+          pickupNotes?: string[];
           businessAvailable?: boolean;
           dayFeedback?: DayFeedbackSummary | null;
           recentDayFeedback?: DayFeedbackSummary[];
@@ -10345,6 +10346,9 @@ export default function BakkerijLogistiekDashboard() {
           valueExclusions: data.businessAvailable === true
             ? data.businessValueExclusions || []
             : current.date === dateState.selectedDate ? current.valueExclusions : [],
+          pickupNotes: data.businessAvailable === true
+            ? data.pickupNotes || []
+            : current.date === dateState.selectedDate ? current.pickupNotes : [],
           warnings: data.businessWarnings || [],
           available: data.businessAvailable === true,
         }));
@@ -11598,6 +11602,10 @@ export default function BakkerijLogistiekDashboard() {
       />
 
       {activeBusinessData?.warnings.map(message => <p role="alert" key={message}>{message}</p>)}
+      {Boolean(activeBusinessData?.pickupNotes.length) && <section aria-label="Afhalen bij de bakkerij" className="my-3 rounded-xl border border-[#c3d3bc] bg-white px-4 py-3">
+        <h2 className="font-bold">Afhalen bij de bakkerij</h2>
+        {activeBusinessData?.pickupNotes.map(note => <p key={note} className="mt-1 text-sm">{note}</p>)}
+      </section>}
       <OliebollenDistribution date={selectedPlan.date} onSelectDate={selectDate} reloadKey={batchReloadCounter} />
 
       {futureGateMessage ? (

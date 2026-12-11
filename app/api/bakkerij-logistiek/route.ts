@@ -106,6 +106,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       businessReceipts: business.receipts,
+      pickupNotes: business.pickupNotes,
       businessValueExclusions: business.valueExclusions,
       businessWarnings: business.warnings,
       businessAvailable: business.available,

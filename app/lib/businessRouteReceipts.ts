@@ -1,20 +1,37 @@
 import type { LogisticsReceipt } from "../bakkerij/logistiek/logisticsTypes";
 import { businessDeliveriesForWeek } from "./businessOrderDeliveries";
-import { cakeDailyTable } from "../productie/specialCakePlanning";
+import { cakeDailyTable, plannedCakePickup } from "../productie/specialCakePlanning";
 import { businessValueExclusions } from "./businessReceiptValue";
 
 /** A delivery projection only: invoice addresses, amounts and email never reach logistics. */
 export function businessRouteReceipts(raw: unknown[], date: string) {
   const receipts: LogisticsReceipt[] = [], warnings: string[] = [];
-  const deliveries = businessDeliveriesForWeek(raw, date).orders;
+  const pickupNotes: string[] = [];
+  const deliveries = businessDeliveriesForWeek(raw, date, { includePickup: true }).orders;
   for (const order of deliveries) {
-    if (!order.invoiceViaApp || order.status !== "akkoord" || !order.onSelectedDay) continue;
+    if (!order.onSelectedDay) continue;
+    const source = raw.find(value => value && typeof value === "object" && (value as Record<string, unknown>).id === order.id) as Record<string, unknown>;
+    const text = typeof source.orderText === "string" ? source.orderText : "";
+    if (/^afhalen/i.test(order.deliveryMethod)) {
+      const pickup = plannedCakePickup(String(source.importantNotes || ""), date);
+      if (pickup) {
+        try {
+          const day = cakeDailyTable(text, date.slice(0, 4))?.find(row => row.date === date);
+          if (!day?.total) throw Error("Afhaalaantallen ontbreken");
+          const sizes = day.sizes.map(s => `${s.quantity} × ${s.size}`).join(", ");
+          const receipt = pickup.bakeIt ? "Gebruik de Bake-it-bon." : "Afhalen zonder Bake-it-bon.";
+          pickupNotes.push(`${order.company} · ${pickup.round} · ${day.total} ${day.total === 1 ? "taart" : "taarten"} (${sizes}). ${order.deliveryMethod}. ${receipt}`);
+        } catch {
+          warnings.push(`${order.company}: controleer de afhaalaantallen in de taartplanning.`);
+        }
+      }
+      continue;
+    }
+    if (!order.invoiceViaApp || order.status !== "akkoord") continue;
     if (/afhal|afhaal|ophal|gehaald|haalt|halen/i.test(order.deliveryMethod)) continue;
     if (!/bezorg|lever|brengen|deliver|transport/i.test(order.deliveryMethod) || !order.address.trim()) {
       warnings.push(`${order.company}: bezorgwijze of adres nog invullen in B2B.`); continue;
     }
-    const source = raw.find(value => value && typeof value === "object" && (value as Record<string, unknown>).id === order.id) as Record<string, unknown>;
-    const text = typeof source.orderText === "string" ? source.orderText : "";
     let lines: LogisticsReceipt["lines"] = [{ quantity: "1", description: order.summary }];
     if (order.windowType !== "date" || order.start !== order.end) {
       try {
@@ -35,7 +52,7 @@ export function businessRouteReceipts(raw: unknown[], date: string) {
       note: order.packaging, customerNote: order.packaging,
       internalNote: "Factuur via Strik-app · geen Bake-it-bon nodig", lines });
   }
-  return { receipts, warnings, valueExclusions: businessValueExclusions(raw, date) };
+  return { receipts, pickupNotes, warnings, valueExclusions: businessValueExclusions(raw, date) };
 }
 
 const normalized = (value: string) => value.toLocaleLowerCase("nl-NL").replace(/\b(?:b\.?v\.?|n\.?v\.?)\b/g, "").replace(/[^\p{L}\p{N}]/gu, "");

@@ -29,3 +29,19 @@ for(const data of [{orders:[order({invoiceViaApp:undefined})]},{broken:true}]){c
 const server=load('app/lib/businessRouteReceipts.server.ts',{'./businessRouteReceipts':model},{process:{env:{}},fetch:async()=>({ok:true,json:async()=>({orders:[order()]})})});
 assert.equal((await server.readBusinessRouteReceipts('2026-12-07')).available,true);
 });
+
+test('confirmed bakery pickups are daily handoff notes, including on the Bake-it day, never a delivery stop or a second receipt',()=>{
+  const o=order({status:'offerte',invoiceViaApp:false,deliveryMethod:'Afhalen bij Bakkerij Malden',deliveryAddress:'',
+    deliveryDate:'2026-12-14',deliveryDateEnd:'2026-12-17',deliveryWindowType:'range',
+    importantNotes:'Private contract detail\nAfhaalplanning 14-12-2026: Rondje Limburg | met Bake-it-bon.\nAfhaalplanning 15-12-2026: Rondje Duiven | zonder Bake-it-bon.',
+    orderText:'Volgorde aantallen: 10–12p / 14–16p = totaal\nMa 14-12: 2 / 2 = 4 taarten\nDi 15-12: 2 / 4 = 6 taarten\nTotaal: 4 / 6 = 10 taarten'});
+  const monday=model.businessRouteReceipts([o],'2026-12-14'),tuesday=model.businessRouteReceipts([o],'2026-12-15');
+  assert.equal(monday.receipts.length+tuesday.receipts.length,0);
+  assert.match(monday.pickupNotes[0],/Rondje Limburg · 4 taarten.*2 × 10–12p, 2 × 14–16p.*Gebruik de Bake-it-bon/);
+  assert.match(tuesday.pickupNotes[0],/Rondje Duiven · 6 taarten.*Afhalen zonder Bake-it-bon/);
+  assert(!JSON.stringify(tuesday).includes('Private contract detail'));
+  assert.equal(model.businessRouteReceipts([o],'2026-12-16').pickupNotes.length,0);
+  assert.equal(model.businessRouteReceipts([{...o,cancelled:true}],'2026-12-14').pickupNotes.length,0);
+  const invalid=model.businessRouteReceipts([{...o,orderText:o.orderText.replace('4 / 6 = 10','3 / 6 = 9')}],'2026-12-15');
+  assert.equal(invalid.pickupNotes.length,0); assert.equal(invalid.warnings.length,1);
+});
