@@ -1,4 +1,6 @@
 import Image from 'next/image';
+import voorkant from '../../../public/nieuws/kerst-2026/bestellijst-voorkant.jpg';
+import binnenkant from '../../../public/nieuws/kerst-2026/bestellijst-binnenkant.jpg';
 import { StrikPageHeader, StrikShell, strikIcons } from '../../StrikUI';
 
 const toppers = [
@@ -28,9 +30,9 @@ export default function ChristmasHighlightsPage() {
         <h2 className="text-xl font-bold">De complete kerstbestellijst</h2>
         <p className="mb-5 mt-2 text-sm leading-relaxed text-[#5b6358]">Bestellen t/m dinsdag 22 december · afhalen of bezorgen op 24 december. Tik op een zijde om alle producten en prijzen te bekijken.</p>
         <div className="grid gap-5 lg:grid-cols-2">
-          {[{ name: 'Voorkant', file: 'bestellijst-voorkant.jpg' }, { name: 'Binnenkant', file: 'bestellijst-binnenkant.jpg' }].map(item => (
-            <a key={item.file} href={base + item.file} target="_blank" rel="noopener noreferrer" className="rounded-xl border border-[#c3d3bc] p-2 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#d75a48]" aria-label={`${item.name} bestellijst groot bekijken (nieuw tabblad)`}>
-              <Image src={base + item.file} alt={`${item.name} kerstbestellijst 2026 met assortiment, prijzen en bestelinformatie`} width={1754} height={1240} sizes="(max-width: 1023px) 100vw, 50vw" className="h-auto w-full rounded-lg" />
+          {[{ name: 'Voorkant', image: voorkant }, { name: 'Binnenkant', image: binnenkant }].map(item => (
+            <a key={item.name} href={item.image.src} target="_blank" rel="noopener noreferrer" className="rounded-xl border border-[#c3d3bc] p-2 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#d75a48]" aria-label={`${item.name} bestellijst groot bekijken (nieuw tabblad)`}>
+              <Image src={item.image} alt={`${item.name} kerstbestellijst 2026 met assortiment, prijzen en bestelinformatie`} width={1754} height={1240} sizes="(max-width: 1023px) 100vw, 50vw" className="h-auto w-full rounded-lg" />
               <span className="mt-2 block text-center text-sm font-bold">{item.name} bekijken ↗</span>
             </a>
           ))}
