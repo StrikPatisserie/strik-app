@@ -1688,3 +1688,39 @@ test('holiday counts persist independently of recipes and settings with per-prod
   assert.equal(save(third,recount),third);
   assert.throws(()=>save(third,{...c,previousId:'new'}),/al verwerkt/);
 });
+
+
+test('Red Velvet uses the printed 2026 receipt suffix for each size and keeps the original 100-piece count', () => {
+  const size = variant => ({
+    ...product('bakery:red velvet · ' + variant), name:'Red Velvet · ' + variant, salesVariant:variant,
+    cashCode:'20100', articleAmbiguous:true,
+    debtorSources:[{code:'20100',subcode:variant==='6–8p'?'729':'730'}],
+  });
+  const originals = [size('6–8p'),size('10–12p')];
+  const [small,large] = forecast.mappedProductsFor2026(originals,{},10);
+  const line = (subcode,quantity) => ({articleNumber:'20100',catalogArticleNumber:'20100',note:'Subcode '+subcode,description:'Red Velvet',quantity:String(quantity)});
+  const batch = lines => ({date:'2026-12-11',importedAt:'2026-12-11T09:00:00Z',status:'definitief',receipts:[{id:'one',lines}]});
+  const day = inventory.dispatchDay(batch([line('686',67),line('687',3),{...line('686',-1),articleNumber:'20100.686'}]));
+  assert.equal(day.lines.length,1);
+  assert.equal(day.lines[0].quantity,69);
+  const receipts = campaignReceipts([day]);
+  assert.ok(campaign.validCampaignDays(receipts.days));
+  const calculate = p => campaign.remainingNeed(p,167,receipts,'2026-12-12');
+  assert.equal(calculate(large).issued,3);
+  assert.equal(calculate(small).issued,66);
+  assert.equal(bakery.countProductKey(small),bakery.countProductKey(originals[0]));
+  const ledger = {count:{quantity:100,date:day.date},through:day.date,checkpoint:false};
+  const result = bakery.bakeryBalance(small,167,day.date,ledger,undefined,()=>calculate(small));
+  assert.equal(result.toMake,1);
+
+  const missing = {...line('686',1),note:''};
+  for (const lines of [[missing,line('686',66)],[line('686',66),missing]]) {
+    const mixed = inventory.dispatchDay(batch(lines));
+    assert.equal(mixed.lines[0].subcodes,undefined);
+    assert.equal(campaign.remainingNeed(small,167,campaignReceipts([mixed]),'2026-12-12').issued,null);
+  }
+  const old = {...day,lines:[{article:'20100',description:'Red Velvet 6-8 pers.',quantity:69}]};
+  assert.equal(campaign.remainingNeed(small,167,campaignReceipts([old]),'2026-12-12').issued,null);
+  const [duplicate] = forecast.mappedProductsFor2026([...originals,{...originals[0],id:'another'}],{},10);
+  assert.equal(calculate(duplicate).issued,null);
+});

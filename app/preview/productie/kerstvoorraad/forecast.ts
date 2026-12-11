@@ -1,7 +1,7 @@
 import { preparationProposal } from "../../../productie/recipePlanning";
 import type { DemoRecipe, DepartmentId, ItemUnit, PreviewState } from "../../../productie/planning";
 import type { StockCategory } from "./assortment";
-import { salesArticleCodes, usableSalesArticle } from "./salesArticles";
+import { dispatchSubcode2026, salesArticleCodes, usableSalesArticle } from "./salesArticles";
 import { christmasCakeVariant, hiddenStockProduct } from "./christmasCakes";
 
 export type SalesProduct = {
@@ -16,6 +16,7 @@ export type SalesProduct = {
   overviewSubtitle?: string;
   searchNames?: string[];
   articleAmbiguous?: boolean;
+  dispatchSubcode?: string;
   members?: SalesProduct[];
   combinedFlan?: { cashCodes: string[] };
   debtorSources?: { code: string; subcode: string; name: string; quantity: number; row: number }[];
@@ -116,7 +117,18 @@ export function mappedProductsFor2026(products: SalesProduct[], choices: Record<
     if (period === null || period <= 0) continue;
     for (const code of salesArticleCodes(product).filter(usableSalesArticle)) counts.set(code, (counts.get(code) || 0) + 1);
   }
-  return mapped.map(product => salesArticleCodes(product).some(code => (counts.get(code) || 0) > 1) ? { ...product, articleAmbiguous: true } : product);
+  return mapped.map((product, index) => {
+    const ambiguous = salesArticleCodes(product).some(code => (counts.get(code) || 0) > 1);
+    const subcode = dispatchSubcode2026(product);
+    if (subcode) {
+      const overlaps = mapped.some((other, otherIndex) => otherIndex !== index
+        && !hiddenStockProduct(other, choices[other.id]) && articles[otherIndex].includes(product.cashCode)
+        && (!dispatchSubcode2026(other) || dispatchSubcode2026(other) === subcode));
+      // The parent stock article still covers both sizes. Only dispatch is split.
+      return { ...product, articleAmbiguous: true, dispatchSubcode: overlaps ? undefined : subcode };
+    }
+    return ambiguous ? { ...product, articleAmbiguous: true } : product;
+  });
 }
 
 export function forecastRow(product: SalesProduct, choice: ProductChoice, growth: number): ForecastRow {

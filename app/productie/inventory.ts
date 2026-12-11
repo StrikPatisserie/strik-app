@@ -1,6 +1,6 @@
 import {addDays,mondayOf,weekNumber,productionUnit,type Item,type PreviewState} from "./planning";
 import type {LogisticsBatch, LogisticsReceiptLine} from "../bakkerij/logistiek/logisticsTypes";
-export type DispatchDay={date:string;importedAt:string;lines:{article:string;description:string;quantity:number}[];unknownLines:number};
+export type DispatchDay={date:string;importedAt:string;lines:{article:string;description:string;quantity:number;subcodes?:Record<string,number>}[];unknownLines:number};
 export type InventoryCount={id:string;itemId:string;unit:string;date:string;quantity:number;who:string;actorId:string;at:string;stockUse?:{taskId:string;countedQuantity:number;quantity:number}};
 export type InventoryLink={itemId:string;article:string;factor:number;leadDays:number;unit:string};
 export type InventoryState={revision:number;counts:InventoryCount[];links:InventoryLink[];actions:string[]};
@@ -68,7 +68,23 @@ export function dispatchDay(batch:LogisticsBatch):DispatchDay|null{
    // Parser quantities use a decimal comma; do not guess at ambiguous 1.000.
    const value=/^-?\d+(?:[.,]\d+)?$/.test(raw)&&!/^\d{1,3}(?:\.\d{3})+$/.test(raw)?Number(raw.replace(",",".")):NaN;
    if(!article||!Number.isFinite(value)||Math.abs(value)>1000000){unknownLines++;continue;}
-   const old=lines.get(article);lines.set(article,{article,description:line.description.slice(0,240),quantity:round((old?.quantity||0)+value)});
+   const previous = lines.get(article);
+   const total = previous ?? { article, description: "", quantity: 0 };
+   // Bake-it prints article.subcode. The PDF importer keeps the suffix in the note.
+   const printed = line.articleNumber?.trim().toUpperCase().match(/^([A-Z0-9]+)\.([A-Z0-9]{1,8})$/);
+   const noted = line.note?.match(/\bsubcode\s*[:#-]?\s*([A-Z0-9]{1,8})\b/i)?.[1].toUpperCase();
+   const subcode = printed && noted && printed[2] !== noted ? undefined : printed?.[2] ?? noted;
+   const parent = printed?.[1] ?? line.articleNumber?.trim().toUpperCase();
+   if (subcode && parent === article && (!previous || previous.subcodes)) {
+     total.subcodes ??= {};
+     total.subcodes[subcode] = round((total.subcodes[subcode] ?? 0) + value);
+   } else {
+     // Keep a breakdown only if every contributing row identifies its variant.
+     delete total.subcodes;
+   }
+   total.description = line.description.slice(0, 240);
+   total.quantity = round(total.quantity + value);
+   lines.set(article, total);
   }
  }
  return{date:batch.date,importedAt:batch.importedAt,lines:[...lines.values()].sort((a,b)=>a.article.localeCompare(b.article)),unknownLines};

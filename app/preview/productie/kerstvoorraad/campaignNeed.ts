@@ -37,7 +37,7 @@ export function dispatchPaceAlert(season: number | null, christmas: number | nul
   if (difference < 10 || difference * 100 < expected * 10) return null;
   return { kind: "pace" as const, through, expected, difference };
 }
-export type CampaignWindow = { through: string | null; problem: string | null; quantities: Map<string, number>; missingDays?: number; unresolvedLines?: number; assortedQuantities?: Map<string, number> };
+export type CampaignWindow = { through: string | null; problem: string | null; quantities: Map<string, number>; unsplitArticles?: Set<string>; missingDays?: number; unresolvedLines?: number; assortedQuantities?: Map<string, number> };
 export function todayInAmsterdam() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
@@ -46,7 +46,9 @@ export function validCampaignDays(value: unknown): value is DispatchDay[] {
   return Array.isArray(value) && value.length <= 1000 && value.every(day => {
     if (!day || typeof day.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day.date) || typeof day.importedAt !== "string" || !Number.isFinite(Date.parse(day.importedAt)) || !Number.isInteger(day.unknownLines) || day.unknownLines < 0 || !Array.isArray(day.lines)) return false;
     try { if (addDays(day.date, 0) !== day.date) return false; } catch { return false; }
-    return day.lines.every((line: DispatchDay["lines"][number]) => typeof line.article === "string" && typeof line.description === "string" && Number.isFinite(line.quantity) && Math.abs(line.quantity) <= 1e6);
+    return day.lines.every((line: DispatchDay["lines"][number]) => typeof line.article === "string" && typeof line.description === "string" && Number.isFinite(line.quantity) && Math.abs(line.quantity) <= 1e6
+      && (line.subcodes === undefined || line.subcodes !== null && typeof line.subcodes === "object" && !Array.isArray(line.subcodes)
+        && Object.entries(line.subcodes).every(([code, value]) => /^[A-Z0-9]{1,8}$/.test(code) && Number.isFinite(value))));
   });
 }
 
@@ -61,9 +63,17 @@ export function campaignWindow(receipts: CampaignReceipts, today: string): Campa
   let missing = 0;
   for (let date = CAMPAIGN_START; date <= through; date = addDays(date, 1)) if (!covered.has(date)) missing++;
   if (!days.length) return { through, problem: "Nog geen bonnen in deze periode", quantities };
+  const unsplitArticles = new Set<string>();
   for (const day of days) for (const line of day.lines) {
     const article = articleKey(line.article);
     quantities.set(article, (quantities.get(article) ?? 0) + line.quantity);
+    let classified = 0;
+    for (const [subcode, quantity] of Object.entries(line.subcodes ?? {})) {
+      const key = article + "." + subcode;
+      quantities.set(key, (quantities.get(key) ?? 0) + quantity);
+      classified += quantity;
+    }
+    if (!line.subcodes || Math.abs(classified - line.quantity) > 0.000001) unsplitArticles.add(article);
   }
   const assortedQuantities = new Map<string, number>();
   const assorted = quantities.get(ASSORTED_ARTICLE) ?? 0;
@@ -76,7 +86,7 @@ export function campaignWindow(receipts: CampaignReceipts, today: string): Campa
     assortedQuantities.set(article, quantity);
     quantities.set(article, (quantities.get(article) ?? 0) + quantity);
   });
-  return { through, problem: null, quantities, missingDays: missing, assortedQuantities, unresolvedLines: days.reduce((total, day) => total + day.unknownLines, 0) };
+  return { through, problem: null, quantities, unsplitArticles, missingDays: missing, assortedQuantities, unresolvedLines: days.reduce((total, day) => total + day.unknownLines, 0) };
 }
 
 /** Remaining dispatch demand, not a stock balance. Today's requirement is
@@ -88,11 +98,13 @@ export function remainingNeed(product: SalesProduct, forecast: number | null, re
   if (today <= CAMPAIGN_START) return { remaining: forecast, issued: 0, through: null, note: "Start 16 nov" };
   if (window.problem) return unknown(window.problem);
   if (product.members && product.articleAmbiguous !== false) return unknown(product.combinedFlan ? "Vlaaiformaat op bon controleren" : "Varianten op bon koppelen");
-  if (product.articleAmbiguous) return unknown(product.combinedFlan ? "Vlaaiformaat op bon controleren" : "Artikel/formaat koppelen");
+  if (product.articleAmbiguous && !product.dispatchSubcode) return unknown(product.combinedFlan ? "Vlaaiformaat op bon controleren" : "Artikel/formaat koppelen");
   if (product.unitUnconfirmed) return unknown("Eenheid op bon controleren");
   const codes = salesArticleCodes(product);
   if (!codes.length || codes.some(code => !usableSalesArticle(code))) return unknown("Bonartikel koppelen");
-  const articles = [...new Set(codes.map(articleKey))];
+  const parent = articleKey(product.cashCode);
+  if (product.dispatchSubcode && window.unsplitArticles?.has(parent)) return unknown("Subcode ontbreekt op een bon");
+  const articles = product.dispatchSubcode ? [parent + "." + product.dispatchSubcode] : [...new Set(codes.map(articleKey))];
   if (articles.includes(ASSORTED_ARTICLE)) return unknown("Verdeling gesorteerd controleren");
   const issued = Math.round(articles.reduce((total, code) => total + (window.quantities.get(code) ?? 0) * (product.unitsPerSale ?? 1), 0) * 1e6) / 1e6;
   const remaining = Math.max(0, Math.ceil(Math.round((forecast - issued) * 1e6) / 1e6));

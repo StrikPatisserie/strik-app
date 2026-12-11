@@ -152,6 +152,7 @@ function ProductDetails({ row, source, recipes, growth, shared, onSave, onCount,
       {row.product.introducedYear !== 2026 && row.product.week52 && <p className={s.small}>Basis week 52 uit Excel · {number(row.product.week52.cash)} Cash-it + {number(row.product.week52.bake)} debiteuren{row.product.week52.issue && <> · {row.product.week52.issue}</>}</p>}
       <details className={s.recipeBox} open={!!draft.adjustment?.name2026 || undefined}><summary>Productnaam en artikelnummer</summary>
         {row.product.introducedYear !== 2026 && <p className={s.small}>Verkoopbasis 2025 · {row.product.name}</p>}
+        {row.currentProduct.dispatchSubcode && <p className={s.small}>Bonartikel voor dit formaat · {row.currentProduct.cashCode}.{row.currentProduct.dispatchSubcode}</p>}
         <div className={s.replacementFields}>
           <label>Productnaam 2026<input aria-label="Productnaam 2026" maxLength={150} value={draft.adjustment?.name2026 || ""} onChange={event => replaceProduct("name2026", event.target.value)} placeholder={row.product.name} /></label>
           <label>Cash-it-artikelnummer 2026<input aria-label="Cash-it-artikelnummer 2026" inputMode="numeric" maxLength={20} value={draft.adjustment?.cashCode2026 || ""} onChange={event => replaceProduct("cashCode2026", event.target.value)} placeholder={row.currentProduct.cashCode || "Artikelnummer op de bon"} /></label>
