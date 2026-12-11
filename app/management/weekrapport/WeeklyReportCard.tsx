@@ -1,10 +1,11 @@
 import { readOperational } from "../../productie/operationalStore.server";
-import { cashWeekKey, type CashWeek } from "./cashIt";
+import { revenueQuarter, cashWeekKey, type CashWeek } from "./cashIt";
 import { addDays, weekLabel } from "../../productie/planning";
 import { getIsoWeek } from "../revenueData";
 import { latestWeekReport } from "./report.server";
 import type { WeekReport } from "./weekReport";
 
+const moneyExact = new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR"});
 const euros = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 const numbers = new Intl.NumberFormat("nl-NL", { maximumFractionDigits: 2 });
 const dayLabel = new Intl.DateTimeFormat("nl-NL", { weekday: "short", timeZone: "UTC" });
@@ -54,10 +55,13 @@ export default async function WeeklyReportCard() {
       <details className="mt-3 border-t border-[#c3d3bc] pt-2">
         <summary className="cursor-pointer text-xs font-semibold">Winkelverkopen en jaarvergelijking</summary>
       {cash.length>0 && <div className="mt-3 space-y-2"><strong className="text-sm">Cash-it · verkocht per winkel</strong>
-        {cash.map(week => <details key={week.shop} className="rounded-lg bg-white px-3 py-2 text-sm"><summary className="cursor-pointer font-semibold">{week.shop} · Top 50</summary>
+        {cash.map(week => {const quarter=revenueQuarter(week);return <details key={week.shop} className="rounded-lg bg-white px-3 py-2 text-sm"><summary className="cursor-pointer font-semibold">{week.shop} · Top 15</summary>
+          {quarter && <section className="my-2 rounded-lg bg-[#c3d3bc]/30 p-2"><strong>{quarter.rows.length} producten · {numbers.format(quarter.share)}% van de weekomzet</strong>
+            <ol>{quarter.rows.map(i=><li key={i.article+i.name} className="flex justify-between gap-2"><span>{i.name}</span><b>{moneyExact.format(i.cents!/100)}</b></li>)}</ol>
+            <p className="border-t pt-1 text-xs">{moneyExact.format(quarter.subtotal/100)} van {moneyExact.format(week.totalCents!/100)} rapportomzet</p></section>}
           {(["stuks","gram"] as const).map(unit=><div key={unit}><p className="mt-2 text-xs font-bold">{unit==="stuks"?"Verkochte aantallen":"Gewogen verkoop (gram)"}</p>
-            <ol className="list-decimal pl-5">{week.items.filter(i=>i.unit===unit && i.quantity>0 && !/^(?:Tasje |Fooi |Strik Kadobon)/i.test(i.name)).sort((a,b)=>b.quantity-a.quantity||a.name.localeCompare(b.name,"nl")).slice(0,50).map(i=><li key={i.article+i.name}><span className="flex justify-between gap-2"><span>{i.name}</span><b>{numbers.format(i.quantity)}</b></span></li>)}</ol></div>)}
-        </details>)}</div>}
+            <ol className="list-decimal pl-5">{week.items.filter(i=>i.unit===unit && i.quantity>0 && !/^(?:Tasje |Fooi |Strik Kadobon)/i.test(i.name)).sort((a,b)=>b.quantity-a.quantity||a.name.localeCompare(b.name,"nl")).slice(0,15).map(i=><li key={i.article+i.name}><span className="flex justify-between gap-2"><span>{i.name}</span><b>{numbers.format(i.quantity)}</b></span></li>)}</ol></div>)}
+        </details>})}</div>}
       <div className="mt-4 grid items-start gap-4 grid-cols-1">
         <div>
           <table className="w-full text-left text-xs tabular-nums sm:text-sm">

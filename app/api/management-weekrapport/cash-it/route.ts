@@ -19,7 +19,7 @@ export async function POST(request:Request){
   try {week=parseCashWeek((await pdf.getText()).text);}catch{return Response.json({error:"Rapportindeling niet herkend."},{status:422});}finally{await pdf.destroy();}
   const id=cashWeekKey(week.start,week.shop);
   const old=await readOperational<CashWeek|null>(id,null);
-  if(!old||old.printed<week.printed){
+  if(!old||old.printed<week.printed||(old.printed===week.printed && old.totalCents===undefined)){
     week.revision=(old?.revision||0)+1;
     await saveOperational(id,old?.revision||0,week,null);
   }

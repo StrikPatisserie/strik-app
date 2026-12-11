@@ -6,7 +6,7 @@ function importCashItWeekrapporten() {
     const threads=GmailApp.search('in:anywhere newer_than:21d from:administratie@strik-banket.nl subject:"omzet artikel" has:attachment',0,100);
     for(const thread of threads)for(const mail of thread.getMessages()){
       if(!/^custom_weektopartikelen[- ]/i.test(mail.getSubject()) || !/^(?:[^<>]*<)?administratie@strik-banket\.nl>?$/i.test(mail.getFrom()))continue;
-      const key='cashweek:'+mail.getId();
+      const key='cashweek-v2:'+mail.getId();
       if(props.getProperty(key))continue;
       const files=mail.getAttachments({includeInlineImages:false}).filter(f=>/\.pdf$/i.test(f.getName()));
       if(!files.length)continue;
@@ -21,7 +21,7 @@ function importCashItWeekrapporten() {
     const label=GmailApp.getUserLabelByName('Cash-it weekrapporten') || GmailApp.createLabel('Cash-it weekrapporten');
     for(const thread of threads){
       const messages=thread.getMessages();
-      if(messages.length && messages.every(mail=>props.getProperty('cashweek:'+mail.getId())==='done')){
+      if(messages.length && messages.every(mail=>props.getProperty('cashweek-v2:'+mail.getId())==='done')){
         thread.addLabel(label);
         if(thread.isInInbox())thread.moveToArchive();
       }
