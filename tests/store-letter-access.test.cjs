@@ -34,7 +34,7 @@ function server(who, initial = [row('own', 'Heyendaal'), row('foreign', 'Lent'),
     return Response.json(saved);
   }});
   const endpoint = 'sinterklaas-letter-orders';
-  return {calls,
+  return {calls, authorize: loaded.getAuthorizedSinterklaasProfile,
     get: (query = '') => loaded.proxySinterklaasGet(new Request('https://app.example.invalid/api/sinterklaas-letter-orders' + query), endpoint),
     mutate: (method, data, query = '') => loaded.proxySinterklaasMutation(new Request('https://app.example.invalid/api/sinterklaas-letter-orders' + query, {method, ...(data === undefined ? {} : {body: typeof data === 'string' ? data : JSON.stringify(data)})}), endpoint, method),
   };
@@ -145,4 +145,18 @@ test('delivery survives the store boundary while an old backend fails before any
  assert.equal(saved.status,200);assert.deepEqual((await saved.json()).delivery,delivery);
  assert.equal((await supported.mutate('PATCH',{id:'new',productionDone:true})).status,200);
  assert.deepEqual((await (await supported.get()).json()).orders[0].delivery,delivery);
+});
+
+test('order and newsletter services use the same audience as their holiday pages', async () => {
+  for (const [who,orders,newsletter] of [
+    [{active:true,role:'manager',email:'feline@strik-patisserie.nl'},true,true],
+    [{active:true,role:'manager',email:'roos@strik-patisserie.nl'},true,false],
+    [{active:true,role:'bakkerij',email:'strikpatisserie1937@gmail.com'},true,false],
+    [{...profile(),permissions:{'kerst.view':true,'sinterklaas.view':true}},false,false],
+    [{active:false,role:'manager',email:'feline@strik-patisserie.nl'},false,false],
+  ]) {
+    const api=server(who);
+    assert.equal(Boolean(await api.authorize('sinterklaas-b2b-orders')),orders);
+    assert.equal(Boolean(await api.authorize('sinterklaas-mailing')),newsletter);
+  }
 });

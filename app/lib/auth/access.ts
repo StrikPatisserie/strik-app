@@ -446,6 +446,14 @@ export function canAccessWeddingCakes(profile: UserProfile | null | undefined) {
   );
 }
 
+export function canAccessHolidayOrders(profile: UserProfile | null | undefined) {
+  return hasFullAccess(profile) || Boolean(profile?.active && isBakeryLogisticsAccount(profile));
+}
+
+export function canAccessHolidayNewsletter(profile: UserProfile | null | undefined) {
+  return hasFullAccess(profile) && profile?.email?.trim().toLowerCase() === "feline@strik-patisserie.nl";
+}
+
 export function canAccessSinterklaas(profile: UserProfile | null | undefined) {
   return canAccessSinterklaasPath(profile, "/sinterklaas");
 }
@@ -456,6 +464,8 @@ export function canAccessSinterklaasPath(
 ) {
   if (!profile?.active) return false;
 
+  if (/^\/sinterklaas\/mailing(?:\/|$)/.test(pathname)) return canAccessHolidayNewsletter(profile);
+  if (/^\/sinterklaas\/(?:b2b|bedrijven|letters\/b2b-lijst)(?:\/|$)/.test(pathname)) return canAccessHolidayOrders(profile);
   if (hasFullAccess(profile)) return true;
   if (pathname === "/sinterklaas/letters/productie" && (canAccessBakkerijPatisserie(profile) || canAccessBakkerijIjsChocolade(profile))) return true;
 
@@ -498,16 +508,14 @@ export function canAccessPath(
 
   if (pathname === "/feestdagen") return true;
   if (pathname === "/winkel/oliebollen" || pathname.startsWith("/winkel/oliebollen/")) return hasFullAccess(profile) || canAccessLogistiek(profile) || canManageProduction(profile) || getAllowedWinkelStoreIds(profile).length > 0;
-  if (pathname === "/feestdagen/bedrijven" || pathname === "/feestdagen/nieuwsbrief") return canAccessSinterklaasPath(profile, "/sinterklaas/b2b") || hasFullAccess(profile) || hasPermission(profile, "kerst.view");
+  if (/^\/(?:feestdagen\/bedrijven|kerst\/b2b)(?:\/|$)/.test(pathname)) return canAccessHolidayOrders(profile);
+  if (/^\/(?:feestdagen\/nieuwsbrief|kerst\/mailing)(?:\/|$)/.test(pathname)) return canAccessHolidayNewsletter(profile);
   if (pathname.startsWith("/feestdagen/")) return /^\/feestdagen\/[^/]+\/(?:start|afsluiten|evaluatie|assortiment|documenten)(?:\/|$)/.test(pathname) ? hasFullAccess(profile) : true;
   if (isVierdaagsePath(pathname)) {
     return canAccessVierdaagsePath(profile, pathname);
   }
 
   if (pathname === "/kerst" || pathname.startsWith("/kerst/")) {
-    // The shared bakery/logistics account handles B2B orders in both seasons.
-    // Keep the separate Christmas/newsletter permission for other pages.
-    if (pathname === "/kerst/b2b" && isBakeryLogisticsAccount(profile)) return true;
     return hasFullAccess(profile) || hasPermission(profile, "kerst.view");
   }
 

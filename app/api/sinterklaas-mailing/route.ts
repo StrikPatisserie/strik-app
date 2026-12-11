@@ -1,4 +1,4 @@
-import { proxySinterklaasGet, proxySinterklaasMutation } from "@/app/sinterklaas/sinterklaasServerApi";
+import { getAuthorizedSinterklaasProfile, proxySinterklaasGet, proxySinterklaasMutation } from "@/app/sinterklaas/sinterklaasServerApi";
 import { NextResponse } from "next/server";
 import { b2bCustomers2024 } from "./seed2024";
 import { addPersistentFolderContacts, syncFolderContactPreferences, rememberB2BContacts } from "@/app/lib/businessFolderContacts";
@@ -62,6 +62,7 @@ export async function GET(request: Request) {
   }
 }
 export async function POST(request: Request) {
+  if (!await getAuthorizedSinterklaasProfile(ENDPOINT)) return NextResponse.json({ message: "Geen toegang tot de nieuwsbrief." }, { status: 403, headers });
   const input = await request.clone().json().catch(() => null);
   if (!input || !Array.isArray(input.customers)) return NextResponse.json({ message: "Ongeldige mailing." }, { status: 400, headers });
   const match = await reminderCheck(request, input.year);
@@ -77,6 +78,7 @@ export async function POST(request: Request) {
   }
 }
 export async function PATCH(request: Request) {
+  if (!await getAuthorizedSinterklaasProfile(ENDPOINT)) return NextResponse.json({ message: "Geen toegang tot de nieuwsbrief." }, { status: 403, headers });
   const input = await request.clone().json().catch(() => null);
   if (!input?.campaign || !Array.isArray(input.campaign.customers)) return NextResponse.json({ message: "Ongeldige verzending." }, { status: 400, headers });
   const match = await reminderCheck(request, input.campaign.year);

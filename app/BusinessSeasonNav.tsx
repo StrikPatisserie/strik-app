@@ -4,8 +4,10 @@ import { businessSeasonColors, businessSeasons, type BusinessSeason } from "./li
 export default function BusinessSeasonNav({
   season,
   section = "orders",
+  canViewNewsletter = false,
 }: {
   season: BusinessSeason;
+  canViewNewsletter?: boolean;
   section?: "home" | "orders" | "mailing";
 }) {
   const colors = businessSeasonColors[season];
@@ -34,13 +36,13 @@ export default function BusinessSeasonNav({
           </Link>
         );
       })}
-      <Link
+      {(section === "mailing" || canViewNewsletter) && <Link
         href={businessSeasons[season][section === "mailing" ? "orders" : "mailing"]}
         className="ml-auto rounded-xl px-3 py-2 text-xs hover:bg-white"
         style={{ color: colors.accent }}
       >
         {section === "mailing" ? "Naar bestellingen →" : "Naar nieuwsbrief →"}
-      </Link>
+      </Link>}
     </nav>
   );
 }

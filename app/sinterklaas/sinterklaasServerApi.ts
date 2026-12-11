@@ -2,7 +2,7 @@ import {checkSeasonMutation} from "@/app/feestdagen/server";
 import "server-only";
 
 import { NextResponse } from "next/server";
-import { canAccessPath, canAccessSinterklaas } from "../lib/auth/access";
+import { canAccessHolidayOrders, canAccessHolidayNewsletter, canAccessSinterklaas } from "../lib/auth/access";
 import { getCurrentProfile } from "../lib/auth/session";
 import { canViewStoreLetterOrder, getLetterStoreScope, letterOrderShop, letterShopName } from "./letterStoreAccess";
 import { randomUUID } from "node:crypto";
@@ -75,7 +75,9 @@ function createWordPressErrorResponse(endpoint: string, status: number) {
 
 export async function getAuthorizedSinterklaasProfile(endpoint: string) {
   const profile = await getCurrentProfile();
-  return canAccessSinterklaas(profile) || (["sinterklaas-mailing", "sinterklaas-b2b-orders"].includes(endpoint) && canAccessPath(profile, "/kerst")) ? profile : null;
+  if (endpoint === "sinterklaas-mailing") return canAccessHolidayNewsletter(profile) ? profile : null;
+  if (endpoint === "sinterklaas-b2b-orders") return canAccessHolidayOrders(profile) ? profile : null;
+  return canAccessSinterklaas(profile) ? profile : null;
 }
 
 // Called only behind the production-page access check. Production must include

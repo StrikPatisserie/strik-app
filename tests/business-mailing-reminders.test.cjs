@@ -48,6 +48,7 @@ function app(options={}){
  let orders=options.orders||[];
  const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
  const server={
+  getAuthorizedSinterklaasProfile:async()=>options.denied?null:{id:"feline"},
   proxySinterklaasGet:async(req,endpoint)=>{
    calls.push({method:'GET',endpoint,url:req.url});
    if(options.denied)return json({message:'Geen toegang'},403);

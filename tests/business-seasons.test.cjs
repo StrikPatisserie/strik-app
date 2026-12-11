@@ -35,7 +35,7 @@ test('Sint and Christmas share one order identity, mixed orders appear in both, 
   for (const season of ['sint', 'kerst']) assert.equal(seasons.orderBelongsToSeason({ season: 'sint-kerst' }, season), true);
   assert.equal(seasons.orderBelongsToSeason({}, 'sint'), true);
   const nav = load('app/BusinessSeasonNav.tsx', { './lib/businessSeasons': seasons });
-  const links = collect(nav.default({ season: 'kerst' }), n => n.type === 'next/link');
+  const links = collect(nav.default({ season: 'kerst', canViewNewsletter: true }), n => n.type === 'next/link');
   assert.deepEqual(links.map(n => n.props.href), ['/feestdagen','/feestdagen/bedrijven?seizoen=sint','/feestdagen/bedrijven?seizoen=kerst','/feestdagen/nieuwsbrief?seizoen=kerst']);
   assert.equal(links.find(n => n.props['aria-current'] === 'page').props.href, '/feestdagen/bedrijven?seizoen=kerst');
 });
@@ -78,7 +78,7 @@ test('Christmas navigation is on for existing settings while access still requir
   assert.deepEqual(Array.from(visibility.filterVisibleMainNavigationItems([{href:'/ijs'},{href:'/bakkerij'},{href:'/management'}],hiddenIce),item=>item.href),['/bakkerij','/management']);
   assert.equal(access.canAccessPath({ active: true, role: 'manager' }, '/kerst/b2b'), true);
   assert.equal(access.canAccessPath({ active: true, role: 'winkel', permissions: {} }, '/kerst/mailing'), false);
-  assert.equal(access.canAccessPath({ active: true, role: 'bakkerij', permissions: { 'kerst.view': true } }, '/kerst/b2b'), true);
+  assert.equal(access.canAccessPath({ active: true, role: 'bakkerij', permissions: { 'kerst.view': true } }, '/kerst/b2b'), false);
 });
 
 

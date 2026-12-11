@@ -58,7 +58,7 @@ test('the B2B correction does not grant Christmas access to unrelated or inactiv
     assert.equal(access.canAccessPath(profile, '/kerst/b2b'), false);
   }
   assert.equal(access.canAccessPath({ active: true, role: 'admin' }, '/kerst/b2b'), true);
-  assert.equal(access.canAccessPath({ active: true, role: 'bakkerij', permissions: { 'kerst.view': true } }, '/kerst/b2b'), true);
+  assert.equal(access.canAccessPath({ active: true, role: 'bakkerij', permissions: { 'kerst.view': true } }, '/kerst/b2b'), false);
 });
 
 test('the bakery sees the Christmas B2B link and the shared page opens the Christmas order list', async () => {
@@ -172,4 +172,15 @@ test('editing individual holiday rights preserves unlisted account permissions',
   assert.equal(updated.permissions.arbitrary,undefined);
   assert.equal(updated.permissions['sinterklaas.view'],undefined);
   assert.equal(updated.permissions['home.day_revenue'],undefined);
+});
+
+test('holiday newsletter belongs to Feline, business orders to management and the bakery account', () => {
+  const full = {active:true, role:'manager', permissions:{'sinterklaas.view':true,'kerst.view':true}};
+  const feline = {...full,email:'feline@strik-patisserie.nl'};
+  const roos = {...full,email:'roos@strik-patisserie.nl'};
+  const shop = {...full,role:'winkel'};
+  for (const [profile, orders, newsletter] of [[feline,true,true],[roos,true,false],[bakery,true,false],[shop,false,false],[{...feline,active:false},false,false]]) {
+    for (const path of ['/sinterklaas/mailing','/kerst/mailing','/feestdagen/nieuwsbrief']) assert.equal(access.canAccessPath(profile,path),newsletter,path);
+    for (const path of ['/sinterklaas/b2b','/kerst/b2b','/feestdagen/bedrijven']) assert.equal(access.canAccessPath(profile,path),orders,path);
+  }
 });

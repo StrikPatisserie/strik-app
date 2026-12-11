@@ -2028,7 +2028,7 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
   </article>;
 }
 
-export default function SinterklaasB2BClient({ season = "sint", canViewProduction = false, canInvoice = false, initialSearch = "", initialYear }: Readonly<{ season?: BusinessSeason; canViewProduction?: boolean; canInvoice?: boolean; initialSearch?: string; initialYear?: string }>) {
+export default function SinterklaasB2BClient({ season = "sint", canViewProduction = false, canInvoice = false, canViewNewsletter = false, initialSearch = "", initialYear }: Readonly<{ season?: BusinessSeason; canViewProduction?: boolean; canInvoice?: boolean; canViewNewsletter?: boolean; initialSearch?: string; initialYear?: string }>) {
   const excelInput=useRef<HTMLInputElement>(null);
   const [year, setYear] = useState(() => initialYear || currentYear());
   const [today, setToday] = useState(todayIso);
@@ -2345,7 +2345,7 @@ export default function SinterklaasB2BClient({ season = "sint", canViewProductio
         <h1 className={styles.overviewTitle}>B2B-bestellingen</h1>
         <div className={styles.seasons}>{(["sint", "kerst"] as const).map(key => <Link key={key} href={businessSeasons[key].orders} aria-current={key === season ? "page" : undefined}>{businessSeasons[key].shortName}</Link>)}</div>
         <span className={styles.currentWeek} title="Huidige week in Nederland">Nu · week {currentBusinessWeek()}</span>
-        <Link className={styles.newsletter} href={businessSeasons[season].mailing}>Nieuwsbrief →</Link>
+        {canViewNewsletter && <Link className={styles.newsletter} href={businessSeasons[season].mailing}>Nieuwsbrief →</Link>}
         {!formOpen&&<button type="button" className={styles.primary} onClick={openNewOrderDialog}>+ Nieuwe bestelling</button>}
       </nav>
       {saveNotice && <p role="status" className={styles.notice}>{saveNotice}<button type="button" aria-label="Melding sluiten" onClick={() => setSaveNotice("")} style={{ marginLeft: "auto" }}>×</button></p>}
