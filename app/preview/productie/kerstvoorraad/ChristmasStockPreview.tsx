@@ -25,6 +25,7 @@ import s from "./ChristmasStockPreview.module.css";
 
 const number = (value: number | null | undefined) => value == null ? "—" : value.toLocaleString("nl-NL", { maximumFractionDigits: 2 });
 const dateLabel = (date: string) => new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short" }).format(new Date(`${date}T12:00:00`));
+const upliftLabel = (value: number) => `${value > 0 ? "+" : ""}${number(value)}%`;
 const readAmount = (value: FormDataEntryValue | null) => {
   const text = String(value ?? "").trim().replace(",", ".");
   return text && /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : null;
@@ -36,6 +37,7 @@ type OverviewRow = {
   choice: ProductChoice;
   projection: number | null;
   week52: number | null;
+  forecastIssue: string | null;
   stock: StockRow | null;
   recipeId: string;
   recipeIssue: string | null;
@@ -118,8 +120,8 @@ function ProductDetails({ row, source, recipes, growth, shared, onSave, onCount,
       {row.product.introducedYear === 2026 && <p className={s.formula}><b>Nieuw product 2026 · handmatige prognose</b><br />Geen verkoopcijfers uit 2025. Vul de verwachte aantallen voor dit nieuwe product in.</p>}
       <div className={s.forecastEditor}>
         {row.product.introducedYear !== 2026 && <label>Opslag voor dit product<input aria-label="Opslag voor dit product (%)" inputMode="decimal" value={inputs.growth} onChange={event => setInputs(current => ({ ...current, growth: event.target.value }))} placeholder={`Algemeen +${growth}%`} /><small>Leeg = algemene groei gebruiken</small></label>}
-        <label>Totaal · week 47–53<input aria-label="Prognose hele periode" inputMode="numeric" value={inputs.period} onChange={event => setInputs(current => ({ ...current, period: event.target.value }))} placeholder={number(productProjection(row.product, { ...draft, adjustment: { ...adjustment, periodTotal: undefined } }, growth).period)} /><small>{inputs.period ? "Handmatig totaal" : row.product.introducedYear === 2026 ? "Nog geen prognose ingevuld" : "Automatisch uit verkoopbasis en opslag"} · uitkomst <b>{number(projection.period)}</b></small></label>
-        <label>Kerstweek · week 52<input aria-label="Prognose week 52" inputMode="numeric" value={inputs.week} onChange={event => setInputs(current => ({ ...current, week: event.target.value }))} placeholder={number(productProjection(row.product, { ...draft, adjustment: { ...adjustment, week52Total: undefined } }, growth).week52)} /><small>{inputs.week ? "Handmatig totaal" : row.product.introducedYear === 2026 ? "Nog geen weekprognose ingevuld" : "Automatisch uit week-52-Excel en opslag"} · uitkomst <b>{number(projection.week52)}</b></small></label>
+        <label>Seizoensprognose · 16 nov t/m 31 dec<input aria-label="Prognose hele periode" inputMode="numeric" value={inputs.period} onChange={event => setInputs(current => ({ ...current, period: event.target.value }))} placeholder={number(productProjection(row.product, { ...draft, adjustment: { ...adjustment, periodTotal: undefined } }, growth).period)} /><small>{inputs.period ? "Handmatig totaal" : row.product.introducedYear === 2026 ? "Nog geen prognose ingevuld" : "Automatisch uit verkoopbasis en opslag"} · uitkomst <b>{number(projection.period)}</b></small></label>
+        <label>Kerstweek · 21 t/m 27 dec<input aria-label="Prognose week 52" inputMode="numeric" value={inputs.week} onChange={event => setInputs(current => ({ ...current, week: event.target.value }))} placeholder={number(productProjection(row.product, { ...draft, adjustment: { ...adjustment, week52Total: undefined } }, growth).week52)} /><small>{inputs.week ? "Handmatig totaal" : row.product.introducedYear === 2026 ? "Nog geen weekprognose ingevuld" : "Automatisch uit week-52-Excel en opslag"} · uitkomst <b>{number(projection.week52)}</b></small></label>
       </div>
       <p className={s.small}>{row.product.introducedYear === 2026 ? "Je prognose wordt rechtstreeks overgenomen, zonder extra groeipercentage. Een lege kerstweek blijft nog te verdelen." : "Lege aantallen volgen de bron en opslag. Ingevulde aantallen zijn je definitieve prognose, inclusief groei."}</p>
       {row.product.introducedYear !== 2026 && row.product.week52 && <p className={s.small}>Basis week 52 uit Excel · {number(row.product.week52.cash)} Cash-it + {number(row.product.week52.bake)} debiteuren{row.product.week52.issue && <> · {row.product.week52.issue}</>}</p>}
@@ -135,9 +137,10 @@ function ProductDetails({ row, source, recipes, growth, shared, onSave, onCount,
       {row.product.quantityLabel && <p className={s.small}>Aantallen in {row.product.quantityLabel}. Het gewicht bepaalt niet hoeveel losse soesjes erin zitten.</p>}
       <section className={s.stockDetails} aria-label="Stand voor de bakkerij">
         <div><span>Uitgeleverd op bonnen</span><b>{number(row.bakery.need.issued)}</b><small>t/m {dateLabel(row.bakery.through)}</small></div>
-        <div><span>Op voorraad</span><b>{number(row.bakery.balance)}</b><small>{row.bakery.count ? `Geteld op ${dateLabel(row.bakery.count.date)}` : "Nog niet geteld"}</small></div>
+        <div><span>Op voorraad</span><b>{number(row.bakery.balance)}</b><small>{row.bakery.count ? `${number(row.bakery.countedQuantity)} ${row.currentProduct.quantityLabel || "stuks"} geteld op ${dateLabel(row.bakery.count.date)}` : "Nog niet geteld"}</small></div>
         <div><span>Nog te maken</span><b>{row.bakery.provisional && row.bakery.toMake !== null ? "ca. " : ""}{number(row.bakery.toMake)}</b><small>{row.bakery.toMake === null ? row.bakery.note : "Na aftrek van de voorraad"}</small></div>
       </section>
+      {row.stock?.latest && <p className={s.small}>Laatst gemaakt op {dateLabel(row.stock.latest.date)} · {number(row.stock.latest.quantity)} {row.stock.unit}</p>}
       <button type="button" className={s.secondary} onClick={onCount}><Icon name="stock" size={18} />Voorraad tellen</button>
       {row.product.members && <details className={s.recipeBox}><summary>{row.product.members.length} samengevoegde varianten</summary><div className={s.variantList}>{row.product.members.map(member => <div key={member.id}><span>{member.name}<small>Cash-it {member.cashCode || "onbekend"} · Bake-it {member.bakeCode || "onbekend"}</small></span><b>{member.cash === null && member.bake === null ? "Nog geen verkoop gekoppeld" : number((member.cash ?? 0) + (member.bake ?? 0))}</b></div>)}</div></details>}
       <details className={s.recipeBox}><summary>Productieartikel en recept (optioneel)</summary>
@@ -203,7 +206,7 @@ function StockCountDialog({ row, today, directCountId, onSave, onClose }: {
         <label>Jouw naam<input required maxLength={80} value={who} onChange={event => setWho(event.target.value)} autoComplete="name" /></label>
       </fieldset>
       <p className={s.small}>Tel de voorraad na alle productie en uitleveringen van deze dag. {row.stock ? "Latere productie en bonnen tellen vanaf deze stand mee." : "Tel opnieuw wanneer je bijmaakt. De bonnen worden automatisch afgetrokken."}</p>
-      {row.bakery.count && <p className={s.small}>Vorige telling · {dateLabel(row.bakery.count.date)} · {number(row.bakery.count.quantity)} {row.currentProduct.quantityLabel || "stuks"}</p>}
+      {row.bakery.count && <p className={s.small}>Vorige telling · {dateLabel(row.bakery.count.date)} · {number(row.bakery.countedQuantity)} {row.currentProduct.quantityLabel || "stuks"}</p>}
       {error && <p role="alert" className={s.formError}>{error}</p>}
       <footer className={s.dialogFooter}><button type="button" disabled={saving} className={s.secondary} onClick={onClose}>Annuleren</button><button type="submit" disabled={saving} className={s.primary}>{saving ? "Opslaan…" : "Telling opslaan"}</button></footer>
     </form>
@@ -240,6 +243,7 @@ export default function ChristmasStockPreview({
   const shared = !!sharedSettings;
   const sharedRef = useRef(sharedSettings);
   const [stockCounts, setStockCounts] = useState(sharedSettings?.stockCounts || {});
+  const [previousCounts, setPreviousCounts] = useState(sharedSettings?.previousStockCounts || {});
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [choices, setChoices] = useState(() => {
@@ -312,6 +316,7 @@ export default function ChristmasStockPreview({
     if (next.version !== 1 || next.revision <= (sharedRef.current?.revision ?? -1)) return;
     sharedRef.current = next;
     setStockCounts(next.stockCounts || {});
+    setPreviousCounts(next.previousStockCounts || {});
     setGrowth(next.growth);
     setChoices(current => choicesFromSettings(products, next, current));
   }, [products]);
@@ -377,7 +382,11 @@ export default function ChristmasStockPreview({
     if (!row.stock || source.mode === "example") {
       const count = { id: input.id, quantity: input.quantity, date: input.date, who: input.who, productKey: countProductKey(row.currentProduct) };
       if (shared) await saveShared({ kind: "count", productId: row.product.id, previousId: previousDirectId, count });
-      else setStockCounts(current => ({ ...current, [row.product.id]: count }));
+      else {
+        const previous = stockCounts[row.product.id];
+        if (previous) setPreviousCounts(current => ({ ...current, [row.product.id]: [...(current[row.product.id] || []), previous] }));
+        setStockCounts(current => ({ ...current, [row.product.id]: count }));
+      }
       setCountId(null);
       return;
     }
@@ -385,7 +394,7 @@ export default function ChristmasStockPreview({
     savingRef.current = true; setSaving(true);
     try {
       const overview = await registerStockCount(input);
-      setSource(current => ({ ...current, overview, inventoryRevision: overview.revision }));
+      setSource(current => ({ ...current, overview, history: overview.history ?? current.history, inventoryRevision: overview.revision }));
       setCountId(null);
       setMessage(`Opgeslagen · ${number(input.quantity)} stuks geteld op ${dateLabel(input.date)}`);
     } finally { savingRef.current = false; setSaving(false); }
@@ -409,13 +418,31 @@ export default function ChristmasStockPreview({
         return remainingNeed(currentProduct, projection.period ?? 0, receipts, addDays(through, 1), stockWindows.get(through));
       });
       return { product, currentProduct, choice, stock, bakery, recipeId, projection: projection.period,
-        recipeIssue: recipeIssue(currentProduct, recipeId, recipes), week52: projection.week52 };
+        recipeIssue: recipeIssue(currentProduct, recipeId, recipes), week52: projection.week52, forecastIssue: projection.issue };
     });
     const stockUses = new Map<string, number>();
     for (const row of result) if (row.stock && !hiddenStockProduct(row.product, row.choice) && includeInStockOverview(row.product, growth)) stockUses.set(row.stock.itemId, (stockUses.get(row.stock.itemId) || 0) + 1);
     return result.map(row => row.stock && (stockUses.get(row.stock.itemId) || 0) > 1
       ? { ...row, bakery: { ...row.bakery, toMake: null, balance: null, note: "Voorraad over varianten verdelen" } } : row);
   }, [products, choices, source, recipes, growth, receipts, viewDate, stockCounts, coverage]);
+  const recordedCounts = useMemo(() => {
+    const itemNames = new Map(source.items.map(item => [item.id, item.name]));
+    const counts = (source.history || []).map(entry => ({
+      id: entry.id, date: entry.date, at: entry.at, name: itemNames.get(entry.itemId) || entry.itemId,
+      quantity: entry.stockUse?.countedQuantity ?? entry.quantity, unit: entry.unit, who: entry.who, origin: "Voorraadbeheer",
+    }));
+    for (const [id, latest] of Object.entries(stockCounts)) {
+      for (const entry of [...(previousCounts[id] || []), latest]) {
+        let name = id, unit = "stuks";
+        try {
+          const identity = JSON.parse(entry.productKey);
+          if (Array.isArray(identity)) { name = identity[0] || id; unit = identity[3] || unit; }
+        } catch { /* Older records without a stored display name retain the product ID. */ }
+        counts.push({ id: `${id}:${entry.id}`, date: entry.date, at: entry.recordedAt || "", name, quantity: entry.quantity, unit, who: entry.who, origin: "Feestdagenplanning" });
+      }
+    }
+    return counts.sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at) || a.name.localeCompare(b.name, "nl"));
+  }, [source.items, source.history, stockCounts, previousCounts]);
   const filtered = rows.filter(row => {
     const balance = row.bakery.balance;
     const band = salesVolume(row.product);
@@ -446,7 +473,7 @@ export default function ChristmasStockPreview({
     setChoices(Object.fromEntries(Object.entries(exampleChoices(products)).map(([id, choice]) => [id, {
       ...choice, ...(defaults.adjustments[id]?.name2026 ? { recipeId: "", productionItemId: undefined, checked: false } : {}), adjustment: defaults.adjustments[id],
     }]))); setGrowth(defaults.growth); setRecipes(exampleRecipes);
-    setStockCounts({});
+    setStockCounts({}); setPreviousCounts({});
     setSource(exampleProduction(products, exampleChoices(products), exampleRecipes));
     setReceipts(exampleCampaignReceipts(products)); setDemoDate(null);
     setMessage("Voorbeelden hersteld"); setBusy(false);
@@ -486,9 +513,13 @@ export default function ChristmasStockPreview({
       <div className={s.topReserve} aria-hidden="true" />
       <header className={s.header}>
         <div className={s.title}>{xl && <ProductionWordmark className={s.miniLogo} />}<div><span>STRAK VOOR KERST</span><h1>Kerstvoorraad <small>2026</small></h1></div></div>
-        <div className={s.headerDate}>16 november–31 december</div><span className={s.previewBadge}>{shared ? "Gedeeld" : "Lokale preview"}</span>
+        <div className={s.headerDate}>Seizoen 2026</div><span className={s.previewBadge}>{shared ? "Gedeeld" : "Lokale preview"}</span>
       </header>
-      <div className={s.sourceBar}><span>{source.mode === "example" ? "Voorbeeldgegevens" : "Dagstartbonnen vanaf 16 november"} · {coverage.problem || `stand t/m ${dateLabel(coverage.through || viewDate)}`}</span>{source.mode === "example" && <label className={s.demoDate}>Proefdatum<input aria-label="Proefdatum voor bonnenteller" type="date" min="2026-11-01" max="2027-01-01" value={viewDate} onInput={event => { setDemoDate(event.currentTarget.value || null); setPage(0); }} onChange={event => { setDemoDate(event.target.value || null); setPage(0); }} /></label>}<span>{week52Error || [coverage.missingDays ? `${coverage.missingDays} dagen zonder bonnen` : "", coverage.unresolvedLines ? "bonregels zonder herkenbaar aantal of artikel" : ""].filter(Boolean).join(" · ")}</span></div>
+      <div className={s.forecastIntro}>
+        <p><b>Seizoensprognose</b> is de verwachte afzet van 16 november t/m 31 december 2026. De kerstweek (21–27 december) zit al in dat totaal.</p>
+        <p>De basis is de winkelverkoop (Cash-it, exclusief Wijchen) en verkoop op factuur (Bake-it) uit 2025, met {upliftLabel(growth)} verwachte groei. Bij een eigen doel staat ‘Handmatig’.</p>
+      </div>
+      <div className={s.sourceBar}><span>{source.mode === "example" ? "Voorbeeldbonnen" : "Dagstartbonnen per artikel"} · {coverage.problem || (coverage.through ? `16 nov t/m ${dateLabel(coverage.through)}` : "vanaf 16 nov")}</span>{source.mode === "example" && <label className={s.demoDate}>Proefdatum<input aria-label="Proefdatum voor bonnenteller" type="date" min="2026-11-01" max="2027-01-01" value={viewDate} onInput={event => { setDemoDate(event.currentTarget.value || null); setPage(0); }} onChange={event => { setDemoDate(event.target.value || null); setPage(0); }} /></label>}<span>{[week52Error, coverage.missingDays ? `${coverage.missingDays} dagen zonder bonnen` : "", coverage.unresolvedLines ? "bonregels zonder herkenbaar aantal of artikel" : ""].filter(Boolean).join(" · ")}</span></div>
       <section className={s.board} aria-label="Kerstvoorraad overzicht">
         <div className={s.toolbar}>
           <div className={s.segment} aria-label="Productcategorie">{[{ id: "all", name: "Alles" }, ...stockCategories].map(filter => <button type="button" key={filter.id} aria-pressed={group === filter.id} onClick={() => changeFilter(() => { setGroup(filter.id); setVolume("all"); if (filter.id === "kerst") { setDepartment("all"); setStatus("all"); setQuery(""); } })}>{filter.name}</button>)}</div>
@@ -501,25 +532,35 @@ export default function ChristmasStockPreview({
         </div>
         <div className={s.tableWrap}>
           <table className={s.bakerTable}>
-            <thead><tr><th>Product</th><th>Uitgeleverd</th><th>Voorraad</th><th>Nog te maken</th></tr></thead>
+            <thead><tr>
+              <th scope="col">Product</th>
+              <th scope="col">Seizoensprognose<small>16 nov – 31 dec</small></th>
+              <th scope="col">Waarvan kerstweek<small>21–27 dec · week 52</small></th>
+              <th scope="col">Uitgeleverd<small>Op dagstartbonnen</small></th>
+              <th scope="col">Voorraad<small>Laatste telling en stand</small></th>
+              <th scope="col">Nog te maken<small>Vanaf {dateLabel(viewDate)} t/m 31 dec</small></th>
+            </tr></thead>
             <tbody>{filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(row => {
               const { need, count, balance, toMake, provisional, note, through } = row.bakery;
               const unit = row.currentProduct.quantityLabel || "stuks";
               const made = totalProductionMade(row.choice, row.projection);
               return <tr key={row.product.id}>
                 <td><button className={s.productButton} onClick={() => setProductId(row.product.id)}><b>{row.currentProduct.name}</b></button>
-                  <small>Prognose {number(row.projection)} {unit}</small>
                   {row.choice.adjustment?.totalOnly && <label className={s.madeToggle}><input type="checkbox" checked={made} disabled={saving || row.projection === null}
                     onChange={event => void saveProduct(row.product.id, { ...row.choice, adjustment: { ...row.choice.adjustment, madeTotal: event.target.checked ? row.projection ?? undefined : undefined } }, row.choice).catch(() => undefined)} />Hele doel gemaakt</label>}
                   {!christmasCakeVariant(row.product) && <button className={s.removeButton} title="Zichtbaarheid aanpassen" aria-label={`${row.choice.adjustment?.hidden ? "Terugzetten" : "Weglaten"} ${row.currentProduct.name}`} disabled={saving}
                     onClick={() => row.choice.adjustment?.hidden ? void hideProduct(row.product.id, false) : setRemoveId(row.product.id)}><Icon name={row.choice.adjustment?.hidden ? "refresh" : "trash"} size={14} /></button>}
                 </td>
-                <td title={need.note}>{number(need.issued)}<small>{need.issued === null ? need.note : `t/m ${dateLabel(through)}`}</small></td>
-                <td>{balance !== null && <b>{provisional && count?.date !== through ? "ca. " : ""}{number(balance)}</b>}
-                  <button className={s.countButton} aria-label={`Voorraad tellen ${row.currentProduct.name}`} disabled={saving} onClick={() => setCountId(row.product.id)}><Icon name="stock" size={15} />{count ? "Hertellen" : "Tellen"}</button>
-                  {count && <small>{number(count.quantity)} geteld op {dateLabel(count.date)}</small>}
+                <td data-label="Seizoensprognose · 16 nov – 31 dec"><b>{number(row.projection)}</b><small>{row.projection === null ? "Nog geen prognose" : row.choice.adjustment?.periodTotal !== undefined ? "Handmatig" : `2025 · ${upliftLabel(row.choice.adjustment?.growthPercent ?? growth)}`}</small></td>
+                <td data-label="Waarvan kerstweek · 21 – 27 dec"><b>{number(row.week52)}</b><small>{row.choice.adjustment?.totalOnly ? "Alleen seizoensdoel" : row.forecastIssue ? "Weekdoel controleren" : row.week52 === null ? "Geen weekprognose" : row.choice.adjustment?.week52Total !== undefined ? "Handmatig" : `Week 52 van 2025 · ${upliftLabel(row.choice.adjustment?.growthPercent ?? growth)}`}</small></td>
+                <td data-label="Uitgeleverd" title={need.note}>{number(need.issued)}<small>{need.issued === null ? need.note : `t/m ${dateLabel(through)}`}</small></td>
+                <td data-label="Voorraad">
+                  {count ? <><b>{number(row.bakery.countedQuantity)} {unit} geteld</b><small>{dateLabel(count.date)} {count.date.slice(0, 4)}</small></> : <small>Nog geen telling</small>}
+                  {balance !== null && count?.date !== through && <small>Stand {dateLabel(through)} · {provisional ? "ca. " : ""}{number(balance)} {unit}</small>}
+                  {row.stock?.latest && <small>Laatst gemaakt · {dateLabel(row.stock.latest.date)} · {number(row.stock.latest.quantity)} {row.stock.unit}</small>}
+                  <button className={s.countButton} aria-label={`Voorraad tellen ${row.currentProduct.name}`} disabled={saving} onClick={() => setCountId(row.product.id)}><Icon name="stock" size={15} />{count ? "Nieuwe telling" : "Telling noteren"}</button>
                 </td>
-                <td className={s.workQuantity}>{toMake !== null ? <><strong>{provisional ? "ca. " : ""}{number(toMake)}</strong><small>{unit}</small></>
+                <td className={s.workQuantity} data-label={`Nog te maken · vanaf ${dateLabel(viewDate)}`}>{toMake !== null ? <><strong>{provisional ? "ca. " : ""}{number(toMake)}</strong><small>{unit} t/m 31 dec</small></>
                   : made && !count ? <><strong>0</strong><small>Hele doel afgevinkt</small></>
                   : <><b>{need.remaining === null || count || row.projection === null ? "Controleren" : "Eerst tellen"}</b>
                     <small>{!count && need.remaining !== null && row.projection !== null ? `${provisional ? "ca. " : ""}${number(need.remaining)} ${unit} vóór telling` : row.projection === null ? "Prognose invullen" : note}</small></>}
@@ -529,7 +570,13 @@ export default function ChristmasStockPreview({
           </table>{!filtered.length && <p className={s.empty}>Geen producten in deze selectie.</p>}</div>
         <div className={s.pager}><span>{filtered.length} producten · aantallen in stuks, tenzij anders vermeld</span><div><button type="button" className={s.iconButton} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)} aria-label="Vorige producten"><Icon name="back" /></button><b>{currentPage + 1} / {lastPage + 1}</b><button type="button" className={s.iconButton} disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)} aria-label="Volgende producten"><Icon name="arrow" /></button></div></div>
       </section>
-      <p className={s.sourceNote}>Nog te maken = prognose − uitgeleverd − voorraad. Bij onvolledige bonnen is het aantal voorlopig.</p>
+      <details className={s.countRegister}><summary>Eerdere tellingen ({recordedCounts.length})</summary>
+        {recordedCounts.length ? <ul>{recordedCounts.map(entry => <li key={entry.id}>
+          <div><b>{entry.name}</b><small>{entry.origin} · {entry.who}</small></div>
+          <time dateTime={entry.date}>{dateLabel(entry.date)} {entry.date.slice(0,4)}</time><strong>{number(entry.quantity)} {entry.unit}</strong>
+        </li>)}</ul> : <p>Er zijn nog geen tellingen opgehaald.</p>}
+      </details>
+      <p className={s.sourceNote}>Vanaf vandaag nog te maken = seizoensprognose − uitgeleverd − beschikbare voorraad. Bij onvolledige bonnen staat er ‘ca.’.</p>
       <footer className={s.bottomBar}>
         <Link href={returnHref}><Icon name="back" size={17} />Feestdagen</Link>
         <span role="status">{error || message || (shared ? "Bijstellingen gedeeld · automatisch bijgewerkt" : "Klik op een product of prognose om bij te stellen · bijstellingen bewaard op deze browser")}</span>

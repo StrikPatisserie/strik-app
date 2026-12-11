@@ -1,4 +1,4 @@
-import { inventoryOverview, type InventoryState, type DispatchDay } from "../../../productie/inventory";
+import { inventoryOverview, type InventoryState, type DispatchDay, type InventoryCount } from "../../../productie/inventory";
 import type { DemoRecipe, PreviewState } from "../../../productie/planning";
 import type { ProductChoice, SalesProduct } from "./forecast";
 import { addDays } from "../../../productie/planning";
@@ -10,6 +10,7 @@ export type ProductionReading = {
   mode: "example" | "live";
   overview: StockOverview;
   inventoryRevision?: number;
+  history?: InventoryCount[];
   items: PreviewState["items"];
   recipes: DemoRecipe[];
 };

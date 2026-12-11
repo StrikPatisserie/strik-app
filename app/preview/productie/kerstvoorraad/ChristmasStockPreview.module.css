@@ -202,7 +202,11 @@
 .tableWrap { overflow: visible; }
 .bakerTable { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
 .bakerTable th { padding: .7em 1em; background: #eaf0e5; color: var(--green); text-align: left; font-size: .85em; }
-.bakerTable th:first-child { width: 39%; }
+.bakerTable th:first-child { width: 24%; }
+.bakerTable th:nth-child(4) { width: 12%; }
+.bakerTable th:nth-child(5) { width: 17%; }
+.bakerTable th:last-child { width: 18%; }
+.bakerTable th small { display: block; margin-top: 3px; font-size: .86em; font-weight: 500; }
 .bakerTable th:last-child { background: var(--mint); color: var(--navy); }
 .bakerTable td { padding: .65em .9em; border-bottom: 1px solid #dce3da; vertical-align: middle; overflow-wrap: anywhere; }
 .bakerTable td small { display: block; font-size: .76em; color: #536559; }
@@ -224,4 +228,28 @@
   .bakerTable .countButton { margin: 3px 0; }
   .bakerTable td:first-child { padding-right: 4px; }
   .bakerTable .removeButton { position: static; transform: none; }
+}
+
+.forecastIntro { padding-top: 12px; font-size: .84em; color: var(--navy); }
+.forecastIntro p { margin: 0 0 3px; }
+.countRegister { margin-top: 12px; background: white; border: 1px solid var(--line); border-radius: 8px; padding: 10px 16px; }
+.countRegister summary { cursor: pointer; font-weight: 700; }
+.countRegister ul { list-style: none; margin: 10px 0 0; padding: 0; }
+.countRegister li { padding: 8px 0; border-top: 1px solid var(--line); display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto minmax(6em, auto); gap: 12px; }
+.countRegister li small { display: block; color: var(--green); }
+.countRegister li strong { text-align: right; }
+
+@media (min-width: 651px) and (max-width: 1100px) {
+  .bakerTable th, .bakerTable td { padding: 8px 6px; }
+  .bakerTable th { overflow-wrap: anywhere; }
+}
+@media (max-width: 650px) {
+  .bakerTable, .bakerTable tbody { display: block; }
+  .bakerTable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .bakerTable tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 8px 12px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .bakerTable td { padding: 8px; }
+  .bakerTable td:first-child, .bakerTable td:last-child { grid-column: 1 / -1; }
+  .bakerTable td:first-child { background: #edf1e8; }
+  .bakerTable td[data-label]::before { content: attr(data-label); display: block; color: var(--green); font-size: .85em; font-weight: 700; margin-bottom: 4px; }
+  .countRegister li { font-size: .85em; gap: 6px; }
 }

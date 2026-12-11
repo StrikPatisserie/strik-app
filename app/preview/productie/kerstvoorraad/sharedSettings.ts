@@ -3,12 +3,13 @@ import type { ProductChoice, SalesProduct } from "./forecast";
 
 export const SALES_KEY = "production-christmas-forecast-sales-2026";
 export const SETTINGS_KEY = "production-christmas-forecast-settings-2026";
-export type HolidayCount = { id: string; date: string; quantity: number; who: string; productKey: string };
+export type HolidayCount = { id: string; date: string; quantity: number; who: string; productKey: string; recordedAt?: string };
 export type SharedForecastSettings = ForecastSettings & {
   version: 1; revision: number; updatedAt: string | null; updatedBy: string | null;
   /** Kept apart from imported historical sales, including during a re-import. */
   newProducts?: SalesProduct[];
   stockCounts?: Record<string, HolidayCount>;
+  previousStockCounts?: Record<string, HolidayCount[]>;
 };
 export type ForecastProductSettings = {
   adjustment: NonNullable<ProductChoice["adjustment"]>;
@@ -83,8 +84,10 @@ export function applyForecastCommand(current: SharedForecastSettings, input: unk
     const previous = current.stockCounts?.[command.productId];
     if (previous?.id === count.id && previous.productKey === count.productKey && previous.quantity === count.quantity && previous.date === count.date && previous.who === count.who.trim()) return current;
     if ((previous?.id ?? null) !== command.previousId || previous && previous.date > count.date) throw new ForecastConflictError("Er is een nieuwere telling. Open de telling opnieuw.");
-    next = { ...current, stockCounts: { ...current.stockCounts, [command.productId]: {
-      id: count.id, quantity: count.quantity, date: count.date, who: count.who.trim(), productKey: count.productKey,
+    const previousCounts = current.previousStockCounts?.[command.productId] || [];
+    if (previous?.id === count.id || previousCounts.some(entry => entry.id === count.id)) throw new ForecastConflictError("Deze telling is al verwerkt. Open de laatste telling opnieuw.");
+    next = { ...current, ...(previous ? { previousStockCounts: { ...current.previousStockCounts, [command.productId]: [...previousCounts, previous] } } : {}), stockCounts: { ...current.stockCounts, [command.productId]: {
+      id: count.id, quantity: count.quantity, date: count.date, who: count.who.trim(), productKey: count.productKey, recordedAt: now,
     } } };
   } else if (command.kind === "product") {
     if (!productIds.has(command.productId)) throw Error("Dit product staat niet in de verkoopbasis.");

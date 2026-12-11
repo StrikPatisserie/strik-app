@@ -1,6 +1,7 @@
+import type { InventoryCount } from "../../../productie/inventory";
 import type { StockOverview } from "./productionOverview";
 
-export type InventoryReading = StockOverview & { revision: number };
+export type InventoryReading = StockOverview & { revision: number; history?: InventoryCount[] };
 
 export type StockCountInput = {
   id: string;

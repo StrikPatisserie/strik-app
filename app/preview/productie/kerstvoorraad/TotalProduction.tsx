@@ -24,8 +24,8 @@ export function TotalProductionEditor({ row, growth, onSave, onClose }: {
   const initialName = useRef(row.currentProduct.name);
   const [name, setName] = useState(row.currentProduct.name);
   const startingCode = row.currentProduct.cashCode;
-  const initialArticle = useRef(/^\d{1,20}$/.test(startingCode) && startingCode !== "9999999999" ? startingCode : "");
-  const [article, setArticle] = useState(initialArticle.current);
+  const [initialArticle] = useState(/^\d{1,20}$/.test(startingCode) && startingCode !== "9999999999" ? startingCode : "");
+  const [article, setArticle] = useState(initialArticle);
   const [target, setTarget] = useState(row.projection === null ? "" : String(row.projection));
   const [saving, setSaving] = useState(false), [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -37,7 +37,7 @@ export function TotalProductionEditor({ row, growth, onSave, onClose }: {
     if (article && (!/^\d{1,20}$/.test(article) || article === "9999999999")) {
       setError("Vul een geldig artikelnummer in of laat het leeg."); return;
     }
-    const articleChanged = article !== initialArticle.current;
+    const articleChanged = article !== initialArticle;
     const renamed = name.trim() !== initialName.current;
     const adjustment = { ...previous.current.adjustment, totalOnly: true, periodTotal: quantity };
     if (renamed || articleChanged) {
@@ -56,9 +56,9 @@ export function TotalProductionEditor({ row, growth, onSave, onClose }: {
     <fieldset className={s.totalFields} disabled={saving}>
       <label>Productnaam 2026<input aria-label="Productnaam 2026" required maxLength={150} value={name} onChange={event => { setName(event.target.value); if (name === initialName.current) setArticle(""); }} /></label>
       <label>Artikelnummer op de bon<input aria-label="Artikelnummer op de bon" inputMode="numeric" maxLength={20} value={article} onChange={event => setArticle(event.target.value.trim())} /></label>
-      <label>Totaalprognose 2026 (stuks)<input aria-label="Totaalprognose 2026 (stuks)" required inputMode="numeric" value={target} onChange={event => setTarget(event.target.value)} /></label>
+      <label>Seizoensprognose 16 nov – 31 dec 2026 (stuks)<input aria-label="Totaalprognose 2026 (stuks)" required inputMode="numeric" value={target} onChange={event => setTarget(event.target.value)} /></label>
     </fieldset>
-    <p className={s.small}>Dit is het hele productiedoel voor kerst. Je ingevulde aantal wordt rechtstreeks gebruikt. Afvinken doe je in het overzicht zodra alles gemaakt is.</p>
+    <p className={s.small}>Dit is het doel voor het hele seizoen, van 16 november t/m 31 december. Je ingevulde aantal wordt rechtstreeks gebruikt. Afvinken doe je in het overzicht zodra alles gemaakt is.</p>
     {error && <p role="alert" className={s.formError}>{error}</p>}
     <footer className={s.dialogFooter}><button type="button" className={s.secondary} disabled={saving} onClick={onClose}>Sluiten</button><button type="submit" className={s.primary} disabled={saving}>{saving ? "Opslaan…" : "Opslaan"}</button></footer>
   </form>;

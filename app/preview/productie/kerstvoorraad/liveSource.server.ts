@@ -5,7 +5,7 @@ import { productionDepartments } from "@/app/productie/access";
 import { readDocument } from "@/app/productie/documents.server";
 import { readOperational } from "@/app/productie/operationalStore.server";
 import { inventoryDispatchDays } from "@/app/productie/inventorySource.server";
-import { emptyInventory, INVENTORY_KEY, inventoryOverview } from "@/app/productie/inventory";
+import { emptyInventory, INVENTORY_KEY, inventoryCounts, inventoryOverview } from "@/app/productie/inventory";
 import { recipeViews, syncRecipeCatalog, todayAmsterdam } from "@/app/productie/workspaceData";
 import type { RecepturenData } from "@/app/bakkerij/recepturen/recepturenApi";
 import type { PreviewState } from "@/app/productie/planning";
@@ -39,7 +39,7 @@ export async function christmasProductionSource(): Promise<ProductionSource> {
     const views = recipes ? recipeViews(recipes.data) : [];
     const state = recipes ? syncRecipeCatalog(planner.data, recipes.data, views) : planner.data;
     return {
-      production: { mode: "live", items: state.items, recipes: views, inventoryRevision: inventory.revision, overview: inventoryOverview(state, inventory, days || [], today) },
+      production: { mode: "live", items: state.items, recipes: views, inventoryRevision: inventory.revision, history: inventoryCounts(state, inventory), overview: inventoryOverview(state, inventory, days || [], today) },
       campaignReceipts: unavailable.campaignReceipts,
       ...(days === null ? { productionError: "Productie ingelezen · bonnen zijn nog niet bereikbaar" } : {}),
     };

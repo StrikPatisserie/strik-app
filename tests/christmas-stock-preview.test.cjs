@@ -1639,5 +1639,12 @@ test('holiday counts persist independently of recipes and settings with per-prod
   assert.equal(second.stockCounts.a.quantity,0);
   assert.throws(()=>save(second,{...c,count:{...c.count,id:'new',quantity:1}}),/nieuwere telling/);
   assert.throws(()=>save(second,{...c,previousId:'original',count:{...c.count,date:'2026-12-12'}}),/teldatum/);
-  assert.equal(save(second,{...c,previousId:'original',count:{...c.count,id:'new',quantity:1}}).stockCounts.a.quantity,1);
+  const recount = {...c,previousId:'original',count:{...c.count,id:'new',quantity:1}};
+  const third = save(second,recount);
+  assert.equal(third.stockCounts.a.quantity,1);
+  assert.equal(third.previousStockCounts.a.length,1);
+  assert.equal(third.previousStockCounts.a[0].quantity,0);
+  assert.equal(third.previousStockCounts.a[0].date,'2026-12-10');
+  assert.equal(save(third,recount),third);
+  assert.throws(()=>save(third,{...c,previousId:'new'}),/al verwerkt/);
 });
