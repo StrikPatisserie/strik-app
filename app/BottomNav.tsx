@@ -115,13 +115,13 @@ export default function BottomNav({
 
   function navLink(item: typeof items[number], inMenu = false) {
     const active = isActivePath(pathname, item.href);
-    const iconSize = inMenu ? "h-6 w-6" : "h-7 w-7";
+    const iconSize = inMenu ? "h-6 w-6" : "h-8 w-8";
     return (
       <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined}
         onClick={inMenu ? () => menu.current?.close() : undefined}
         className={`flex min-w-0 items-center rounded-xl font-bold ${inMenu
           ? "min-h-12 gap-3 px-3 text-sm"
-          : "min-h-14 flex-1 flex-col justify-center gap-1 px-1 text-center text-xs"} ${active
+          : "min-h-16 flex-1 flex-col justify-center gap-1 px-1 text-center text-[0.8125rem]"} ${active
           ? "bg-[#ecf4ed] text-[#214456]" : "text-[#49342d] hover:bg-[#f6faf4]"}`}>
         {item.href === "/bakkerij/productie" ? <ProductionAppIcon className={iconSize} /> :
           <img src={item.icon} alt="" className={`${iconSize} shrink-0 object-contain`} />}
@@ -132,12 +132,12 @@ export default function BottomNav({
 
   return (
     <nav data-mobile-nav aria-label="Hoofdnavigatie"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e8e4de] bg-white px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] md:hidden">
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e8e4de] bg-white px-2 pt-1.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] md:hidden">
       <div className="flex items-stretch gap-1">
         {shortcuts.map(item => navLink(item))}
         {hasMore && <button type="button" aria-haspopup="dialog" aria-controls="mobile-menu" onClick={() => menu.current?.showModal()}
-          className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-xl text-xs font-bold ${activeMore ? "bg-[#ecf4ed] text-[#214456]" : "text-[#49342d]"}`}>
-          <span aria-hidden="true" className="flex h-7 items-center text-2xl">···</span>Meer
+          className={`flex min-h-16 flex-1 flex-col items-center justify-center gap-1 rounded-xl text-[0.8125rem] font-bold ${activeMore ? "bg-[#ecf4ed] text-[#214456]" : "text-[#49342d]"}`}>
+          <span aria-hidden="true" className="flex h-8 items-center text-[1.65rem]">···</span>Meer
         </button>}
       </div>
       {hasMore && <dialog id="mobile-menu" ref={menu} aria-labelledby="mobile-menu-title"

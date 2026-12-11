@@ -65,7 +65,7 @@ export default function AppChrome({
 
           <main
             data-app-content
-            className={`relative min-w-0 flex-1 overflow-x-clip pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0 ${isWelcomeArea ? "bg-[#c3d3bc]" : ""}`}
+            className={`relative min-w-0 flex-1 overflow-x-clip pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-0 ${isWelcomeArea ? "bg-[#c3d3bc]" : ""}`}
           >
             {children}
           </main>
