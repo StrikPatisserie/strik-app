@@ -6,8 +6,37 @@ import { ASSORTED_ARTICLE, ASSORTED_PASTRIES, assortedShares } from "./assortedP
 
 export const CAMPAIGN_START = "2026-11-16";
 export const CAMPAIGN_END = "2026-12-31";
+const CHRISTMAS_WEEK_START = "2026-12-21";
+const CHRISTMAS_WEEK_END = "2026-12-27";
 export type CampaignReceipts = { mode: "example" | "live"; available: boolean; days: DispatchDay[]; checkedAt?: string; error?: string };
 export type RemainingNeed = { remaining: number | null; issued: number | null; through: string | null; note: string; provisional?: boolean; missingDays?: number; unresolvedLines?: number; assortedIssued?: number };
+
+function daysThrough(start: string, end: string, through: string) {
+  const last = through < end ? through : end;
+  return Math.max(0, (Date.parse(last) - Date.parse(start)) / 86_400_000 + 1);
+}
+
+const seasonDays = daysThrough(CAMPAIGN_START, CAMPAIGN_END, CAMPAIGN_END);
+const christmasDays = daysThrough(CHRISTMAS_WEEK_START, CHRISTMAS_WEEK_END, CHRISTMAS_WEEK_END);
+
+/** The sales source supplies two totals, not a daily demand curve.
+ * Compare the receipts to a guide that preserves each period's budget. */
+export function dispatchPaceAlert(season: number | null, christmas: number | null, need: RemainingNeed) {
+  const { issued, through } = need;
+  if (season === null || issued === null || !through || through < CAMPAIGN_START) return null;
+  if (issued > season) return { kind: "season" as const, through, expected: season, difference: issued - season };
+  if (christmas === null || christmas > season) return null;
+
+  const elapsed = daysThrough(CAMPAIGN_START, CAMPAIGN_END, through);
+  const elapsedChristmas = daysThrough(CHRISTMAS_WEEK_START, CHRISTMAS_WEEK_END, through);
+  const expected = Math.round(
+    (season - christmas) * (elapsed - elapsedChristmas) / (seasonDays - christmasDays)
+    + christmas * elapsedChristmas / christmasDays,
+  );
+  const difference = issued - expected;
+  if (difference < 10 || difference * 100 < expected * 10) return null;
+  return { kind: "pace" as const, through, expected, difference };
+}
 export type CampaignWindow = { through: string | null; problem: string | null; quantities: Map<string, number>; missingDays?: number; unresolvedLines?: number; assortedQuantities?: Map<string, number> };
 export function todayInAmsterdam() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());

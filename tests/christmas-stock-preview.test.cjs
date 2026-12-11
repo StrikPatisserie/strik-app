@@ -28,6 +28,33 @@ const assortment = load('app/preview/productie/kerstvoorraad/assortment.ts', { '
 const assorted = load('app/preview/productie/kerstvoorraad/assortedPastries.ts');
 const flans = load('app/preview/productie/kerstvoorraad/flanVariants.ts');
 const campaign = load('app/preview/productie/kerstvoorraad/campaignNeed.ts', { '../../../productie/planning': planning, '../../../productie/inventory': inventory, './assortedPastries': assorted, './salesArticles': salesArticles });
+
+test('dispatch pace compares like dates and reserves the product-specific Christmas week', () => {
+  const pace = (through, issued, season = 1902, week = 338) =>
+    campaign.dispatchPaceAlert(season, week, { through, issued, provisional: true });
+  const example = pace('2026-12-10', 1194);
+  assert.equal(example.kind, 'pace');
+  assert.equal(example.expected, 1003);
+  assert.equal(example.difference, 191);
+  // 39 ordinary days at ten per day, seven Christmas days at a hundred.
+  for (const [through, target] of [['2026-12-20', 350], ['2026-12-21', 450], ['2026-12-27', 1050], ['2026-12-28', 1060]]) {
+    assert.equal(pace(through, target, 1090, 700), null);
+    if (through <= '2026-12-21') assert.equal(pace(through, target + 75, 1090, 700).expected, target);
+  }
+  assert.equal(pace('2026-12-10', 1090), null);
+  assert.equal(pace('2026-11-16', 18, 1090, 700), null);
+  assert.equal(pace('2026-11-16', 20, 1090, 700).kind, 'pace');
+  assert.equal(pace('2026-12-31', 1902), null);
+  assert.equal(pace('2026-12-31', 1903).kind, 'season');
+  assert.equal(pace('2026-12-10', 100, 99, null).difference, 1);
+  assert.equal(pace('2026-12-10', 15, 0, null).kind, 'season');
+  assert.equal(pace('2026-12-10', 1194, 1902, null), null);
+  assert.equal(pace('2026-12-10', 1194, 1902, 2000), null);
+  assert.equal(pace('2026-12-10', 1194, null, null), null);
+  assert.equal(pace('2026-12-10', null), null);
+  assert.equal(pace(null, 1194), null);
+  assert.equal(pace('2026-11-15', 1194), null);
+});
 const overview = load('app/preview/productie/kerstvoorraad/productionOverview.ts', { '../../../productie/inventory': inventory, '../../../productie/planning': planning, './campaignNeed': campaign });
 const stockCount = load('app/preview/productie/kerstvoorraad/stockCount.ts');
 const weekly = load('app/preview/productie/kerstvoorraad/week52.ts', { './variants': variants });

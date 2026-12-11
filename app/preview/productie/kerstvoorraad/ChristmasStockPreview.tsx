@@ -14,7 +14,7 @@ import { normalizePetitProducts } from "./petitProducts";
 import { christmasCakeVariant, hiddenStockProduct } from "./christmasCakes";
 import { compareStockProducts } from "./productOrder";
 import { combineKruidcakes, combinePetitFours, includeInStockOverview, normalizeStockCategories, salesVolume, stockCategories } from "./assortment";
-import { campaignWindow, exampleCampaignReceipts, remainingNeed, todayInAmsterdam, validCampaignDays, type CampaignReceipts, type CampaignWindow } from "./campaignNeed";
+import { campaignWindow, dispatchPaceAlert, exampleCampaignReceipts, remainingNeed, todayInAmsterdam, validCampaignDays, type CampaignReceipts, type CampaignWindow, type RemainingNeed } from "./campaignNeed";
 import { exampleProduction, productInventory, type ProductionReading, type StockRow, type StockOverview } from "./productionOverview";
 import { allocateAssortedSales } from "./assortedPastries";
 import { combineLargeFlans } from "./flanVariants";
@@ -38,6 +38,7 @@ type OverviewRow = {
   projection: number | null;
   week52: number | null;
   forecastIssue: string | null;
+  paceAlert: ReturnType<typeof dispatchPaceAlert>;
   stock: StockRow | null;
   recipeId: string;
   recipeIssue: string | null;
@@ -64,6 +65,29 @@ function Dialog({ title, children, onClose }: { title: string; children: ReactNo
     </header>
     {children}
   </dialog>;
+}
+
+function DispatchSignal({ alert, need, name, unit }: {
+  alert: NonNullable<OverviewRow["paceAlert"]>; need: RemainingNeed; name: string; unit: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const overSeason = alert.kind === "season";
+  const label = overSeason ? "Boven seizoensdoel" : "Voor op richttempo";
+  return <>
+    <button type="button" className={s.paceSignal} data-kind={alert.kind} aria-haspopup="dialog"
+      aria-label={`${label} · ${name} · bekijk berekening`} onClick={() => setOpen(true)}>
+      <span className={s.paceMark} aria-hidden="true">!</span>
+      <span>{label}<small>{need.provisional ? "ca. " : ""}+{number(alert.difference)} {unit}</small></span>
+    </button>
+    {open && <Dialog title={`${label} · ${name}`} onClose={() => setOpen(false)}>
+      <div className={s.editor}>
+        <p>Op de dagstartbonnen t/m {dateLabel(alert.through)} staan <b>{number(need.issued)} {unit}</b>.
+          {" "}{overSeason ? "Het hele seizoensdoel is" : "Het geschatte richtaantal t/m die dag is"} <b>{number(alert.expected)} {unit}</b>.</p>
+        {!overSeason && <p>Het aantal voor de kerstweek is gelijk verdeeld over 21–27 december. De rest van de seizoensprognose is gelijk verdeeld over de overige dagen. Het teken verschijnt vanaf 10% én 10 {unit} voorsprong.</p>}
+        {need.provisional && <p className={s.small}>Voorlopige bonnenstand · {need.note}</p>}
+      </div>
+    </Dialog>}
+  </>;
 }
 
 function ProductDetails({ row, source, recipes, growth, shared, onSave, onCount, onClose }: {
@@ -418,6 +442,7 @@ export default function ChristmasStockPreview({
         return remainingNeed(currentProduct, projection.period ?? 0, receipts, addDays(through, 1), stockWindows.get(through));
       });
       return { product, currentProduct, choice, stock, bakery, recipeId, projection: projection.period,
+        paceAlert: dispatchPaceAlert(projection.period, projection.week52, bakery.need),
         recipeIssue: recipeIssue(currentProduct, recipeId, recipes), week52: projection.week52, forecastIssue: projection.issue };
     });
     const stockUses = new Map<string, number>();
@@ -449,7 +474,7 @@ export default function ChristmasStockPreview({
     return (status === "hidden" ? hiddenStockProduct(row.product, row.choice) : !hiddenStockProduct(row.product, row.choice) && includeInStockOverview(row.product, growth))
       && (group === "all" || row.product.group === group) && (department === "all" || row.product.department === department)
       && (volume === "all" || band === volume || group === "kerst" && !!christmasCakeVariant(row.product))
-      && (status === "all" || status === "hidden" || (status === "recipe" && (!!row.recipeIssue || !row.choice.checked) || status === "stock" && balance === null || status === "week52" && row.week52 === null))
+      && (status === "all" || status === "hidden" || (status === "recipe" && (!!row.recipeIssue || !row.choice.checked) || status === "stock" && balance === null || status === "week52" && row.week52 === null || status === "ahead" && !!row.paceAlert))
       && matchesProductionSearch(query, [row.currentProduct.name, row.currentProduct.cashCode, row.product.name, row.product.cashCode, row.product.bakeCode, ...(row.product.searchNames || [])]);
   }).sort((a, b) => compareStockProducts(a.currentProduct, b.currentProduct));
   const lastPage = Math.max(0, Math.ceil(filtered.length / pageSize) - 1), currentPage = Math.min(page, lastPage);
@@ -526,7 +551,7 @@ export default function ChristmasStockPreview({
           <label className={s.search}><Icon name="search" size={18} /><input aria-label="Zoek product of artikelnummer" placeholder="Zoek product of nummer…" value={query} onChange={event => changeFilter(() => { setQuery(event.target.value); setVolume("all"); })} /></label>
           <details className={s.filterOptions}><summary>Meer filters</summary><div>
           <select aria-label="Afdeling" value={department} onChange={event => changeFilter(() => setDepartment(event.target.value))}><option value="all">Alle afdelingen</option><option value="patisserie">Patisserie</option><option value="bak">Bak</option><option value="chocolade">Chocolade</option></select>
-          <select aria-label="Controlefilter" value={status} onChange={event => changeFilter(() => { setStatus(event.target.value); if (event.target.value === "hidden") { setGroup("all"); setDepartment("all"); setVolume("all"); setQuery(""); } })}><option value="all">Alle statussen</option><option value="recipe">Recept controleren</option><option value="stock">Voorraad onbekend</option><option value="week52">Week 52 controleren</option><option value="hidden">Weggelaten ({hiddenCount})</option></select>
+          <select aria-label="Controlefilter" value={status} onChange={event => changeFilter(() => { setStatus(event.target.value); if (event.target.value === "hidden") { setGroup("all"); setDepartment("all"); setVolume("all"); setQuery(""); } })}><option value="all">Alle statussen</option><option value="ahead">Voor op prognose</option><option value="recipe">Recept controleren</option><option value="stock">Voorraad onbekend</option><option value="week52">Week 52 controleren</option><option value="hidden">Weggelaten ({hiddenCount})</option></select>
           <select aria-label="Verkoopvolume" value={volume} onChange={event => changeFilter(() => setVolume(event.target.value))}><option value="all">Alle volumes</option><option value="high">Hardlopers</option><option value="medium">Gemiddeld</option><option value="low">Klein volume</option></select>
           <label className={s.growth}>Groei<select aria-label="Groei" value={growth} disabled={saving} onChange={event => void changeGrowth(Number(event.target.value))}><option value={0}>0%</option><option value={5}>+5%</option><option value={8}>+8%</option><option value={10}>+10%</option><option value={15}>+15%</option></select></label></div></details>
         </div>
@@ -553,7 +578,9 @@ export default function ChristmasStockPreview({
                 </td>
                 <td data-label="Seizoensprognose · 16 nov – 31 dec"><b>{number(row.projection)}</b><small>{row.projection === null ? "Nog geen prognose" : row.choice.adjustment?.periodTotal !== undefined ? "Handmatig" : `2025 · ${upliftLabel(row.choice.adjustment?.growthPercent ?? growth)}`}</small></td>
                 <td data-label="Waarvan kerstweek · 21 – 27 dec"><b>{number(row.week52)}</b><small>{row.choice.adjustment?.totalOnly ? "Alleen seizoensdoel" : row.forecastIssue ? "Weekdoel controleren" : row.week52 === null ? "Geen weekprognose" : row.choice.adjustment?.week52Total !== undefined ? "Handmatig" : `Week 52 van 2025 · ${upliftLabel(row.choice.adjustment?.growthPercent ?? growth)}`}</small></td>
-                <td data-label="Uitgeleverd" title={need.note}>{number(need.issued)}<small>{need.issued === null ? need.note : `t/m ${dateLabel(through)}`}</small></td>
+                <td data-label="Uitgeleverd" title={need.note}>{number(need.issued)}<small>{need.issued === null || !need.through ? need.note : `t/m ${dateLabel(need.through)}`}</small>
+                  {row.paceAlert && <DispatchSignal alert={row.paceAlert} need={need} name={row.currentProduct.name} unit={unit} />}
+                </td>
                 <td data-label="Voorraad">
                   {count ? <><b>{number(row.bakery.countedQuantity)} {unit} geteld</b><small>{dateLabel(count.date)} {count.date.slice(0, 4)}</small></> : <small>Nog geen telling</small>}
                   {balance !== null && count?.date !== through && <small>Stand {dateLabel(through)} · {provisional ? "ca. " : ""}{number(balance)} {unit}</small>}

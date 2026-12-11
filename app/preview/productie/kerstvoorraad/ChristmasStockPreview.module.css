@@ -215,6 +215,11 @@
 .bakerTable td:first-child { position: relative; padding-right: 32px; }
 .bakerTable .removeButton { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
 .bakerTable .countButton { margin: 3px 5px; }
+.paceSignal { display: flex; align-items: flex-start; gap: .35em; max-width: 100%; margin-top: .35em; padding: .3em .45em; border: 0; border-radius: 5px; background: #fff5c3; color: #503f0a; text-align: left; font-size: .78em; font-weight: 750; line-height: 1.2; }
+.paceMark { display: grid; place-items: center; flex: none; width: 1.2em; height: 1.2em; border-radius: 50%; background: #fed500; color: #302600; font-weight: 800; }
+.paceSignal[data-kind="season"] { background: #fbe9e6; color: #712b21; }
+.paceSignal[data-kind="season"] .paceMark { background: #d75a48; color: #201514; }
+.bakerTable .paceSignal small { margin-top: .15em; color: inherit; font-size: .95em; font-weight: 550; }
 .workQuantity { background: #f0f5ed; }
 .workQuantity strong { font-size: 1.4em; }
 .madeToggle { display: inline-flex; gap: .4em; align-items: center; font-size: .73em; }
