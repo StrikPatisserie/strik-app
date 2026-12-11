@@ -1,5 +1,11 @@
 import type { ProductChoice, SalesProduct } from "./forecast";
 
+// These regular cakes are also on the 2026 Grand Dessert list.
+const grandDessertCakes = new Set(["20100", "20101", "20102", "20106"]);
+export function alsoInChristmasAssortment(product: SalesProduct) {
+  return product.group === "taart" && grandDessertCakes.has(product.cashCode);
+}
+
 /** The six Christmas cake formats stay together, even without sales or a recipe.
  * Source rows and quantities remain the historical 2025 basis. */
 export function christmasCakeVariant(product: SalesProduct) {

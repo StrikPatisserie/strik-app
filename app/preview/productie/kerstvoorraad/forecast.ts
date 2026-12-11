@@ -18,6 +18,8 @@ export type SalesProduct = {
   searchNames?: string[];
   articleAmbiguous?: boolean;
   dispatchSizes?: string[];
+  /** Glasses of this flavour issued per mixed retail pack in 2026. */
+  dispatchUnitsPerPack?: number;
   members?: SalesProduct[];
   wholeCakeArticle?: boolean;
   combinedFlan?: { cashCodes: string[] };
@@ -120,6 +122,11 @@ export function mappedProductsFor2026(products: SalesProduct[], choices: Record<
     for (const code of salesArticleCodes(product).filter(usableSalesArticle)) counts.set(code, (counts.get(code) || 0) + 1);
   }
   const sizes = mapped.map(forecastCakeSizes);
+  // The 2026 dessert box contains two classic and two pistachio glasses.
+  // The historical one-person trifle used the same number.
+  const tiramisuFlavours = new Set(["new-2026-tiramisu-normaal", "new-2026-tiramisu-pistache"]);
+  const packFlavour = (p: SalesProduct) => p.cashCode === "10831" && !p.members && tiramisuFlavours.has(p.id);
+  const hasTiramisuPack = mapped.some(packFlavour);
   const byArticle = new Map<string, number[]>();
   articles.forEach((codes, index) => {
     for (const code of codes) {
@@ -129,6 +136,9 @@ export function mappedProductsFor2026(products: SalesProduct[], choices: Record<
     }
   });
   return mapped.map((product, index) => {
+    if (hasTiramisuPack && articles[index].includes("10831")) {
+      return { ...product, articleAmbiguous: true, dispatchUnitsPerPack: packFlavour(product) ? 2 : undefined };
+    }
     const ambiguous = articles[index].some(code => (counts.get(code) || 0) > 1);
     const family = byArticle.get(product.cashCode) ?? [];
     const siblings = family.filter(i => i !== index && !hiddenStockProduct(mapped[i], choices[mapped[i].id]));

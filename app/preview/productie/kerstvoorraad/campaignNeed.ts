@@ -112,7 +112,7 @@ export function remainingNeed(product: SalesProduct, forecast: number | null, re
   if (today <= CAMPAIGN_START) return { remaining: forecast, issued: 0, through: null, note: "Start 16 nov" };
   if (window.problem) return unknown(window.problem);
   if (product.members && product.articleAmbiguous !== false && !product.dispatchSizes) return unknown(product.combinedFlan ? "Vlaaiformaat op bon controleren" : "Varianten op bon koppelen");
-  if (product.articleAmbiguous && !product.dispatchSizes) return unknown(product.combinedFlan ? "Vlaaiformaat op bon controleren" : "Artikel/formaat koppelen");
+  if (product.articleAmbiguous && !product.dispatchSizes && !product.dispatchUnitsPerPack) return unknown(product.combinedFlan ? "Vlaaiformaat op bon controleren" : "Artikel/formaat koppelen");
   if (product.unitUnconfirmed) return unknown("Eenheid op bon controleren");
   const codes = salesArticleCodes(product);
   if (!codes.length || codes.some(code => !usableSalesArticle(code))) return unknown("Bonartikel koppelen");
@@ -130,7 +130,8 @@ export function remainingNeed(product: SalesProduct, forecast: number | null, re
     }
   }
   if (articles.includes(ASSORTED_ARTICLE)) return unknown("Verdeling gesorteerd controleren");
-  const issued = Math.round(articles.reduce((total, code) => total + (window.quantities.get(code) ?? 0) * (product.unitsPerSale ?? 1), 0) * 1e6) / 1e6;
+  const unitsPerDispatch = product.dispatchUnitsPerPack ?? product.unitsPerSale ?? 1;
+  const issued = Math.round(articles.reduce((total, code) => total + (window.quantities.get(code) ?? 0) * unitsPerDispatch, 0) * 1e6) / 1e6;
   const remaining = Math.max(0, Math.ceil(Math.round((forecast - issued) * 1e6) / 1e6));
   const assortedIssued = articles.reduce((total, article) => total + (window.assortedQuantities?.get(article) ?? 0), 0);
   const provisional = !!window.missingDays || !!window.unresolvedLines || assortedIssued !== 0;

@@ -11,7 +11,7 @@ import { ADJUSTMENTS_STORAGE_KEY, parseForecastSettings, type ForecastMapping } 
 import { choicesFromSettings, forecastProductSettings, type ForecastCommand, type SharedForecastSettings } from "./sharedSettings";
 import { exampleChoices, exampleRecipes } from "./examples";
 import { normalizePetitProducts } from "./petitProducts";
-import { christmasCakeVariant, hiddenStockProduct } from "./christmasCakes";
+import { alsoInChristmasAssortment, christmasCakeVariant, hiddenStockProduct } from "./christmasCakes";
 import { compareStockProducts } from "./productOrder";
 import { combineKruidcakes, combinePetitFours, combineWholeCakes, includeInStockOverview, normalizeStockCategories, salesVolume, stockCategories } from "./assortment";
 import { campaignWindow, dispatchPaceAlert, exampleCampaignReceipts, remainingNeed, todayInAmsterdam, validCampaignDays, type CampaignReceipts, type CampaignWindow, type RemainingNeed } from "./campaignNeed";
@@ -113,7 +113,10 @@ function ProductDetails({ row, source, recipes, growth, shared, onSave, onCount,
   if (/^-\d+(?:[.,]\d+)?$/.test(inputs.growth)) adjustment.growthPercent = Number(inputs.growth.replace(",", "."));
   const projection = productProjection(row.product, { ...draft, adjustment }, growth);
   const currentProduct = { ...productFor2026(row.product, { ...draft, adjustment }) };
-  if (currentProduct.cashCode === row.currentProduct.cashCode && currentProduct.name === row.currentProduct.name) currentProduct.articleAmbiguous = row.currentProduct.articleAmbiguous;
+  if (currentProduct.cashCode === row.currentProduct.cashCode && currentProduct.name === row.currentProduct.name) {
+    currentProduct.articleAmbiguous = row.currentProduct.articleAmbiguous;
+    currentProduct.dispatchUnitsPerPack = row.currentProduct.dispatchUnitsPerPack;
+  }
   const selected = recipes.find(recipe => recipe.id === draft.recipeId);
   const stock = productInventory(currentProduct, draft, source);
 
@@ -153,6 +156,7 @@ function ProductDetails({ row, source, recipes, growth, shared, onSave, onCount,
       <details className={s.recipeBox} open={!!draft.adjustment?.name2026 || undefined}><summary>Productnaam en artikelnummer</summary>
         {row.product.introducedYear !== 2026 && <p className={s.small}>Verkoopbasis 2025 · {row.product.name}</p>}
         {row.currentProduct.dispatchSizes && <p className={s.small}>Uitleveringen worden per formaat geteld op de subcode van bonartikel {row.currentProduct.cashCode}.</p>}
+        {row.currentProduct.dispatchUnitsPerPack && <p className={s.small}>Een doos Tiramisu Dessert bevat twee klassieke glaasjes en twee pistache. Per uitgeleverde doos tellen hier twee glaasjes mee.</p>}
         <div className={s.replacementFields}>
           <label>Productnaam 2026<input aria-label="Productnaam 2026" maxLength={150} value={draft.adjustment?.name2026 || ""} onChange={event => replaceProduct("name2026", event.target.value)} placeholder={row.product.name} /></label>
           <label>Cash-it-artikelnummer 2026<input aria-label="Cash-it-artikelnummer 2026" inputMode="numeric" maxLength={20} value={draft.adjustment?.cashCode2026 || ""} onChange={event => replaceProduct("cashCode2026", event.target.value)} placeholder={row.currentProduct.cashCode || "Artikelnummer op de bon"} /></label>
@@ -475,7 +479,8 @@ export default function ChristmasStockPreview({
     const balance = row.bakery.balance;
     const band = salesVolume(row.product);
     return (status === "hidden" ? hiddenStockProduct(row.product, row.choice) : !hiddenStockProduct(row.product, row.choice) && includeInStockOverview(row.product, growth))
-      && (group === "all" || row.product.group === group) && (department === "all" || row.product.department === department)
+      && (group === "all" || row.product.group === group || group === "kerst" && alsoInChristmasAssortment(row.currentProduct))
+      && (department === "all" || row.product.department === department)
       && (volume === "all" || band === volume || group === "kerst" && !!christmasCakeVariant(row.product))
       && (status === "all" || status === "hidden" || (status === "recipe" && (!!row.recipeIssue || !row.choice.checked) || status === "stock" && balance === null || status === "week52" && row.week52 === null || status === "ahead" && !!row.paceAlert))
       && matchesProductionSearch(query, [row.currentProduct.name, row.currentProduct.cashCode, row.product.name, row.product.cashCode, row.product.bakeCode, ...(row.product.searchNames || [])]);

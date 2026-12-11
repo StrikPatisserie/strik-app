@@ -1822,3 +1822,26 @@ test('ordinary cream cake sizes remain visible below the volume minimum and keep
   assert.deepEqual(Array.from(mapped,p=>campaign.remainingNeed(p,10,campaignReceipts([day]),'2026-11-17').issued),[5,3,0]);
   assert.equal(assortment.includeInStockOverview({...products[0],cashCode:'20101'},10),false);
 });
+
+test('one Christmas tiramisu box issues two glasses per flavour and never also a historical trifle', () => {
+  const flavours = ['normaal', 'pistache'].map(flavour => ({
+    ...product('new-2026-tiramisu-' + flavour), name: 'Tiramisu glaasje · ' + flavour,
+    cashCode: '', introducedYear: 2026, cash: null, bake: null,
+  }));
+  const choices = Object.fromEntries(flavours.map(p => [p.id, { ...forecast.emptyChoice(),
+    adjustment: { name2026: p.name, cashCode2026: '10831', periodTotal: 200, totalOnly: true },
+  }]));
+  const trifle = { ...product('trifle'), cashCode: '10831' };
+  const rows = forecast.mappedProductsFor2026([...flavours, trifle], choices, 10);
+  const day = (date, quantity) => ({ ...receiptDay(date, 0), lines: [{ article: '10831', description: 'Tiramisu Dessert (4st)', quantity }] });
+  const receipts = campaignReceipts([day('2026-11-16', 6), day('2026-11-17', -1)]);
+  const demand = rows.map(row => campaign.remainingNeed(row, 200, receipts, '2026-11-18'));
+  assert.deepEqual(Array.from(demand, row => row.issued), [10, 10, null]);
+  assert.deepEqual(Array.from(demand, row => row.remaining), [190, 190, null]);
+  const boxStock = { itemId: 'boxes', kind: 'product', unit: 'stuks', link: { article: '10831', factor: 1 } };
+  const source = { mode: 'live', overview: { rows: [boxStock] } };
+  assert.equal(overview.productInventory(rows[0], forecast.emptyChoice(), source), null);
+  assert.equal(overview.productInventory(rows[0], { productionItemId: 'boxes' }, source), null);
+  const [unmapped] = forecast.mappedProductsFor2026([flavours[0]], {}, 10);
+  assert.equal(unmapped.dispatchUnitsPerPack, undefined);
+});
