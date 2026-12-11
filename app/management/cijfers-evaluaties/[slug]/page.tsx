@@ -2,6 +2,8 @@ import { requireAdminProfile } from '@/app/lib/auth/session';
 import { readSeasonFiles } from '@/app/feestdagen/assortment.server';
 import { getEvaluationReport } from '../report.server';
 import EvaluationReportView from './EvaluationReportView';
+import SpeculaasSeasonOverview from './SpeculaasSeasonOverview';
+import { feastDayIcon } from '../feastDayIcon';
 import { getSeasonArchive } from "@/app/feestdagen/server";
 import { HOLIDAYS } from "@/app/feestdagen/model";
 import SeasonArchivePanel from "@/app/feestdagen/SeasonArchivePanel";
@@ -279,7 +281,9 @@ export default async function ManagementHolidayEvaluationPage({
       : 0;
   const revenueByLabel = new Map(holiday.revenueItems);
   const summaryMetrics: EvaluationPair[] =
-    holiday.slug === "september-speculaas-2026"
+    holiday.slug === "speculaas-2026"
+      ? [["Winkelomzet", "€ 74.168,24"], ["Losse brokken", "8.570"], ["Piekweek brokken", "39 · 1.028"], ["Speculaasjes", "1.169 pakken"]]
+      : holiday.slug === "september-speculaas-2026"
       ? [
           ["Verkocht", revenueByLabel.get("Totaal verkocht 2026") || "-"],
           ["Omzet", revenueByLabel.get("Omzet 2026") || "-"],
@@ -287,6 +291,7 @@ export default async function ManagementHolidayEvaluationPage({
           ["Marge*", `${formatCount(recipeMargin)}%`],
         ]
       : holiday.revenueItems.slice(0, 4);
+  const badge = holiday.group === "feestdag" ? feastDayIcon(holiday) : null;
   return (
     <StrikShell
       extraWide
@@ -302,8 +307,16 @@ export default async function ManagementHolidayEvaluationPage({
           <div className="flex min-w-0 items-center gap-1.5">
             <span
               aria-hidden="true"
+              style={badge ? { backgroundColor: badge.background } : undefined}
               className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#f1dfc5] shadow-sm"
             >
+              {badge ? (
+                <span className="h-[1.15rem] w-[1.15rem]" style={{
+                  backgroundColor: badge.color,
+                  mask: `url("${badge.icon}") center / contain no-repeat`,
+                  WebkitMask: `url("${badge.icon}") center / contain no-repeat`,
+                }} />
+              ) : (
               <Image
                 src={holiday.icon}
                 alt=""
@@ -311,6 +324,7 @@ export default async function ManagementHolidayEvaluationPage({
                 height={19}
                 className="h-[1.15rem] w-[1.15rem] object-contain"
               />
+              )}
             </span>
             <span className="min-w-0">
               <h1
@@ -355,6 +369,7 @@ export default async function ManagementHolidayEvaluationPage({
           <SpeculaasArchivePanel check={speculaasArchiveCheck} />
         ) : null}
 
+        {holiday.slug === "speculaas-2026" && <SpeculaasSeasonOverview />}
         {report && <p className="px-1 text-sm leading-relaxed">Receptberekening: alleen de gekoppelde producten. Verpakking, arbeid, onverkochte productie en overige kosten zijn nog niet volledig meegerekend.</p>}
         <EvaluationRecipeLinks
           slug={holiday.slug}

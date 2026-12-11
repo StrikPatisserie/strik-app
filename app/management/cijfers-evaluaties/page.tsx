@@ -1,4 +1,5 @@
-import { HOLIDAYS } from '@/app/feestdagen/model';
+import { HOLIDAYS } from "@/app/feestdagen/model";
+import { feastDayIcon } from "./feastDayIcon";
 import Link from "next/link";
 import DepartmentHub from "../../DepartmentHub";
 import { strikIcons } from "../../StrikUI";
@@ -14,30 +15,6 @@ import EvaluationOverviewToolbar from "./EvaluationOverviewToolbar";
 function belongsToYear(evaluation: HolidayEvaluation, year: string) {
   return evaluation.year === year;
 }
-
-const feastDayIconStyles: Record<
-  string,
-  { background: string; color: string }
-> = {
-  vierdaagse: {
-    background:
-      "linear-gradient(90deg, #2f6540 0%, #2f6540 50%, #e8892f 50%, #e8892f 100%)",
-    color: "#ffffff",
-  },
-  pasen: { background: "#fed500", color: "#49342d" },
-  koningsdag: { background: "#ef8a24", color: "#49342d" },
-  valentijn: { background: "#f2a9bf", color: "#49342d" },
-  moederdag: { background: "#e8afc5", color: "#49342d" },
-  vaderdag: { background: "#79a9d1", color: "#49342d" },
-  sinterklaas: { background: "#e30613", color: "#ffffff" },
-  kerst: { background: "#8e2637", color: "#ffffff" },
-  "oud-en-nieuw": { background: "#264765", color: "#ffffff" },
-};
-
-const defaultFeastDayIconStyle = {
-  background: "#f1e9df",
-  color: "#49342d",
-};
 
 function MaskedEvaluationIcon({
   src,
@@ -103,14 +80,13 @@ export default async function ManagementCijfersEvaluatiesPage({
   );
   const items = visibleFeastDays.map((holiday) => {
     const baseSlug = holiday.slug.replace(/-\d{4}$/, "");
-    const iconStyle =
-      feastDayIconStyles[baseSlug] || defaultFeastDayIconStyle;
-
+    const season = HOLIDAYS.find(item => item.slug === baseSlug);
+    const iconStyle = feastDayIcon(holiday);
     return {
-      href: HOLIDAYS.some(h => h.slug === baseSlug) ? `/feestdagen/${HOLIDAYS.find(h => h.slug === baseSlug)!.id}/evaluatie?jaar=${selectedYear}` : `/management/cijfers-evaluaties/${holiday.slug}?jaar=${selectedYear}`,
+      href: season ? `/feestdagen/${season.id}/evaluatie?jaar=${selectedYear}` : `/management/cijfers-evaluaties/${holiday.slug}?jaar=${selectedYear}`,
       title: holiday.title,
       description: holiday.periodLabel || "",
-      icon: holiday.icon,
+      icon: iconStyle.icon,
       iconBackground: iconStyle.background,
       iconColor: iconStyle.color,
       accent:
