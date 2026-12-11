@@ -5,16 +5,10 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { pickupDateLabel, piecesPerCrate } from '../model';
 import { saveShopTrip } from './shopTripActions';
-import { looseStock, tripRows, type TripBook, type TripChange, type TripDemand } from './shopTrips';
+import { crateLabel, handoffLabel, looseStock, tripRows, type TripBook, type TripChange, type TripDemand } from './shopTrips';
+import ShopTripHistory from './ShopTripHistory';
 import styles from './business.module.css';
 
-function crateLabel(count: number) {
-  return count.toLocaleString('nl-NL') + (count === 1 ? ' krat' : ' kratten');
-}
-function handoffLabel(entry: { quantity: number; crates?: number }) {
-  const pieces = entry.quantity.toLocaleString('nl-NL') + ' stuks';
-  return entry.crates === undefined ? pieces : crateLabel(entry.crates) + ' (' + pieces + ')';
-}
 function registeredCrates(crates: number, legacyPieces: number) {
   if (!crates) return null;
   return <small>{crateLabel(crates)}{legacyPieces > 0 && ' + ' + legacyPieces + ' stuks'}</small>;
@@ -51,7 +45,6 @@ export default function ShopTripsDesk({ year, dates, demand, initial }: {
     sentCrates:a.sentCrates+r.sentCrates, legacyPieces:a.legacyPieces+r.legacyPieces,
   }), { ordered:0, loose:0, sent:0, remaining:0, sentCrates:0, legacyPieces:0 });
   const loose = looseStock(selected.shop, product?.id ?? '', demand, book);
-  const log = book.handoffs.filter(e => e.shop === shopId && e.start === window.start && e.product === product?.id);
   const latest = selected.last;
   useEffect(() => {
     if (busy || editPlan || draft !== null) return;
@@ -63,12 +56,12 @@ export default function ShopTripsDesk({ year, dates, demand, initial }: {
   function reset() {
     setDraft(null); setRevision(null); setEditPlan(false); setError(''); setNotice('');
   }
-  async function save(change: TripChange, message: string) {
+  async function save(change: TripChange, message: string, expectedRevision = revision ?? book.revision) {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true); setError(''); setNotice('');
     try {
-      const result = await saveShopTrip(year, demand.date, revision ?? book.revision, change);
+      const result = await saveShopTrip(year, demand.date, expectedRevision, change);
       reset();
       if (result.book) setSaved(result.book);
       if (result.error) setError(result.error);
@@ -142,12 +135,10 @@ export default function ShopTripsDesk({ year, dates, demand, initial }: {
         </form>
         {latest && <button disabled={busy || editPlan} type="button" onClick={()=>void save({kind:'undo', shop:shopId, product:product.id, id:latest.id}, 'Laatste invoer teruggedraaid voor '+selected.shop.name+'.')}>
           Laatste invoer terugdraaien · {handoffLabel(latest)}</button>}
-        {log.length>0 && <details className={styles.tripHistory}><summary>Ritregistraties ({log.length})</summary>
-          <ul>{[...log].reverse().map(e=><li key={e.id}>{handoffLabel(e)} · {new Date(e.at).toLocaleString('nl-NL',{timeZone:'Europe/Amsterdam', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'})} · {e.by}{e.undone && ' · teruggedraaid'}</li>)}</ul>
-        </details>}
       </section>
       {error && <p role="alert" className={styles.error}>{error}</p>}
       {notice && <p role="status" className={styles.notice}>{notice}</p>}
+      <ShopTripHistory book={book} demand={demand} busy={busy} save={save}/>
       {editPlan ? <form className={styles.form} onSubmit={plan}>
         <h2>Losse winkelvoorraad verdelen · {selected.shop.name}</h2><p>{selected.shop.extra[product.id] ?? 0} stuks {product.name.toLowerCase()} voor deze dag.</p>
         <div className={styles.fields}>{demand.windows.map(w=><label key={w.start}>Rit {w.arrival}

@@ -672,3 +672,35 @@ test('winkelritten round up per shop and product and keep actual crates independ
   assert.equal(t.tripRows(demand,updated,'rozijnen','08:00')[0].remaining,0);
   assert.throws(()=>t.applyTripChange(book,demand,{...cmd,product:'anders'},'Bakker',at),/kratinhoud/);
 });
+
+test('edit, remove and restore an earlier trip by ID and recalculate both shops and pickup windows', () => {
+  const t = loader('app/oliebollenshop/business/shopTrips.ts');
+  const stores = m.SHOPS.map(s=>m.emptyStore(2026,s.id));
+  stores[0].extra = {naturel:180};
+  const demand = t.tripDemand(stores,config().products,'2026-12-31',t.emptyTripBook());
+  const first = {kind:'dispatch',id:randomUUID(),shop:stores[0].store,product:'naturel',start:'08:00',crates:1};
+  const second = {...first,id:randomUUID()};
+  let book = t.applyTripChange(t.emptyTripBook(),demand,first,'Bakafdeling',at);
+  const apply = change => t.applyTripChange(book,demand,change,'Feline',at);
+  book = apply(second);
+  const edit = {...first,kind:'edit',shop:'lent',product:'appelbeignet',start:'12:00',crates:2};
+  const row = (shop,product,start) => t.tripRows(demand,book,product,start).find(r=>r.shop.id===shop);
+  assert.throws(()=>apply({...edit,id:randomUUID()}),/niet meer actief/);
+  assert.throws(()=>apply({...edit,crates:0}),/hele kratten/);
+  book = apply(edit);
+  assert.equal(apply(edit),book);
+  assert.equal(book.handoffs.length,2);
+  assert.equal(book.handoffs[0].by,'Bakafdeling'); assert.equal(book.handoffs[0].edited.by,'Feline');
+  assert.equal(row(first.shop,first.product,first.start).sent,60);
+  assert.equal(row(first.shop,first.product,first.start).remaining,120);
+  assert.equal(row(edit.shop,edit.product,edit.start).sent,180);
+  const undo = {kind:'undo',id:first.id,shop:edit.shop,product:edit.product};
+  book = apply(undo);
+  assert.equal(row(edit.shop,edit.product,edit.start).sent,0);
+  assert.throws(()=>apply(edit),/niet meer actief/);
+  assert.throws(()=>apply(undo),/niet meer open/);
+  book = apply({...undo,kind:'restore'});
+  assert.equal(row(edit.shop,edit.product,edit.start).sent,180);
+  assert.throws(()=>apply({...undo,kind:'restore'}),/niet verwijderd/);
+  assert.equal(book.handoffs[1].id,second.id);
+});

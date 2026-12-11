@@ -3,11 +3,18 @@ import { PICKUP_STARTS } from '../reminders';
 
 type Counts = Record<string, number>;
 type ShopPlan = { shop: string; product: string; later: Counts };
-type Handoff = {
+export type Handoff = {
   id: string; shop: string; product: string; start: string; quantity: number; crates?: number;
-  by: string; at: string; undone?: { by: string; at: string };
+  by: string; at: string; undone?: { by: string; at: string }; edited?: { by: string; at: string };
 };
 export type TripBook = { revision: number; plans: ShopPlan[]; handoffs: Handoff[] };
+export function crateLabel(count: number) {
+  return count.toLocaleString('nl-NL') + (count === 1 ? ' krat' : ' kratten');
+}
+export function handoffLabel(entry: Pick<Handoff, 'quantity' | 'crates'>) {
+  const pieces = entry.quantity.toLocaleString('nl-NL') + ' stuks';
+  return entry.crates === undefined ? pieces : crateLabel(entry.crates) + ' (' + pieces + ')';
+}
 export const emptyTripBook = (): TripBook => ({ revision: 0, plans: [], handoffs: [] });
 export function tripBookKey(year: number, date: string) {
   if (!Number.isInteger(year) || year < 2026 || year > 2099 || !pickupDates(year).includes(date))
@@ -15,8 +22,8 @@ export function tripBookKey(year: number, date: string) {
   return 'oliebollen:winkelritten:' + date;
 }
 export type TripChange = { shop: string; product: string } & (
-  { kind: 'dispatch'; id: string; start: string; crates: number } |
-  { kind: 'undo'; id: string } |
+  { kind: 'dispatch' | 'edit'; id: string; start: string; crates: number } |
+  { kind: 'undo' | 'restore'; id: string } |
   { kind: 'plan'; quantities: Counts }
 );
 
@@ -91,7 +98,7 @@ export function applyTripChange(book: TripBook, demand: TripDemand, change: Trip
   const shop = demand.shops.find(s => s.id === change?.shop);
   if (!shop || !demand.products.some(p => p.id === change.product)) throw new ShopError('Kies een geldige winkel en een product.');
   const next = { ...book, revision: book.revision + 1 };
-  if (change.kind === 'dispatch') {
+  if (change.kind === 'dispatch' || change.kind === 'edit') {
     if (!demand.windows.some(w => w.start === change.start)) throw new ShopError('Kies een geldig tijdvak.');
     const capacity = piecesPerCrate(change.product);
     if (!capacity) throw new ShopError('Voor dit product is geen kratinhoud ingesteld.');
@@ -102,15 +109,26 @@ export function applyTripChange(book: TripBook, demand: TripDemand, change: Trip
     if (typeof change.id !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(change.id))
       throw new ShopError('Open de rit opnieuw.');
     const existing = book.handoffs.find(e => e.id === change.id);
+    const { id, product, start, crates } = change;
+    const fields = { id, shop: shop.id, product, start, crates, quantity };
+    if (change.kind === 'edit' && (!existing || existing.undone)) throw new ShopError('Deze rit is niet meer actief.');
     if (existing) {
       if (existing.shop === shop.id && existing.product === change.product && existing.start === change.start && existing.crates === change.crates) return book;
+      if (change.kind === 'edit') {
+        return { ...next, handoffs: book.handoffs.map(e => e === existing ? { ...e, ...fields, edited: { by, at } } : e) };
+      }
       throw new ShopError('Deze rit is al geregistreerd.');
     }
-    const { id, product, start, crates } = change;
-    return { ...next, handoffs: [...book.handoffs, { id, shop: shop.id, product, start, crates, quantity, by, at }] };
+    return { ...next, handoffs: [...book.handoffs, { ...fields, by, at }] };
   }
-  if (change.kind === 'undo') {
+  if (change.kind === 'undo' || change.kind === 'restore') {
     const entry = book.handoffs.find(e => e.id === change.id && e.shop === shop.id && e.product === change.product);
+    if (change.kind === 'restore') {
+      if (!entry?.undone) throw new ShopError('Deze rit is niet verwijderd.');
+      const restored = { ...entry };
+      delete restored.undone;
+      return { ...next, handoffs: book.handoffs.map(e => e === entry ? restored : e) };
+    }
     if (!entry || entry.undone) throw new ShopError('Deze invoer staat niet meer open.');
     return { ...next, handoffs: book.handoffs.map(e => e === entry ? { ...e, undone: { by, at } } : e) };
   }
