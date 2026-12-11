@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { strikIcons } from "../../StrikUI";
-import { seasonLabel, type BusinessSeason } from "../../lib/businessSeasons";
+import { businessSeasons, orderBelongsToSeason, seasonLabel, type BusinessSeason } from "../../lib/businessSeasons";
 import {
   businessDeliveryUrgency,
   businessWeek,
@@ -35,9 +35,10 @@ function windowLabel(order: BusinessDelivery) {
     : `${dateLabel(order.start)} – ${dateLabel(order.end)}`;
 }
 
-export default function BusinessDeliveries({ date, today, reloadKey = 0, receipts }: Readonly<{
+export default function BusinessDeliveries({ date, today, reloadKey = 0, receipts, christmas = false }: Readonly<{
   date: string;
   today: string;
+  christmas?: boolean;
   reloadKey?: number;
   receipts: { customer: string; receiptNumber: string }[];
 }>) {
@@ -83,7 +84,13 @@ export default function BusinessDeliveries({ date, today, reloadKey = 0, receipt
   }, []);
 
   const current = data?.selectedDate === date ? data : null;
-  const orders = prioritizeBusinessDeliveries(current?.orders || [], today);
+  const title = christmas ? "Kerst B2B-bestellingen" : "B2B-planning";
+  const icon = christmas ? strikIcons.kerst : strikIcons.sinterklaasB2B;
+  const year = date.slice(0, 4);
+  const candidates = current?.orders || [];
+  const orders = prioritizeBusinessDeliveries(christmas ? candidates.filter(order =>
+    orderBelongsToSeason(order, "kerst") && order.start.slice(0, 4) <= year && order.end.slice(0, 4) >= year
+  ) : candidates, today);
   const week = current?.week || businessWeek(date);
   const shown = orders.filter(order => {
     if (scope === "day") return order.onSelectedDay;
@@ -94,14 +101,14 @@ export default function BusinessDeliveries({ date, today, reloadKey = 0, receipt
   const visible = showAll ? shown : shown.slice(0, 4);
 
   return (
-    <section className={styles.panel} aria-label="B2B-planning">
+    <section className={styles.panel} aria-label={title}>
       <header className={styles.header}>
         <div className={styles.heading}>
           <span className={styles.icon} aria-hidden="true" style={{
-            maskImage: `url("${strikIcons.sinterklaasB2B}")`,
-            WebkitMaskImage: `url("${strikIcons.sinterklaasB2B}")`,
+            maskImage: `url("${icon}")`,
+            WebkitMaskImage: `url("${icon}")`,
           }} />
-          <h2>B2B-planning</h2>
+          <h2>{title}</h2>
           {current && <span className={styles.count}>{orders.length}</span>}
           {current?.previewUpdatedAt && <small className={styles.preview} title={`Lokale leespreview · bron opgehaald ${new Date(current.previewUpdatedAt).toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam" })}`}>
             Lokale preview
@@ -128,7 +135,7 @@ export default function BusinessDeliveries({ date, today, reloadKey = 0, receipt
       {current && <>
         <div className={styles.list}>
           {visible.map(order => {
-            const season = order.season === "kerst" ? "kerst" : "sint";
+            const season = christmas || order.season === "kerst" ? "kerst" : "sint";
             const matches = possibleBusinessReceipts(order, receipts);
             const urgency = businessDeliveryUrgency(order, today);
             const period = order.start !== order.end;
@@ -152,8 +159,8 @@ export default function BusinessDeliveries({ date, today, reloadKey = 0, receipt
                       <span className={order.status === "akkoord" ? styles.ok : styles.warning}>
                         {order.status === "akkoord" ? "Definitief" : order.status === "offerte" ? "Offerte · akkoord controleren" : "Aanvraag · akkoord controleren"}
                       </span>
-                      <span className={order.entered || order.fromWebshop || order.invoiceViaApp ? styles.muted : styles.warning}>
-                        {order.invoiceViaApp ? "Route via B2B · factuur via app" : order.fromWebshop ? "Via webshop · niet invoeren" : order.entered ? "In Bake-it" : "! Nog in Bake-it zetten"}
+                      <span className={order.entered || order.fromWebshop || order.invoiceViaApp || order.scheduledPickup ? styles.muted : styles.warning}>
+                        {order.invoiceViaApp ? "Route via B2B · factuur via app" : order.fromWebshop ? "Via webshop · niet invoeren" : order.entered ? "In Bake-it" : order.scheduledPickup ? "Afhalen ingepland" : "! Nog in Bake-it zetten"}
                       </span>
                     </span>
                     <svg aria-hidden="true" viewBox="0 0 20 20" className={styles.chevron}>
@@ -169,7 +176,7 @@ export default function BusinessDeliveries({ date, today, reloadKey = 0, receipt
                     {[order.contact, order.phone, order.packaging].filter(Boolean).map((value, index) => <p key={index}>{value}</p>)}
                     {matches.length > 0 && <p className={styles.muted}>Mogelijk ook op bon {matches.join(", ")} · vergelijk de inhoud</p>}
                     {urgency === "overdue" && <p className={styles.warning}>Controleer of deze bestelling al geleverd is.</p>}
-                    {current.canManage[season] && <Link className={styles.manage} href={order.managementHref}>Open B2B-bestellingen →</Link>}
+                    {current.canManage[season] && <Link className={styles.manage} href={christmas ? businessSeasons.kerst.orders : order.managementHref}>Open B2B-bestellingen →</Link>}
                   </div>
                 </details>
               </article>

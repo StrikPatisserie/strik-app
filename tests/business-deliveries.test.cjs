@@ -121,7 +121,7 @@ test('the authenticated planning API includes a Monday pickup when viewing Sunda
   assert.equal(response.headers.get('cache-control'), 'no-store');
 });
 
-function planningMarkup({ orders = [], error = '', loading = false, responseDate = '2026-11-12', scope = 'upcoming' } = {}) {
+function planningMarkup({ orders = [], error = '', loading = false, date = '2026-11-12', responseDate = date, scope = 'upcoming', christmas = false } = {}) {
   const React = require('react');
   const states = [{ selectedDate: responseDate, week: model.businessWeek(responseDate), orders, canManage: { sint: true, kerst: true } }, error, loading, 0, scope, ''];
   const component = load('app/bakkerij/logistiek/BusinessDeliveries.tsx', {
@@ -133,7 +133,7 @@ function planningMarkup({ orders = [], error = '', loading = false, responseDate
     '../../lib/businessOrderDeliveries': model,
     './BusinessDeliveries.module.css': { default: new Proxy({}, { get: (_, key) => String(key) }) },
   }).default;
-  return require('react-dom/server').renderToStaticMarkup(component({ date: '2026-11-12', today: '2026-11-12', receipts: [] }));
+  return require('react-dom/server').renderToStaticMarkup(component({ date, today: date, receipts: [], christmas }));
 }
 
 test('B2B planning remains visible with no orders, while loading, and after a failed read', () => {
@@ -223,4 +223,23 @@ test('webshop deliveries remain visible without a duplicate manual entry warning
  assert.equal(result.length,1);
  assert.equal(result[0].fromWebshop,true);
  assert.equal(result[0].entered,false);
+});
+
+test('the Christmas list counts Christmas and shared orders only and keeps scheduled bakery pickups distinct', () => {
+  const date = '2026-12-15';
+  const orders = model.businessDeliveriesForWeek([
+    order({ id: 'bakery', customerName: 'Kerstafhaler', season: 'kerst', deliveryDate: date, deliveryMethod: 'Afhalen in Malden', productionScheduled: true,
+      importantNotes: 'Afhaalplanning 15-12-2026: Rondje Duiven | zonder Bake-it-bon.' }),
+    order({ id: 'shared', customerName: 'Gedeelde bestelling', season: 'sint-kerst', deliveryDate: date }),
+    order({ id: 'sint', customerName: 'Sintklant' }),
+    order({ id: 'old', customerName: 'Volgend seizoen', season: 'kerst', deliveryDate: '2027-12-15' }),
+    order({ id: 'done', customerName: 'Al afgehaald', season: 'kerst', deliveryDate: date, delivered: true }),
+  ], date, { includeUpcoming: true, includePickup: true }).orders;
+  const html = planningMarkup({ orders, date, christmas: true });
+  assert.match(html, /Kerst B2B-bestellingen/);
+  assert.match(html, /Kerstafhaler/);
+  assert.match(html, /Afhalen ingepland/);
+  assert.match(html, /Gedeelde bestelling/);
+  assert.match(html, /seizoen=kerst/);
+  assert.doesNotMatch(html, /Sintklant|Volgend seizoen|Al afgehaald|seizoen=sint/);
 });

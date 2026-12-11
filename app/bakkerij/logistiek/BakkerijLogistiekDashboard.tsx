@@ -16,6 +16,7 @@ import { routePrintPaginationScript } from "./routePrintPagination";
 import { photoPrintEditorScript } from "./photoPrintEditor";
 import { photoPrintStudioStyles } from "./photoPrintStudioStyles";
 import { isInternalShopCustomer, normalizeReceiptDelivery } from "./receiptDelivery";
+const BusinessDeliveries = dynamic(() => import("./BusinessDeliveries"));
 const OliebollenDistribution = dynamic(() => import("./OliebollenDistribution"));
 import styles from "./Dagstart.module.css";
 import { hasIncompleteWebshopPhotos, webshopPhotoDuplicateKey } from "./webshopPhotoIdentity";
@@ -9902,6 +9903,7 @@ export default function BakkerijLogistiekDashboard() {
     () => buildDayPlan(dateState, fileSnapshot, activeImportedBatch),
     [dateState, fileSnapshot, activeImportedBatch]
   );
+  const monthDay = selectedPlan.date.slice(5);
   const baseReceiptSummaries = useMemo(
     () => mergeBusinessRouteReceipts(buildReceiptSummaries(selectedPlan, activeImportedBatch), (activeBusinessData?.receipts || []).map(normalizeImportedReceipt)),
     [selectedPlan, activeImportedBatch, activeBusinessData]
@@ -11606,7 +11608,12 @@ export default function BakkerijLogistiekDashboard() {
         <h2 className="font-bold">Afhalen bij de bakkerij</h2>
         {activeBusinessData?.pickupNotes.map(note => <p key={note} className="mt-1 text-sm">{note}</p>)}
       </section>}
-      <OliebollenDistribution date={selectedPlan.date} onSelectDate={selectDate} reloadKey={batchReloadCounter} />
+      {monthDay >= "12-01" && monthDay < "12-28" && (
+        <BusinessDeliveries christmas date={selectedPlan.date} today={dateState.today} reloadKey={batchReloadCounter} receipts={receiptSummaries} />
+      )}
+      {monthDay >= "12-28" && (
+        <OliebollenDistribution date={selectedPlan.date} onSelectDate={selectDate} reloadKey={batchReloadCounter} />
+      )}
 
       {futureGateMessage ? (
         <div className="relative mt-5 min-h-[35rem]">

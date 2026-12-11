@@ -11,6 +11,7 @@ export type BusinessDelivery = {
   status: "aanvraag" | "offerte" | "akkoord";
   entered: boolean;
   fromWebshop?: boolean;
+  scheduledPickup?: boolean;
   invoiceViaApp?: boolean;
   deliveryMethod: string;
   address: string;
@@ -88,6 +89,7 @@ export function businessDeliveriesForWeek(
     const season = order.season === "kerst" || order.season === "sint-kerst" ? order.season : "sint";
     const status = order.status === "akkoord" || order.status === "offerte" ? order.status : "aanvraag";
     return [{ id, season, company, start: window.start, end: window.end, windowType: window.type, status,
+      scheduledPickup: pickup && flag(order.productionScheduled) && /^Afhaalplanning \d{2}-\d{2}-\d{4}: /m.test(text(order.importantNotes)),
       entered: flag(order.entered), fromWebshop: flag(order.fromWebshop), invoiceViaApp: flag(order.invoiceViaApp), deliveryMethod: method, address, contact: text(order.contactName), phone: text(order.phone),
       summary: deliverySummary(order), packaging: text(order.packaging), deliveryUnclear: (!delivery && !pickup) || (pickup && (delivery || Boolean(address))),
       overdue: window.end < selectedDate, onSelectedDay: window.start <= selectedDate && window.end >= selectedDate,
