@@ -83,9 +83,7 @@
 .pickupProduct h3{font-size:14px;font-weight:700;line-height:1.4;padding:12px 18px 0}
 .pickupReservation{flex:1;padding:3px 18px 12px}
 .pickupRemaining{display:flex;align-items:baseline;gap:8px;font-variant-numeric:tabular-nums}
-.crateReservation{color:#4f614c;font-size:13px;font-variant-numeric:tabular-nums;line-height:1.4}
-.crateReservation span{font-weight:700}
-.crateReservation small{display:block;font-size:.9em}
+.crateReservation{color:#4f614c;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.4}
 .tableScroll .crateReservation{margin-top:3px;font-size:11px}
 .pickupRemaining strong{font-size:48px;font-weight:800;letter-spacing:-.03em;line-height:1.15}
 .pickupRemaining span{font-size:12px;color:#6b6259}

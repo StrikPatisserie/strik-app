@@ -125,16 +125,24 @@ export function pricedLines(input: Pick<OrderInput, 'quantities' | 'bonusProduct
   }
   return lines;
 }
-const crateCapacities: Readonly<Partial<Record<string, number>>> = {
-  naturel: 60,
-  rozijnen: 60,
-  appelbeignet: 90,
-};
+const crateCapacities = new Map<string, number>([
+  ['naturel', 60],
+  ['rozijnen', 60],
+  ['appelbeignet', 90],
+]);
 
-export function reservedCrates(productId: string, reservedPieces: number) {
-  const capacity = crateCapacities[productId];
+export function estimatedReservedCrates(productId: string, reservedPieces: number) {
+  const capacity = crateCapacities.get(productId);
   if (!capacity) return null;
-  return { count: Math.ceil(reservedPieces / capacity), remainder: reservedPieces % capacity, capacity };
+  if (reservedPieces === 0) return 0;
+  if (reservedPieces <= capacity) return 1;
+
+  const fullCrates = Math.floor(reservedPieces / capacity);
+  const remaining = reservedPieces % capacity;
+  // Per 60 oliebollen: 0–5 extra bij het hele krat, 6–39 een half erbij, vanaf 40 een heel.
+  if (remaining <= capacity / 12) return fullCrates;
+  if (remaining < capacity * 2 / 3) return fullCrates + 0.5;
+  return fullCrates + 1;
 }
 
 export function inventory(state: StoreState, products: Product[]) {

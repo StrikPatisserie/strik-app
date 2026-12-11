@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { addOrder, applyCommand, configurationProblems, emptyConfig, emptyStore, inventory, matchesOrder, money, reservedCrates, SHOPS, SLOTS, type Command, type OrderInput, type Order, type ShopConfig, type StoreState } from '../../oliebollenshop/model';
+import { addOrder, applyCommand, configurationProblems, emptyConfig, emptyStore, estimatedReservedCrates, inventory, matchesOrder, money, SHOPS, SLOTS, type Command, type OrderInput, type Order, type ShopConfig, type StoreState } from '../../oliebollenshop/model';
 import EditOrderForm from './EditOrderForm';
 import NewOrderEntry from './NewOrderEntry';
 import { editedStates } from '../../oliebollenshop/edits';
@@ -206,11 +206,11 @@ export default function OrderDesk({ year, previewOnly = false, previewStore, ini
   </div>;
 }
 function CrateReservation({ productId, pieces }: { productId: string; pieces: number }) {
-  const crates = reservedCrates(productId, pieces);
-  if (!crates) return null;
-  return <div className={styles.crateReservation} title={`${crates.capacity} stuks per krat`}>
-    <span>{crates.count.toLocaleString('nl-NL')} {crates.count === 1 ? 'krat' : 'kratten'} apart</span>
-    {crates.remainder > 0 && <small>{crates.remainder} van {crates.capacity} in {crates.count === 1 ? 'dit' : 'het laatste'} krat</small>}
+  const estimate = estimatedReservedCrates(productId, pieces);
+  if (estimate === null) return null;
+  const unit = estimate === 1 || !Number.isInteger(estimate) ? 'krat' : 'kratten';
+  return <div className={styles.crateReservation}>
+    {estimate > 0 && '± '}{estimate.toLocaleString('nl-NL')} {unit}
   </div>;
 }
 
