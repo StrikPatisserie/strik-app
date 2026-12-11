@@ -1,10 +1,9 @@
 "use client";
 
-/* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { ProductionAppIcon, strikIcons } from "./StrikUI";
+import { strikIcons } from "./StrikUI";
 import {
   filterVisibleMainNavigationItems,
   type FeatureVisibilitySettings,
@@ -116,15 +115,15 @@ export default function BottomNav({
   function navLink(item: typeof items[number], inMenu = false) {
     const active = isActivePath(pathname, item.href);
     const iconSize = inMenu ? "h-6 w-6" : "h-8 w-8";
+    const mask = `url("${item.icon}") center / contain no-repeat`;
     return (
       <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined}
         onClick={inMenu ? () => menu.current?.close() : undefined}
-        className={`flex min-w-0 items-center rounded-xl font-bold ${inMenu
+        className={`flex min-w-0 items-center rounded-xl font-bold text-[#49342d] ${inMenu
           ? "min-h-12 gap-3 px-3 text-sm"
-          : "min-h-16 flex-1 flex-col justify-center gap-1 px-1 text-center text-[0.8125rem]"} ${active
-          ? "bg-[#ecf4ed] text-[#214456]" : "text-[#49342d] hover:bg-[#f6faf4]"}`}>
-        {item.href === "/bakkerij/productie" ? <ProductionAppIcon className={iconSize} /> :
-          <img src={item.icon} alt="" className={`${iconSize} shrink-0 object-contain`} />}
+          : "min-h-16 flex-1 flex-col justify-center gap-1 px-1 text-center text-[0.8125rem]"}`}>
+        <span aria-hidden="true" className={`${iconSize} shrink-0 ${active ? "bg-[#d75a48]" : "bg-black"}`}
+          style={{ mask, WebkitMask: mask }} />
         <span className="leading-tight">{item.label}</span>
       </Link>
     );
@@ -136,8 +135,8 @@ export default function BottomNav({
       <div className="flex items-stretch gap-1">
         {shortcuts.map(item => navLink(item))}
         {hasMore && <button type="button" aria-haspopup="dialog" aria-controls="mobile-menu" onClick={() => menu.current?.showModal()}
-          className={`flex min-h-16 flex-1 flex-col items-center justify-center gap-1 rounded-xl text-[0.8125rem] font-bold ${activeMore ? "bg-[#ecf4ed] text-[#214456]" : "text-[#49342d]"}`}>
-          <span aria-hidden="true" className="flex h-8 items-center text-[1.65rem]">···</span>Meer
+          className="flex min-h-16 flex-1 flex-col items-center justify-center gap-1 rounded-xl text-[0.8125rem] font-bold text-[#49342d]">
+          <span aria-hidden="true" className={`flex h-8 items-center text-[1.65rem] ${activeMore ? "text-[#d75a48]" : "text-black"}`}>···</span>Meer
         </button>}
       </div>
       {hasMore && <dialog id="mobile-menu" ref={menu} aria-labelledby="mobile-menu-title"
