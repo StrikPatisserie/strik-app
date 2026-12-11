@@ -11608,7 +11608,7 @@ export default function BakkerijLogistiekDashboard() {
         <h2 className="font-bold">Afhalen bij de bakkerij</h2>
         {activeBusinessData?.pickupNotes.map(note => <p key={note} className="mt-1 text-sm">{note}</p>)}
       </section>}
-      {monthDay >= "12-01" && monthDay < "12-28" && (
+      {monthDay >= "12-01" && monthDay < "12-23" && (
         <BusinessDeliveries christmas date={selectedPlan.date} today={dateState.today} reloadKey={batchReloadCounter} receipts={receiptSummaries} />
       )}
       {monthDay >= "12-28" && (
