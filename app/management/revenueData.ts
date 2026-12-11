@@ -503,7 +503,7 @@ function getIsoWeekYear(date: Date) {
   return target.getUTCFullYear();
 }
 
-function getIsoWeek(date: Date) {
+export function getIsoWeek(date: Date) {
   const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
   const dayNumber = target.getUTCDay() || 7;
   target.setUTCDate(target.getUTCDate() + 4 - dayNumber);

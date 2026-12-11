@@ -1857,7 +1857,7 @@ export async function readLogisticsWebshopImagesState() {
   return normalized;
 }
 
-export async function readLogisticsReceiptOverridesState() {
+export async function readLogisticsReceiptOverridesState(strict = false) {
   const supabase = createAdminClient();
   const { data, error } = await supabase
     .from("app_settings")
@@ -1865,6 +1865,7 @@ export async function readLogisticsReceiptOverridesState() {
     .eq("key", LOGISTICS_RECEIPT_OVERRIDES_SETTING_KEY)
     .maybeSingle();
 
+  if (error && strict) throw new Error("De boncorrecties zijn tijdelijk niet bereikbaar.");
   if (error || !data) return emptyLogisticsReceiptOverridesState();
 
   return normalizeLogisticsReceiptOverridesState(data.value);

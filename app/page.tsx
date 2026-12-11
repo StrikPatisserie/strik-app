@@ -1,9 +1,11 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
+import { Suspense } from "react";
+import WeeklyReportCard from "./management/weekrapport/WeeklyReportCard";
 import { ProductionAppIcon, strikIcons } from "./StrikUI";
 import { filterVisibleMainNavigationItems } from "./featureVisibility";
 import { getFeatureVisibilitySettings } from "./lib/appSettings";
-import { filterAllowedItems, canViewHomeDayRevenue } from "./lib/auth/access";
+import { filterAllowedItems, canViewHomeDayRevenue, hasFullAccess } from "./lib/auth/access";
 import LentEmballageNotice from "./winkel/LentEmballageNotice";
 import { canReceiveLentEmballage } from "./winkel/lentEmballage";
 import BestellijstLink from './winkel/BestellijstLink';
@@ -137,9 +139,10 @@ export default async function Home() {
             <p className="mt-6 max-w-lg text-sm font-bold leading-relaxed text-[#49342d]/75 sm:text-base xl:mt-7">
               Fijn dat je er bent. Alles wat je vandaag nodig hebt, vind je vanuit hier.
             </p>
-            {canViewOrders(profile) && <BestellijstLink />}
+            {!hasFullAccess(profile) && canViewOrders(profile) && <BestellijstLink />}
             {canReceiveLentEmballage(profile) && <LentEmballageNotice />}
             {canViewHomeDayRevenue(profile) && <HomeDayRevenue />}
+            {hasFullAccess(profile) && <Suspense fallback={null}><WeeklyReportCard compact /></Suspense>}
           </div>
 
           <div className="relative hidden justify-center lg:flex">

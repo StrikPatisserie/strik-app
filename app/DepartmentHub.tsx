@@ -40,6 +40,7 @@ export default function DepartmentHub({
   items,
   children,
   toolbar,
+  overview,
   showBackButton = true,
   linksEnabled = true,
   compactItems = false,
@@ -52,6 +53,7 @@ export default function DepartmentHub({
   children?: React.ReactNode;
   tone?: "green" | "yellow" | "coral";
   toolbar?: React.ReactNode;
+  overview?: React.ReactNode;
   showBackButton?: boolean;
   linksEnabled?: boolean;
   compactItems?: boolean;
@@ -73,6 +75,7 @@ export default function DepartmentHub({
         {toolbar}
 
         <StrikPageHeading title={title} icon={icon} className="mt-3" />
+        {overview}
 
         <section
           className={`mt-4 grid sm:grid-cols-2 ${

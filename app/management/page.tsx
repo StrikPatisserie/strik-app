@@ -1,3 +1,7 @@
+import { Suspense } from "react";
+import { hasFullAccess } from "../lib/auth/access";
+import { getCurrentProfile } from "../lib/auth/session";
+import WeeklyReportCard from "./weekrapport/WeeklyReportCard";
 import DepartmentHub from "../DepartmentHub";
 import { strikIcons } from "../StrikUI";
 import ManagementStatusSection from "./ManagementStatusSection";
@@ -115,7 +119,8 @@ const managementItems = [
   },
 ];
 
-export default function ManagementPage() {
+export default async function ManagementPage() {
+  const profile = await getCurrentProfile();
   return (
     <DepartmentHub
       eyebrow="Strik management"
@@ -123,6 +128,7 @@ export default function ManagementPage() {
       description="Overzichten, brondata en beheer op één rustige plek."
       icon={strikIcons.management}
       items={managementItems}
+      overview={hasFullAccess(profile) && <Suspense fallback={null}><WeeklyReportCard /></Suspense>}
     >
       <ManagementStatusSection />
     </DepartmentHub>
