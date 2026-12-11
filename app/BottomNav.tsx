@@ -89,54 +89,68 @@ export default function BottomNav({
   profile: UserProfile | null;
 }>) {
   const pathname = usePathname();
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const menu = useRef<HTMLDialogElement>(null);
   const visibleItems = filterAllowedItems(
     filterVisibleMainNavigationItems(items, featureVisibility),
     profile
   );
 
-  useEffect(() => {
-    const activeItem = scrollContainerRef.current?.querySelector<HTMLElement>(
-      '[data-active="true"]'
-    );
+  const orderedItems = [
+    ...visibleItems.filter(item => item.href !== "/bakkerij/productie"),
+    ...visibleItems.filter(item => item.href === "/bakkerij/productie"),
+  ];
+  const hasMore = orderedItems.length > 4;
+  const shortcuts = hasMore ? orderedItems.slice(0, 3) : orderedItems;
+  const moreItems = hasMore ? orderedItems.slice(3) : [];
+  const activeMore = moreItems.some(item => isActivePath(pathname, item.href));
 
-    activeItem?.scrollIntoView({
-      behavior: "smooth",
-      block: "nearest",
-      inline: "center",
-    });
-  }, [pathname]);
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 48rem)");
+    function closeOnDesktop() {
+      if (desktop.matches) menu.current?.close();
+    }
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
+
+  function navLink(item: typeof items[number], inMenu = false) {
+    const active = isActivePath(pathname, item.href);
+    const iconSize = inMenu ? "h-6 w-6" : "h-7 w-7";
+    return (
+      <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined}
+        onClick={inMenu ? () => menu.current?.close() : undefined}
+        className={`flex min-w-0 items-center rounded-xl font-bold ${inMenu
+          ? "min-h-12 gap-3 px-3 text-sm"
+          : "min-h-14 flex-1 flex-col justify-center gap-1 px-1 text-center text-xs"} ${active
+          ? "bg-[#ecf4ed] text-[#214456]" : "text-[#49342d] hover:bg-[#f6faf4]"}`}>
+        {item.href === "/bakkerij/productie" ? <ProductionAppIcon className={iconSize} /> :
+          <img src={item.icon} alt="" className={`${iconSize} shrink-0 object-contain`} />}
+        <span className="leading-tight">{item.label}</span>
+      </Link>
+    );
+  }
 
   return (
-    <nav
-      aria-label="Hoofdnavigatie"
-      className="fixed bottom-0 left-0 right-0 z-40 border-t border-[#e8e4de] bg-white/95 px-2 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
-    >
-      <div
-        ref={scrollContainerRef}
-        className="mx-auto flex max-w-full snap-x snap-proximity items-center gap-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {[...visibleItems.filter(item=>item.href!=="/bakkerij/productie"),...visibleItems.filter(item=>item.href==="/bakkerij/productie")].map((item) => {
-          const active = isActivePath(pathname, item.href);
-
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              data-active={active ? "true" : undefined}
-              aria-current={active ? "page" : undefined}
-              className={`flex h-[4.25rem] min-w-[4.45rem] shrink-0 snap-start flex-col items-center justify-center gap-0.5 rounded-2xl px-1.5 py-1 text-center text-[0.6rem] font-bold transition ${
-                item.href === "/bakkerij/productie" ? "ml-2 !min-w-[6rem] border-l-4 border-white !bg-[#e5eddf] !text-[#1b3344]" : active
-                  ? "bg-[#ecf4ed] text-[#214456] shadow-sm"
-                  : "text-[#6b645b] hover:bg-[#f6faf4] hover:text-[#4a6d5a]"
-              }`}
-            >
-              {item.href === "/bakkerij/productie" ? <ProductionAppIcon className="h-9 w-9"/> : <img src={item.icon} alt="" className={`${item.href === "/" ? "h-9 w-9" : "h-5 w-5"} shrink-0 object-contain`} />}
-              <span className="whitespace-nowrap leading-none">{item.label}</span>
-            </Link>
-          );
-        })}
+    <nav data-mobile-nav aria-label="Hoofdnavigatie"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e8e4de] bg-white px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] md:hidden">
+      <div className="flex items-stretch gap-1">
+        {shortcuts.map(item => navLink(item))}
+        {hasMore && <button type="button" aria-haspopup="dialog" aria-controls="mobile-menu" onClick={() => menu.current?.showModal()}
+          className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-xl text-xs font-bold ${activeMore ? "bg-[#ecf4ed] text-[#214456]" : "text-[#49342d]"}`}>
+          <span aria-hidden="true" className="flex h-7 items-center text-2xl">···</span>Meer
+        </button>}
       </div>
+      {hasMore && <dialog id="mobile-menu" ref={menu} aria-labelledby="mobile-menu-title"
+        onClick={event => { if (event.target === event.currentTarget) menu.current?.close(); }}
+        className="fixed inset-x-0 bottom-0 top-auto mx-auto mb-0 max-h-[85dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-2xl bg-white text-[#49342d] shadow-xl backdrop:bg-black/35">
+        <div className="p-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <div className="flex items-center justify-between border-b border-[#e8e4de] px-3">
+            <h2 id="mobile-menu-title" className="text-base font-bold">Meer</h2>
+            <button type="button" onClick={() => menu.current?.close()} className="min-h-12 px-2 text-sm">Sluiten</button>
+          </div>
+          <div className="mt-1 grid">{moreItems.map(item => navLink(item, true))}</div>
+        </div>
+      </dialog>}
     </nav>
   );
 }

@@ -234,18 +234,18 @@ body {
  * Keep existing inner scrollers (lists, photo selection, etc.) working too.
  */
 @media screen {
-  [data-app-content] .fixed.inset-0 {
+  [data-app-content] .fixed.inset-0:not(dialog) {
     overflow-y: auto;
     overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;
   }
 
-  [data-app-content] .fixed.inset-0:is(.items-center, .place-items-center) {
+  [data-app-content] .fixed.inset-0:not(dialog):is(.items-center, .place-items-center) {
     align-items: flex-start;
     align-items: safe center;
   }
 
-  [data-app-content] .fixed.inset-0 :is(.overflow-y-auto, .overflow-auto) {
+  [data-app-content] .fixed.inset-0:not(dialog) :is(.overflow-y-auto, .overflow-auto) {
     overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;
   }
@@ -253,7 +253,7 @@ body {
 
 @media screen and (max-width: 767px) {
   /* Follow the visible browser height, including collapsed/expanded toolbars. */
-  [data-app-content] .fixed.inset-0 {
+  [data-app-content] .fixed.inset-0:not(dialog) {
     bottom: auto;
     height: 100dvh;
     padding-top: max(0.75rem, env(safe-area-inset-top));
@@ -262,11 +262,11 @@ body {
   }
 
   /* Older `vh` caps can extend underneath Safari's toolbar or home indicator. */
-  [data-app-content] .fixed.inset-0 > [class*="max-h-"] {
+  [data-app-content] .fixed.inset-0:not(dialog) > [class*="max-h-"] {
     max-height: calc(100dvh - max(0.75rem, env(safe-area-inset-top)) - max(0.75rem, env(safe-area-inset-bottom)));
   }
 
-  body:has([data-app-content] .fixed.inset-0) {
+  body:has([data-app-content] .fixed.inset-0:not(dialog, [hidden], .hidden), [data-app-content] dialog[open], [data-mobile-nav] dialog[open]) {
     overflow: hidden;
   }
 }
@@ -278,7 +278,7 @@ body {
  * inside the usable content area; public pages do not use `data-app-content`.
  */
 @media screen and (min-width: 768px) {
-  [data-app-content] .fixed.inset-0,
+  [data-app-content] .fixed.inset-0:not(dialog),
   [data-app-content] .fixed.inset-x-0 {
     left: 7rem;
     inset-inline-start: 7rem;
