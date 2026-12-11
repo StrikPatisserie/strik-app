@@ -11,7 +11,7 @@ export default function HolidaySelectionForm({ ids, revision }: { ids: HolidayId
     <input type="hidden" name="revision" value={revision} />
     <fieldset>
       <legend className="font-bold">Actieve feestdagen</legend>
-      <p className="mb-3 text-sm">Vink aan welke feestdagen het team ziet op de pagina Feestdagen.</p>
+      <p className="mb-3 text-sm">Iedereen in de Team-app ziet de aangevinkte feestdagen. De rol bepaalt welke onderdelen iemand kan openen.</p>
       <div className="grid gap-2 sm:grid-cols-3">
         {HOLIDAYS.map(h => <label key={h.id} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[#c3d3bc] px-3 text-sm font-bold has-checked:bg-[#c3d3bc]/35">
           <input type="checkbox" name="holidays" value={h.id} checked={selected.includes(h.id)}

@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "./types";
 import type { UserProfile } from "./types";
 import { getSupabasePublicConfig } from "./config";
-import { canAccessPath, getDefaultPathForProfile, hasFullAccess } from "../auth/access";
+import { canAccessPath, getDefaultPathForProfile, hasFullAccess, isVierdaagsePath } from "../auth/access";
 import { hasRecentMfa } from "../auth/mfa";
 import { hasCronAuthorization } from "../auth/cron";
 
@@ -200,6 +200,14 @@ export async function updateSession(request: NextRequest) {
       pathname === "/api/recepturen/data-import" ||
       (pathname === "/api/tamigo-employees" && (request.nextUrl.searchParams.get("view") === "management" || request.nextUrl.searchParams.get("mode") === "connection"));
     if (isApi && managementApi && !manager) return withSessionCookies(NextResponse.json({ message: "Alleen managers hebben toegang tot deze gegevens." }, { status: 403, headers: { "Cache-Control": "no-store" } }));
+    if (!manager && (isVierdaagsePath(pathname) || pathname === "/api/vierdaagse-orders" || pathname === "/api/vierdaagse-products")) {
+      const { getHolidaySelection } = await import("../../feestdagen/visibility.server");
+      if (!(await getHolidaySelection()).ids.includes("vierdaagse")) {
+        return withSessionCookies(isApi
+          ? NextResponse.json({ message: "Vierdaagse staat uit." }, { status: 403 })
+          : NextResponse.redirect(new URL("/feestdagen", request.url)));
+      }
+    }
     if (!isApi && !canAccessPath(currentProfile, pathname)) {
       const fallbackPath = getDefaultPathForProfile(currentProfile);
       const fallbackUrl = new URL(fallbackPath, request.url);

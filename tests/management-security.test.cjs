@@ -48,6 +48,7 @@ function middleware(user, aal, options = {}) {
     'next/server': { NextResponse: { next: () => responseCookies({ kind: 'next', headers: new Headers() }), json: (...args) => responseCookies(Response.json(...args)), redirect: url => responseCookies({ kind: 'redirect', url: url.href, headers: new Headers() }) } },
     './config': { getSupabasePublicConfig: () => ({ isConfigured: true, url: 'https://example.invalid', publishableKey: 'public' }) },
     '../auth/access': access,
+    '../../feestdagen/visibility.server': {getHolidaySelection: async () => ({ids: options.holidays || []})},
     '../auth/mfa': mfa, '../auth/cron': { hasCronAuthorization: () => false },
   }, { Headers, process: { env: { NODE_ENV: 'production' } } });
 }
@@ -229,4 +230,21 @@ test('the production workspace opens operational HACCP for bakery accounts while
   assert.equal(access.canAccessPath(profile('winkel'),'/bakkerij/productie/haccp'),false);
   assert.equal(access.canAccessPath(profile('manager'),'/bakkerij/productie/beheer/recepten'),true);
   assert.equal(access.canAccessPath({...profile('manager'),active:false},'/bakkerij/productie/haccp'),false);
+});
+
+test('the team-wide Vierdaagse selection governs bookmarks and operational endpoints', async () => {
+  const employee = { ...profile('winkel'), permissions: { 'vierdaagse.view': true } };
+  for (const enabled of [false, true]) {
+    const app = middleware(employee, 'aal1', {holidays: enabled ? ['vierdaagse'] : []});
+    for (const path of ['/kraamrekenaar','/vierdaagse','/vierdaagse/kassa','/vierdaagse/productie-bediening']) {
+      const result = await app.updateSession(request(path));
+      if (enabled) assert.equal(result.kind, 'next');
+      else assert.equal(new URL(result.url).pathname, '/feestdagen');
+    }
+    for (const path of ['/api/vierdaagse-products','/api/vierdaagse-orders']) {
+      const result = await app.updateSession(request(path));
+      if (enabled) assert.equal(result.kind, 'next');
+      else assert.equal(result.status, 403);
+    }
+  }
 });

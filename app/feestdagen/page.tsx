@@ -13,7 +13,7 @@ export default async function FeestdagenPage({ searchParams }: { searchParams: P
   const params = await searchParams;
   const year = /^20\d{2}$/.test(params.jaar || "") ? Number(params.jaar) : amsterdamYear();
   const seasons = await getSeasons();
-  const { ids } = await getHolidaySelection(seasons, year);
+  const { ids } = await getHolidaySelection(seasons);
   const years = Array.from(new Set([amsterdamYear() + 1, amsterdamYear(), year, ...seasons.map(s => s.year)])).sort((a, b) => b - a);
   return <StrikShell extraWide><HolidayOverview
     ids={ids}

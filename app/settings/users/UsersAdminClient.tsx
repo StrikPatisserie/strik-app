@@ -456,7 +456,7 @@ function EditUserModal({
               </p>
               <p className="mt-0.5 text-xs font-semibold text-[#846631]">
                 {departmentAccount.id === "bakkerij"
-                  ? "Heeft toegang tot Bakkerij, Logistiek en alle Sinterklaasonderdelen inclusief B2B; niet tot Winkel of Management."
+                  ? "Heeft toegang tot Bakkerij, Logistiek, Chocoladeletters en de B2B-bestellingen voor Sint en Kerst."
                   : "Heeft binnen Chocoladeletters toegang tot Winkel, Webshop en Productie."}
               </p>
             </div>

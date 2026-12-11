@@ -73,6 +73,7 @@ test('the bakery sees the Christmas B2B link and the shared page opens the Chris
   const seasonPage = load('app/feestdagen/[season]/page.tsx', { ...common,
     'next/navigation': { notFound: () => assert.fail('Existing season should be visible') },
     '../server': { getSeason: async () => seasons[1] },
+    '../visibility.server': { getHolidaySelection: async () => ({ ids: ['kerst'] }) },
     '../model': { holiday: () => ({ id: 'kerst', name: 'Kerst' }) },
   });
   const menu = await seasonPage.default({ params: Promise.resolve({ season: 'kerst' }), searchParams: Promise.resolve({ jaar: '2026' }) });
@@ -106,7 +107,7 @@ test('management can select holidays, clear every tile and restore an unconfigur
     },
   };
   const visibility = load('app/feestdagen/visibility.server.ts', {
-    'server-only': {}, './model': model, '../productie/operationalStore.server': store,
+    'server-only': {}, './model': { ...model, amsterdamYear: () => 2026 }, './server': {}, '../productie/operationalStore.server': store,
   });
   const actions = load('app/settings/app/actions.ts', {
     '../../feestdagen/model': model, '../../feestdagen/visibility.server': visibility,
@@ -121,7 +122,7 @@ test('management can select holidays, clear every tile and restore an unconfigur
   }).default;
   const editions = [{season:'kerst', year:2026, state:'active',config:{business:true,mailing:true}}];
   async function links() {
-    const { ids } = await visibility.getHolidaySelection(editions, 2026);
+    const { ids } = await visibility.getHolidaySelection(editions);
     const tree = overview({ids, editions, year:2026, years:[2026], manager, b2bSeasons:ids, mailingSeasons:ids});
     return nodes(tree,n => n.props.href).map(n=>n.props.href);
   }
@@ -132,18 +133,22 @@ test('management can select holidays, clear every tile and restore an unconfigur
   assert.ok(!(await links()).some(href=>href.startsWith('/feestdagen/')));
   form.set('revision','1');
   form.append('holidays','pasen');
+  form.append('holidays','vierdaagse');
   assert.equal((await actions.saveHolidaySelection({},form)).ok,true);
   assert.ok((await links()).includes('/feestdagen/pasen/start?jaar=2026'));
+  assert.ok((await links()).includes('/feestdagen/vierdaagse?jaar=2026'));
   manager=false;
+  assert.ok((await links()).includes('/feestdagen/vierdaagse?jaar=2026'));
   assert.ok((await links()).includes('/feestdagen/pasen?jaar=2026'));
   await assert.rejects(actions.saveHolidaySelection({},form), /unauthorized/);
 });
 
-test('editing individual holiday rights preserves unlisted account permissions', async () => {
+test('editing user rights omits personal holiday settings and preserves unrelated rights', async () => {
   const groups = load('app/settings/users/permissionGroups.ts');
   const types = load('app/lib/supabase/types.ts');
   const ids = groups.permissionGroups.flatMap(group => group.ids);
   assert.equal(new Set(ids).size, ids.length);
+  assert.ok(!ids.some(id => /^(vierdaagse|kerst|sinterklaas)\./.test(id)));
   assert.ok(ids.every(id => types.PERMISSION_OPTIONS.some(option => option.id === id)));
   let updated;
   const db = {
@@ -165,12 +170,14 @@ test('editing individual holiday rights preserves unlisted account permissions',
   form.set('email','shop@example.invalid');
   form.set('active','on');
   form.append('permissions','kerst.view');
+  form.append('permissions','home.week_report');
   form.append('permissions','arbitrary');
   assert.equal((await actions.updateUserProfileAction('shop',{},form)).ok,true);
-  assert.equal(updated.permissions['kerst.view'],true);
+  assert.equal(updated.permissions['kerst.view'],undefined);
+  assert.equal(updated.permissions['home.week_report'],true);
   assert.equal(updated.permissions['bakkerij.data'],true);
   assert.equal(updated.permissions.arbitrary,undefined);
-  assert.equal(updated.permissions['sinterklaas.view'],undefined);
+  assert.equal(updated.permissions['sinterklaas.view'],true);
   assert.equal(updated.permissions['home.day_revenue'],undefined);
 });
 
@@ -182,5 +189,39 @@ test('holiday newsletter belongs to Feline, business orders to management and th
   for (const [profile, orders, newsletter] of [[feline,true,true],[roos,true,false],[bakery,true,false],[shop,false,false],[{...feline,active:false},false,false]]) {
     for (const path of ['/sinterklaas/mailing','/kerst/mailing','/feestdagen/nieuwsbrief']) assert.equal(access.canAccessPath(profile,path),newsletter,path);
     for (const path of ['/sinterklaas/b2b','/kerst/b2b','/feestdagen/bedrijven']) assert.equal(access.canAccessPath(profile,path),orders,path);
+  }
+});
+
+test('a published Vierdaagse opens the stall tools without setup or a personal grant', async () => {
+  const model = load('app/feestdagen/model.ts');
+  let published = true;
+  const page = load('app/feestdagen/[season]/page.tsx', {
+    'next/link': { default: 'link' }, 'next/navigation': {notFound: () => { throw Error('404'); }},
+    '../../StrikUI': {StrikShell: 'shell'}, '../../lib/auth/access': access,
+    '../../lib/auth/session': { requireCurrentProfile: async () => ({ active: true, role: 'medewerker' }) },
+    '../server': {getSeason: async () => null}, '../model': model, '../Feestdagen.module.css': {default:{}},
+    '../visibility.server': { getHolidaySelection: async () => ({ ids: published ? ['vierdaagse'] : [] }) },
+  });
+  const props = {params:{season:'vierdaagse'},searchParams:{jaar:'2026'}};
+  const tree = await page.default(props);
+  assert.ok(nodes(tree, n => n.props.href === '/vierdaagse').length);
+  assert.equal(nodes(tree, n => n.props.href?.includes('/start')).length, 0);
+  published = false;
+  await assert.rejects(page.default(props), /404/);
+});
+
+test('obsolete holiday flags never grant management, store or production rights', () => {
+  for (const permissions of [{}, {'sinterklaas.view':true,'kerst.view':true,'vierdaagse.view':true}]) {
+    const member = { active:true, role:'medewerker', permissions };
+    for (const page of ['/sinterklaas','/kerst','/feestdagen/pasen','/vierdaagse','/kraamrekenaar']) {
+      assert.equal(access.canAccessPath(member, page), true, page);
+      assert.equal(access.canAccessPath({...member,active:false}, page), false, page);
+    }
+    for (const page of ['/sinterklaas/letters/management','/sinterklaas/letters/winkel','/sinterklaas/letters/productie','/winkel']) {
+      assert.equal(access.canAccessPath(member, page), false, page);
+    }
+    assert.equal(access.canAccessSinterklaas(member), false);
+    assert.equal(access.canAccessPath({...member,role:'winkel'}, '/sinterklaas/letters/winkel'), true);
+    assert.equal(access.canAccessPath({...member,role:'bakkerij'}, '/sinterklaas/letters/productie'), true);
   }
 });

@@ -28,18 +28,6 @@ export const LOGISTICS_PERMISSION_OPTIONS = [
   { id: "bakkerij.logistiek", label: "Logistiek" },
 ];
 
-export const SEASONAL_MENU_PERMISSION_OPTIONS = [
-  { id: "vierdaagse.view", label: "Vierdaagse" },
-  { id: "sinterklaas.view", label: "Sinterklaas" },
-  { id: "kerst.view", label: "Kerst" },
-];
-
-export const VIERDAAGSE_PERMISSION_OPTIONS = [
-  { id: "vierdaagse.kraam", label: "Vierdaagse rekentool kraam" },
-  { id: "vierdaagse.kassa", label: "Vierdaagse kassa" },
-  { id: "vierdaagse.productie", label: "Vierdaagse keuken / bediening" },
-];
-
 const FULL_ACCESS_ROLES = new Set(["admin", "manager", "management"]);
 const WINKEL_IPAD_STORES: Record<string, (typeof WINKEL_STORE_IDS)[number]> = {
   "strikpatisseriedaalseweg@gmail.com": "daalseweg",
@@ -318,7 +306,7 @@ function isLogistiekPath(pathname: string) {
   );
 }
 
-function isVierdaagsePath(pathname: string) {
+export function isVierdaagsePath(pathname: string) {
   return (
     pathname === "/vierdaagse" ||
     pathname.startsWith("/vierdaagse/") ||
@@ -455,7 +443,7 @@ export function canAccessHolidayNewsletter(profile: UserProfile | null | undefin
 }
 
 export function canAccessSinterklaas(profile: UserProfile | null | undefined) {
-  return canAccessSinterklaasPath(profile, "/sinterklaas");
+  return canAccessSinterklaasPath(profile, "/sinterklaas/letters/winkel");
 }
 
 export function canAccessSinterklaasPath(
@@ -467,7 +455,9 @@ export function canAccessSinterklaasPath(
   if (/^\/sinterklaas\/mailing(?:\/|$)/.test(pathname)) return canAccessHolidayNewsletter(profile);
   if (/^\/sinterklaas\/(?:b2b|bedrijven|letters\/b2b-lijst)(?:\/|$)/.test(pathname)) return canAccessHolidayOrders(profile);
   if (hasFullAccess(profile)) return true;
-  if (pathname === "/sinterklaas/letters/productie" && (canAccessBakkerijPatisserie(profile) || canAccessBakkerijIjsChocolade(profile))) return true;
+  if (pathname === "/sinterklaas") return true;
+  if ((pathname === "/sinterklaas/letters" || pathname === "/sinterklaas/letters/productie") &&
+      (canAccessBakkerijPatisserie(profile) || canAccessBakkerijIjsChocolade(profile))) return true;
 
   if (isBakeryLogisticsAccount(profile)) {
     return isBakeryLogisticsSinterklaasPath(pathname);
@@ -481,16 +471,7 @@ export function canAccessSinterklaasPath(
     return isWinkelSinterklaasPath(pathname);
   }
 
-  return hasPermission(profile, "sinterklaas.view");
-}
-
-export function canAccessVierdaagsePath(
-  profile: UserProfile | null | undefined,
-  pathname: string
-) {
-  if (!profile?.active) return false;
-
-  return isVierdaagsePath(pathname) && hasPermission(profile, "vierdaagse.view");
+  return false;
 }
 
 export function canAccessPath(
@@ -511,13 +492,7 @@ export function canAccessPath(
   if (/^\/(?:feestdagen\/bedrijven|kerst\/b2b)(?:\/|$)/.test(pathname)) return canAccessHolidayOrders(profile);
   if (/^\/(?:feestdagen\/nieuwsbrief|kerst\/mailing)(?:\/|$)/.test(pathname)) return canAccessHolidayNewsletter(profile);
   if (pathname.startsWith("/feestdagen/")) return /^\/feestdagen\/[^/]+\/(?:start|afsluiten|evaluatie|assortiment|documenten)(?:\/|$)/.test(pathname) ? hasFullAccess(profile) : true;
-  if (isVierdaagsePath(pathname)) {
-    return canAccessVierdaagsePath(profile, pathname);
-  }
-
-  if (pathname === "/kerst" || pathname.startsWith("/kerst/")) {
-    return hasFullAccess(profile) || hasPermission(profile, "kerst.view");
-  }
+  if (isVierdaagsePath(pathname) || pathname === "/kerst") return true;
 
   if (isSinterklaasPath(pathname)) {
     return canAccessSinterklaasPath(profile, pathname);

@@ -24,11 +24,11 @@ export default function HolidayOverview({ year, years, ids, editions, manager, b
     </header>
     {visible.length ? <nav className={styles.holidays} aria-label={`Feestdagen ${year}`}>{visible.map(h => {
       const edition = editions.find(s => s.season === h.id);
-      const configure = !edition && manager;
+      const configure = !edition && manager && h.id !== "vierdaagse";
       const status = !edition ? (configure ? "Seizoen starten" : "In voorbereiding") : edition.state === "closed" ? "Afgesloten" : edition.state !== "active" ? "Nog afronden" : "";
       return <Link key={h.id} href={`/feestdagen/${h.id}${configure ? "/start" : ""}?jaar=${year}`} className={styles.holiday}>
         <span className={styles.circle}><img src={h.icon} alt="" width={44} height={44} /></span>
-        <strong>{h.name}</strong>{status && <small>{status}</small>}
+        <strong>{h.name}</strong>{status && (edition || h.id !== "vierdaagse") && <small>{status}</small>}
       </Link>;
     })}</nav> : <p className={styles.empty}>Er zijn geen feestdagen geselecteerd.</p>}
     {(business || mailing) && <nav className={styles.shortcuts} aria-label="Gezamenlijke onderdelen">
