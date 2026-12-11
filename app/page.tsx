@@ -109,6 +109,7 @@ export default async function Home() {
     profile
   );
   const isManagerHome = hasFullAccess(profile) && ["roos@strik-patisserie.nl", "feline@strik-patisserie.nl"].includes(profile?.email?.trim().toLowerCase() ?? "");
+  const showWeekReport = isManagerHome || (profile?.active && profile.permissions?.["home.week_report"] === true);
   const now = new Date();
   const localDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Amsterdam" }).format(now);
   const firstName = getFirstName(profile);
@@ -145,7 +146,7 @@ export default async function Home() {
             {!hasFullAccess(profile) && canViewOrders(profile) && <BestellijstLink />}
             {canReceiveLentEmballage(profile) && <LentEmballageNotice />}
             {canViewHomeDayRevenue(profile) && <HomeDayRevenue />}
-            {isManagerHome && <Suspense fallback={null}><WeeklyReportCard /></Suspense>}
+            {showWeekReport && <Suspense fallback={null}><WeeklyReportCard /></Suspense>}
           </div>
 
           <div className="relative hidden justify-center lg:flex">
