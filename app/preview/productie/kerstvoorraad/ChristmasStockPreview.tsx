@@ -75,9 +75,10 @@ function DispatchSignal({ alert, need, name, unit }: {
   const label = overSeason ? "Boven seizoensdoel" : "Voor op richttempo";
   return <>
     <button type="button" className={s.paceSignal} data-kind={alert.kind} aria-haspopup="dialog"
-      aria-label={`${label} · ${name} · bekijk berekening`} onClick={() => setOpen(true)}>
+      title={`${label} · +${number(alert.difference)} ${unit}`}
+      aria-label={`${label} · ${name} · +${number(alert.difference)} ${unit} · bekijk berekening`} onClick={() => setOpen(true)}>
       <span className={s.paceMark} aria-hidden="true">!</span>
-      <span>{label}<small>{need.provisional ? "ca. " : ""}+{number(alert.difference)} {unit}</small></span>
+      <span>+{number(alert.difference)}</span>
     </button>
     {open && <Dialog title={`${label} · ${name}`} onClose={() => setOpen(false)}>
       <div className={s.editor}>
@@ -162,7 +163,7 @@ function ProductDetails({ row, source, recipes, growth, shared, onSave, onCount,
       <section className={s.stockDetails} aria-label="Stand voor de bakkerij">
         <div><span>Uitgeleverd op bonnen</span><b>{number(row.bakery.need.issued)}</b><small>t/m {dateLabel(row.bakery.through)}</small></div>
         <div><span>Op voorraad</span><b>{number(row.bakery.balance)}</b><small>{row.bakery.count ? `${number(row.bakery.countedQuantity)} ${row.currentProduct.quantityLabel || "stuks"} geteld op ${dateLabel(row.bakery.count.date)}` : "Nog niet geteld"}</small></div>
-        <div><span>Nog te maken</span><b>{row.bakery.provisional && row.bakery.toMake !== null ? "ca. " : ""}{number(row.bakery.toMake)}</b><small>{row.bakery.toMake === null ? row.bakery.note : "Na aftrek van de voorraad"}</small></div>
+        <div><span>Nog te maken</span><b>{row.bakery.provisional && row.bakery.toMake !== null ? "ca. " : ""}{number(row.bakery.toMake)}</b><small>{row.bakery.toMake === null ? row.bakery.note : `${number(row.bakery.need.remaining)} nog te leveren − ${number(row.bakery.balance)} op voorraad`}</small></div>
       </section>
       {row.stock?.latest && <p className={s.small}>Laatst gemaakt op {dateLabel(row.stock.latest.date)} · {number(row.stock.latest.quantity)} {row.stock.unit}</p>}
       <button type="button" className={s.secondary} onClick={onCount}><Icon name="stock" size={18} />Voorraad tellen</button>
@@ -313,7 +314,7 @@ export default function ChristmasStockPreview({
     } catch { setMessage("Bijstellingen konden niet worden bewaard. Houd deze pagina open."); }
   }, [choices, growth, settingsReady, source.mode, shared]);
   useEffect(() => {
-    const resize = () => setPageSize(window.innerHeight < 820 ? 6 : window.innerHeight < 1050 ? 8 : window.innerHeight < 1500 ? 9 : 15);
+    const resize = () => setPageSize(window.innerWidth <= 650 ? 10 : Math.max(10, Math.min(28, Math.floor((window.innerHeight - 260) / 44))));
     resize(); window.addEventListener("resize", resize);
     return () => { window.removeEventListener("resize", resize); controller.current?.abort(); };
   }, []);
@@ -540,10 +541,11 @@ export default function ChristmasStockPreview({
         <div className={s.title}>{xl && <ProductionWordmark className={s.miniLogo} />}<div><span>STRAK VOOR KERST</span><h1>Kerstvoorraad <small>2026</small></h1></div></div>
         <div className={s.headerDate}>Seizoen 2026</div><span className={s.previewBadge}>{shared ? "Gedeeld" : "Lokale preview"}</span>
       </header>
-      <div className={s.forecastIntro}>
+      <details className={s.forecastIntro}>
+        <summary>Prognose 16 nov – 31 dec · basis 2025 {upliftLabel(growth)}</summary>
         <p><b>Seizoensprognose</b> is de verwachte afzet van 16 november t/m 31 december 2026. De kerstweek (21–27 december) zit al in dat totaal.</p>
         <p>De basis is de winkelverkoop (Cash-it, exclusief Wijchen) en verkoop op factuur (Bake-it) uit 2025, met {upliftLabel(growth)} verwachte groei. Bij een eigen doel staat ‘Handmatig’.</p>
-      </div>
+      </details>
       <div className={s.sourceBar}><span>{source.mode === "example" ? "Voorbeeldbonnen" : "Dagstartbonnen per artikel"} · {coverage.problem || (coverage.through ? `16 nov t/m ${dateLabel(coverage.through)}` : "vanaf 16 nov")}</span>{source.mode === "example" && <label className={s.demoDate}>Proefdatum<input aria-label="Proefdatum voor bonnenteller" type="date" min="2026-11-01" max="2027-01-01" value={viewDate} onInput={event => { setDemoDate(event.currentTarget.value || null); setPage(0); }} onChange={event => { setDemoDate(event.target.value || null); setPage(0); }} /></label>}<span>{[week52Error, coverage.missingDays ? `${coverage.missingDays} dagen zonder bonnen` : "", coverage.unresolvedLines ? "bonregels zonder herkenbaar aantal of artikel" : ""].filter(Boolean).join(" · ")}</span></div>
       <section className={s.board} aria-label="Kerstvoorraad overzicht">
         <div className={s.toolbar}>
@@ -561,14 +563,15 @@ export default function ChristmasStockPreview({
               <th scope="col">Product</th>
               <th scope="col">Seizoensprognose<small>16 nov – 31 dec</small></th>
               <th scope="col">Waarvan kerstweek<small>21–27 dec · week 52</small></th>
-              <th scope="col">Uitgeleverd<small>Op dagstartbonnen</small></th>
-              <th scope="col">Voorraad<small>Laatste telling en stand</small></th>
+              <th scope="col">Uitgeleverd<small>{coverage.through ? `t/m ${dateLabel(coverage.through)}` : "Dagstartbonnen"}</small></th>
+              <th scope="col">Voorraad<small>Aantal · teldatum</small></th>
               <th scope="col">Nog te maken<small>Vanaf {dateLabel(viewDate)} t/m 31 dec</small></th>
             </tr></thead>
             <tbody>{filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(row => {
               const { need, count, balance, toMake, provisional, note, through } = row.bakery;
               const unit = row.currentProduct.quantityLabel || "stuks";
               const made = totalProductionMade(row.choice, row.projection);
+              const checkNote = row.projection === null ? "Prognose invullen" : need.remaining === null || count ? note : null;
               return <tr key={row.product.id}>
                 <td><button className={s.productButton} onClick={() => setProductId(row.product.id)}><b>{row.currentProduct.name}</b></button>
                   {row.choice.adjustment?.totalOnly && <label className={s.madeToggle}><input type="checkbox" checked={made} disabled={saving || row.projection === null}
@@ -576,22 +579,25 @@ export default function ChristmasStockPreview({
                   {!christmasCakeVariant(row.product) && <button className={s.removeButton} title="Zichtbaarheid aanpassen" aria-label={`${row.choice.adjustment?.hidden ? "Terugzetten" : "Weglaten"} ${row.currentProduct.name}`} disabled={saving}
                     onClick={() => row.choice.adjustment?.hidden ? void hideProduct(row.product.id, false) : setRemoveId(row.product.id)}><Icon name={row.choice.adjustment?.hidden ? "refresh" : "trash"} size={14} /></button>}
                 </td>
-                <td data-label="Seizoensprognose · 16 nov – 31 dec"><b>{number(row.projection)}</b><small>{row.projection === null ? "Nog geen prognose" : row.choice.adjustment?.periodTotal !== undefined ? "Handmatig" : `2025 · ${upliftLabel(row.choice.adjustment?.growthPercent ?? growth)}`}</small></td>
-                <td data-label="Waarvan kerstweek · 21 – 27 dec"><b>{number(row.week52)}</b><small>{row.choice.adjustment?.totalOnly ? "Alleen seizoensdoel" : row.forecastIssue ? "Weekdoel controleren" : row.week52 === null ? "Geen weekprognose" : row.choice.adjustment?.week52Total !== undefined ? "Handmatig" : `Week 52 van 2025 · ${upliftLabel(row.choice.adjustment?.growthPercent ?? growth)}`}</small></td>
-                <td data-label="Uitgeleverd" title={need.note}>{number(need.issued)}<small>{need.issued === null || !need.through ? need.note : `t/m ${dateLabel(need.through)}`}</small>
-                  {row.paceAlert && <DispatchSignal alert={row.paceAlert} need={need} name={row.currentProduct.name} unit={unit} />}
+                <td data-label="Seizoen"><b>{number(row.projection)}</b>
+                  {row.choice.adjustment?.periodTotal !== undefined ? <small>Handmatig</small> : row.choice.adjustment?.growthPercent !== undefined && <small>{upliftLabel(row.choice.adjustment.growthPercent)}</small>}
+                </td>
+                <td data-label="Kerstweek"><b>{number(row.week52)}</b>
+                  {row.forecastIssue ? <small>Weekdoel controleren</small> : row.choice.adjustment?.week52Total !== undefined && <small>Handmatig</small>}
+                </td>
+                <td data-label="Uitgeleverd" title={need.note}><div className={s.issuedLine}><b>{number(need.issued)}</b>
+                  {row.paceAlert && <DispatchSignal alert={row.paceAlert} need={need} name={row.currentProduct.name} unit={unit} />}</div>
+                  {need.issued !== null && need.through && need.through !== coverage.through && <small>t/m {dateLabel(need.through)}</small>}
                 </td>
                 <td data-label="Voorraad">
-                  {count ? <><b>{number(row.bakery.countedQuantity)} {unit} geteld</b><small>{dateLabel(count.date)} {count.date.slice(0, 4)}</small></> : <small>Nog geen telling</small>}
+                  <button type="button" className={s.countButton} aria-label={`Voorraad tellen ${row.currentProduct.name}${count ? ` · ${number(row.bakery.countedQuantity)} ${unit} geteld op ${dateLabel(count.date)}` : ""}`} disabled={saving} onClick={() => setCountId(row.product.id)}>
+                    <Icon name="stock" size={14} />{count ? <><b>{number(row.bakery.countedQuantity)}{unit !== "stuks" && ` ${unit}`}</b><time dateTime={count.date}>{dateLabel(count.date)}</time></> : "Tellen"}
+                  </button>
                   {balance !== null && count?.date !== through && <small>Stand {dateLabel(through)} · {provisional ? "ca. " : ""}{number(balance)} {unit}</small>}
-                  {row.stock?.latest && <small>Laatst gemaakt · {dateLabel(row.stock.latest.date)} · {number(row.stock.latest.quantity)} {row.stock.unit}</small>}
-                  <button className={s.countButton} aria-label={`Voorraad tellen ${row.currentProduct.name}`} disabled={saving} onClick={() => setCountId(row.product.id)}><Icon name="stock" size={15} />{count ? "Nieuwe telling" : "Telling noteren"}</button>
                 </td>
-                <td className={s.workQuantity} data-label={`Nog te maken · vanaf ${dateLabel(viewDate)}`}>{toMake !== null ? <><strong>{provisional ? "ca. " : ""}{number(toMake)}</strong><small>{unit} t/m 31 dec</small>
-                  <small>{number(need.remaining)} nog te leveren − {number(balance)} op voorraad</small></>
+                <td className={s.workQuantity} data-label="Nog te maken">{toMake !== null ? <strong title={`${number(need.remaining)} nog te leveren − ${number(balance)} op voorraad`}>{provisional ? "ca. " : ""}{number(toMake)}{unit !== "stuks" && ` ${unit}`}</strong>
                   : made && !count ? <><strong>0</strong><small>Hele doel afgevinkt</small></>
-                  : <><b>{need.remaining === null || count || row.projection === null ? "Controleren" : "Eerst tellen"}</b>
-                    <small>{!count && need.remaining !== null && row.projection !== null ? `${provisional ? "ca. " : ""}${number(need.remaining)} ${unit} vóór telling` : row.projection === null ? "Prognose invullen" : note}</small></>}
+                  : checkNote ? <small>{checkNote}</small> : <span aria-label="Eerst voorraad tellen" title="Eerst voorraad tellen">—</span>}
                 </td>
               </tr>;
             })}</tbody>

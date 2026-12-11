@@ -201,42 +201,42 @@
 .board { flex: 0 0 auto; overflow: visible; }
 .tableWrap { overflow: visible; }
 .bakerTable { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
-.bakerTable th { padding: .7em 1em; background: #eaf0e5; color: var(--green); text-align: left; font-size: .85em; }
+.bakerTable th { padding: 7px 10px; background: #eaf0e5; color: var(--green); text-align: left; font-size: .85em; }
 .bakerTable th:first-child { width: 24%; }
 .bakerTable th:nth-child(4) { width: 12%; }
 .bakerTable th:nth-child(5) { width: 17%; }
 .bakerTable th:last-child { width: 18%; }
 .bakerTable th small { display: block; margin-top: 3px; font-size: .86em; font-weight: 500; }
 .bakerTable th:last-child { background: var(--mint); color: var(--navy); }
-.bakerTable td { padding: .65em .9em; border-bottom: 1px solid #dce3da; vertical-align: middle; overflow-wrap: anywhere; }
+.bakerTable td { padding: 4px 10px; line-height: 1.2; border-bottom: 1px solid #dce3da; vertical-align: middle; overflow-wrap: anywhere; }
+.bakerTable td > b, .issuedLine > b { font-weight: 600; }
 .bakerTable td small { display: block; font-size: .76em; color: #536559; }
 .bakerTable .productButton { display: inline; }
 .bakerTable .removeButton { padding: 3px; }
 .bakerTable td:first-child { position: relative; padding-right: 32px; }
 .bakerTable .removeButton { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
-.bakerTable .countButton { margin: 3px 5px; }
-.paceSignal { display: flex; align-items: flex-start; gap: .35em; max-width: 100%; margin-top: .35em; padding: .3em .45em; border: 0; border-radius: 5px; background: #fff5c3; color: #503f0a; text-align: left; font-size: .78em; font-weight: 750; line-height: 1.2; }
+.bakerTable .countButton { min-height: 32px; align-items: center; justify-content: flex-start; gap: 5px; margin: 0; padding: 4px 8px; font-size: max(.8em, 13px); flex-wrap: wrap; }
+.countButton time { color: #526457; font-size: .88em; white-space: nowrap; }
+.issuedLine { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.paceSignal { display: inline-flex; align-items: center; gap: .28em; min-height: 26px; padding: 2px 5px; border: 0; border-radius: 5px; background: #fff5c3; color: #503f0a; font-size: max(.73em, 12px); font-weight: 750; line-height: 1; }
 .paceMark { display: grid; place-items: center; flex: none; width: 1.2em; height: 1.2em; border-radius: 50%; background: #fed500; color: #302600; font-weight: 800; }
 .paceSignal[data-kind="season"] { background: #fbe9e6; color: #712b21; }
 .paceSignal[data-kind="season"] .paceMark { background: #d75a48; color: #201514; }
-.bakerTable .paceSignal small { margin-top: .15em; color: inherit; font-size: .95em; font-weight: 550; }
 .workQuantity { background: #f0f5ed; }
-.workQuantity strong { font-size: 1.4em; }
+.workQuantity strong { font-size: 1.15em; }
 .madeToggle { display: inline-flex; gap: .4em; align-items: center; font-size: .73em; }
 .filterOptions summary { cursor: pointer; color: var(--green); font-weight: 650; }
 .filterOptions[open] { width: 100%; }
 .filterOptions > div { display: flex; flex-wrap: wrap; gap: .5em; margin-top: .5em; }
 @media (max-width: 650px) {
   .content { padding: 0 6px; }
-  .bakerTable th, .bakerTable td { padding: 7px 4px; font-size: .85em; }
+  .bakerTable th, .bakerTable td { font-size: .92em; }
   .bakerTable th:first-child { width: 34%; }
-  .bakerTable .countButton { margin: 3px 0; }
-  .bakerTable td:first-child { padding-right: 4px; }
-  .bakerTable .removeButton { position: static; transform: none; }
 }
 
-.forecastIntro { padding-top: 12px; font-size: .84em; color: var(--navy); }
-.forecastIntro p { margin: 0 0 3px; }
+.forecastIntro { padding-top: 8px; font-size: .84em; color: var(--navy); }
+.forecastIntro summary { width: fit-content; cursor: pointer; }
+.forecastIntro p { margin: 5px 0 0; }
 .countRegister { margin-top: 12px; background: white; border: 1px solid var(--line); border-radius: 8px; padding: 10px 16px; }
 .countRegister summary { cursor: pointer; font-weight: 700; }
 .countRegister ul { list-style: none; margin: 10px 0 0; padding: 0; }
@@ -245,16 +245,22 @@
 .countRegister li strong { text-align: right; }
 
 @media (min-width: 651px) and (max-width: 1100px) {
-  .bakerTable th, .bakerTable td { padding: 8px 6px; }
+  .bakerTable th, .bakerTable td { padding: 4px 6px; }
   .bakerTable th { overflow-wrap: anywhere; }
 }
 @media (max-width: 650px) {
   .bakerTable, .bakerTable tbody { display: block; }
   .bakerTable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .bakerTable tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 8px 12px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-  .bakerTable td { padding: 8px; }
-  .bakerTable td:first-child, .bakerTable td:last-child { grid-column: 1 / -1; }
-  .bakerTable td:first-child { background: #edf1e8; }
-  .bakerTable td[data-label]::before { content: attr(data-label); display: block; color: var(--green); font-size: .85em; font-weight: 700; margin-bottom: 4px; }
+  .bakerTable tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 6px 6px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .bakerTable td { padding: 4px 7px; border: none; }
+  .bakerTable td:first-child { grid-column: 1 / -1; background: #edf1e8; padding: 7px 35px 7px 7px; }
+  .bakerTable td:nth-child(5) { grid-column: span 2; display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+  .bakerTable td[data-label]::before { content: attr(data-label); display: block; color: var(--green); font-size: .82em; font-weight: 600; }
+  .bakerTable td:nth-child(5), .bakerTable td:last-child { border-top: 1px solid #dce3da; }
   .countRegister li { font-size: .85em; gap: 6px; }
+}
+@media (pointer: coarse) {
+  .bakerTable .countButton { min-height: 40px; }
+  .bakerTable .productButton { min-height: 32px; }
+  .paceSignal { min-height: 32px; }
 }
