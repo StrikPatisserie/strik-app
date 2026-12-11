@@ -1,0 +1,25 @@
+'use server';
+import { getCurrentProfile } from '../../lib/auth/session';
+import { canOpenBusinessDesk } from './access.server';
+import { readOperational, saveOperational } from '../../productie/operationalStore.server';
+import { ProductionStoreError } from '../../productie/documents.server';
+import { bookKey, changeBook, emptyBook, InputError, type Book, type Change } from './rounds';
+
+type Result = { book?: Book; error?: string };
+export async function saveRounds(year: number, revision: number, change: Change): Promise<Result> {
+  const profile = await getCurrentProfile();
+  if (!profile || !(await canOpenBusinessDesk(profile))) return { error: 'Je hebt geen toegang tot Oliebollen B2B.' };
+  const key = bookKey(year);
+  const conflict = 'De lijst is intussen bijgewerkt. Controleer de nieuwe aantallen voordat je opnieuw opslaat.';
+  try {
+    const book = await readOperational(key, emptyBook());
+    if (book.revision !== revision) return { error: conflict, book };
+    const next = changeBook(book, year, change, profile.full_name || profile.email, new Date().toISOString());
+    if (next !== book) await saveOperational(key, revision, next, profile.id);
+    return { book: next };
+  } catch (error) {
+    if (error instanceof ProductionStoreError && error.status === 409) return { error: conflict, book: await readOperational(key, emptyBook()) };
+    if (error instanceof InputError) return { error: error.message };
+    return { error: 'Opslaan kon niet worden bevestigd. Open het overzicht opnieuw om de laatste stand te zien.' };
+  }
+}

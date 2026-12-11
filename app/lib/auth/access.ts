@@ -140,6 +140,13 @@ export function canManageProduction(profile: UserProfile | null | undefined) {
   return hasFullAccess(profile) || Boolean(profile?.active && (canAccessBakkerijPatisserie(profile) || canAccessBakkerijIjsChocolade(profile)));
 }
 
+export function canAccessOliebollenB2B(profile: UserProfile | null | undefined) {
+  if (!profile?.active || isWinkelIpadAccount(profile)) return false;
+  if (hasFullAccess(profile)) return true;
+  return isBakeryLogisticsAccount(profile) ||
+    (normalizeRole(profile.role) === "bakkerij" && !isDepartmentAccount(profile) && canAccessBakkerijPatisserie(profile));
+}
+
 export function canAccessSuppliers(profile: UserProfile | null | undefined) {
   return Boolean(profile?.active && (hasFullAccess(profile) || canAccessBakkerijPatisserie(profile) || canAccessBakkerijIjsChocolade(profile) || canAccessLogistiek(profile)));
 }
@@ -487,6 +494,7 @@ export function canAccessPath(
 
   const role = normalizeRole(profile.role);
 
+  if (pathname === "/feestdagen/oud-en-nieuw/b2b" || pathname.startsWith("/feestdagen/oud-en-nieuw/b2b/")) return canAccessOliebollenB2B(profile);
   if (pathname === "/feestdagen") return true;
   if (pathname === "/winkel/oliebollen" || pathname.startsWith("/winkel/oliebollen/")) return hasFullAccess(profile) || canAccessLogistiek(profile) || canManageProduction(profile) || getAllowedWinkelStoreIds(profile).length > 0;
   if (/^\/(?:feestdagen\/bedrijven|kerst\/b2b)(?:\/|$)/.test(pathname)) return canAccessHolidayOrders(profile);

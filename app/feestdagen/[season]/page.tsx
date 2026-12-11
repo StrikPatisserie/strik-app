@@ -2,7 +2,7 @@ import Link from "next/link";
 import {notFound} from "next/navigation";
 import {StrikShell} from "../../StrikUI";
 import {requireCurrentProfile} from "../../lib/auth/session";
-import {hasFullAccess,canAccessPath} from "../../lib/auth/access";
+import {hasFullAccess,canAccessPath,canAccessOliebollenB2B} from "../../lib/auth/access";
 import {getHolidaySelection} from "../visibility.server";
 import {getSeason,getActiveSeason} from "../server";
 import {amsterdamYear,holiday} from "../model";
@@ -23,7 +23,8 @@ export default async function SeasonPage({params,searchParams}:{params:Promise<{
  ];
  return <StrikShell extraWide><div className={styles.page}><Link className={styles.muted} href={`/feestdagen?jaar=${year}`}>← Feestdagen {year}</Link><header className={styles.header}><div><p className={styles.eyebrow}>Feestdagen · {year}</p><h1>{h.name}</h1></div>{(season || id !== "vierdaagse") && <span className={`${styles.badge} ${season?.state==="active"?"":styles.off}`}>{season?.state==="active"?"Aan":season?.state==="closed"?"Afgesloten":season?"Nog afronden":"In voorbereiding"}</span>}</header>
  {modules.length>0&&<div className={styles.grid}>{modules.filter(m=>canAccessPath(profile,("permission" in m?m.permission:undefined)||m.href)).map(m=><Link key={m.href} className={styles.card} href={m.href}><h2>{m.title}</h2><p className={styles.muted}>{m.detail}</p><span>Open →</span></Link>)}</div>}
- {id==="oud-en-nieuw"&&canAccessPath(profile,"/winkel/oliebollen")&&<Link className={styles.assortmentLink} href={`/winkel/oliebollen?jaar=${year}`}><div><h2>Oliebollen & afhalen</h2><p>Klantbestellingen, extra winkelvoorraad en productie per winkel</p></div><span>Open →</span></Link>}
+ {id==="oud-en-nieuw"&&canAccessPath(profile,"/winkel/oliebollen")&&<Link className={styles.assortmentLink} href={`/winkel/oliebollen?jaar=${year}`}><div><h2>Oliebollen winkel & webshop</h2><p>Klantbestellingen, extra winkelvoorraad en productie per winkel</p></div><span>Open →</span></Link>}
+ {id==="oud-en-nieuw"&&canAccessOliebollenB2B(profile)&&<Link className={styles.assortmentLink} href={`/feestdagen/oud-en-nieuw/b2b?jaar=${year}`}><div><h2>Oliebollen B2B</h2><p>Prognoses per bedrijf, bijbestellingen en bezorgrondes afvinken</p></div><span>Open →</span></Link>}
  {manager&&<details className={styles.managementTools}><summary>Beheer</summary><nav aria-label="Seizoensbeheer">
    <Link href={`/feestdagen/${id}/evaluatie?jaar=${year}`}>Evaluatie {year}</Link>
    {season&&<><Link href={`/feestdagen/${id}/assortiment?jaar=${year}`}>Assortiment {year}</Link><Link href={`/feestdagen/${id}/documenten?jaar=${year}`}>Documenten</Link></>}

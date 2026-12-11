@@ -41,6 +41,37 @@ function nodes(node, predicate) {
   return [...(predicate(node) ? [node] : []), ...nodes(node.props?.children, predicate)];
 }
 
+test('Oud & Nieuw links directly to the shop desk and limits both the business menu and page to bakery and management', async () => {
+  let profile = bakery, reads = 0;
+  const session = { requireCurrentProfile: async () => profile };
+  const page = load('app/feestdagen/[season]/page.tsx', {
+    'next/link': {default:'link'}, 'next/navigation':{}, '../../StrikUI':{StrikShell:'shell'},
+    '../../lib/auth/session':session, '../../lib/auth/access':access, '../server':{getSeason:async()=>null},
+    '../visibility.server':{getHolidaySelection:async()=>({ids:['oud-en-nieuw']})},
+    '../model':{holiday:()=>({id:'oud-en-nieuw',name:'Oud & Nieuw'})}, '../Feestdagen.module.css':{default:{}},
+  });
+  const desk = load('app/feestdagen/[season]/b2b/page.tsx',{
+    'next/navigation':{notFound(){throw Error('geen toegang')}}, '../../../StrikUI':{StrikShell:'shell'},
+    '../../../lib/auth/session':session,'../../../oliebollenshop/business/access.server':load('app/oliebollenshop/business/access.server.ts',{
+      'server-only':{},'../../feestdagen/visibility.server':{getHolidaySelection:async()=>({ids:['oud-en-nieuw']})},'../../lib/auth/access':access,
+    }),
+    '../../../productie/operationalStore.server':{readOperational:async()=>{reads++;return {revision:0,rounds:[]}}},
+    '../../../oliebollenshop/business/rounds':{bookKey:()=>'',emptyBook:()=>({})},
+    '../../../oliebollenshop/model':{}, '../../../oliebollenshop/business/BusinessDesk':{default:'desk'},
+  });
+  const params={params:Promise.resolve({season:'oud-en-nieuw'}),searchParams:Promise.resolve({jaar:'2026'})};
+  for (const [user,allowed] of [[bakery,true],[{active:true,role:'management'},true],[{active:true,role:'winkel',email:'strikpatisserielent@gmail.com'},false],
+    [{...bakery,email:'zakelijk@strik-patisserie.nl'},false]]) {
+    profile=user;
+    const menu=await page.default(params);
+    assert.equal(nodes(menu,n=>n.props?.href==='/winkel/oliebollen?jaar=2026').length,1);
+    assert.equal(nodes(menu,n=>n.props?.href==='/feestdagen/oud-en-nieuw/b2b?jaar=2026').length,Number(allowed));
+    const before=reads;
+    if (allowed) await desk.default(params); else await assert.rejects(desk.default(params),/geen toegang/);
+    assert.equal(reads-before,Number(allowed));
+  }
+});
+
 test('the shared bakery account can open both B2B seasons without a separate Christmas permission', () => {
   for (const path of ['/feestdagen/bedrijven', '/sinterklaas/b2b', '/kerst/b2b']) {
     assert.equal(access.canAccessPath(bakery, path), true, path);

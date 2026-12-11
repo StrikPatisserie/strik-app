@@ -25,6 +25,71 @@ function orderState(patch = {}) {
   return m.addOrder(m.emptyStore(2026, 'lent'), input(patch), config(), { id: randomUUID(), fingerprint: 'same', mailId: randomUUID(), actor: 'Test', source: 'online', at: '2026-12-29T12:00:00Z' });
 }
 const at = '2026-12-31T09:00:00Z';
+
+test('business import, confirmations, extra rounds and partial receipts count each physical unit once', () => {
+  const b = loader('app/oliebollenshop/business/rounds.ts');
+  const amounts = n => ({ ...b.ZERO, naturel:n });
+  const row = {company:' Filiaal Noord ', date:'2026-12-29', round:1, amounts:amounts(100)};
+  const apply = (book,cmd) => b.changeBook(book,2026,cmd,'Bakker',at);
+  const forecast = {kind:'forecast',rows:[row]};
+  let book = apply(b.emptyBook(),forecast);
+  const key = book.rounds[0].key;
+  assert.equal(apply(book,forecast),book);
+  assert.throws(()=>apply(book,{...forecast,rows:[row,row]}),/Dubbele/);
+  assert.throws(()=>apply(book,{...forecast,rows:[row,{...row,round:2, date:'2026-12-32'}]}),/leverdatum/);
+  assert.throws(()=>apply(book,{...forecast,rows:[{...row,amounts:amounts(-1)}]}),/aantal/);
+  book = apply(book,{kind:'confirmed',rows:[{...row,amounts:amounts(120)},{...row,company:'filiaal noord',round:2,amounts:amounts(15)}]});
+  assert.equal(book.rounds[0].forecast.naturel,100);
+  assert.equal(book.rounds[1].company,book.rounds[0].company);
+  assert.equal(b.sumAmounts(book.rounds.map(b.effective)).naturel,135);
+  const delivery = {kind:'deliver',key,recipient:'Winkelchef',amounts:amounts(90),carryRemainder:true};
+  book = apply(book,delivery);
+  assert.equal(book.rounds.length,3);
+  assert.equal(book.rounds[2].confirmed.naturel,30);
+  assert.equal(b.sumAmounts(book.rounds.map(b.effective)).naturel,135);
+  assert.equal(book.rounds[0].receipt.at,at);
+  assert.throws(()=>apply(book,delivery),/al afgevinkt/);
+  assert.throws(()=>apply(book,{...forecast,rows:[{...row,amounts:amounts(50)}]}),/afgevinkt/);
+  const changedFollow = apply(book,{kind:'confirmed',rows:[{...row, round:3, amounts:amounts(50)}]});
+  assert.throws(()=>apply(changedFollow,{kind:'reopen',key}),/vervolgronde/);
+  book=apply(book,{kind:'reopen',key});
+  assert.equal(book.rounds.length,2);
+  assert.equal(book.rounds[0].previousReceipts[0].amounts.naturel,90);
+  book=apply(book,{...delivery,carryRemainder:false,amounts:amounts(0)});
+  assert.equal(b.sumAmounts(book.rounds.map(b.effective)).naturel,15);
+});
+test('business Excel accepts Dutch and Excel dates, enforces units and separates branches', async () => {
+  const x = require('xlsx'), b = loader('app/oliebollenshop/business/sheets.ts');
+  const sheet = values => ({Sheets:{Prognoses:x.utils.aoa_to_sheet(values)}});
+  const headings=['Bedrijf','Datum','Naturel','Rozijnen','Appelbeignets'];
+  const serial=(Date.UTC(2026,11,29)-Date.UTC(1899,11,30))/86400000;
+  const rows=await b.planFromSheet(sheet([headings,['Filiaal A','28-12-2026',10,20,0],['Filiaal B',serial,0,9,3]]),'Prognoses',2026);
+  assert.equal(rows[0].date,'2026-12-28'); assert.equal(rows[1].date,'2026-12-29'); assert.equal(rows[0].round,1);
+  assert.equal(rows[1].amounts.appelbeignet,3);
+  await assert.rejects(b.planFromSheet(sheet([headings,['Filiaal A',serial,'',2,1]]),'Prognoses',2026),/Regel 2/);
+  await assert.rejects(b.planFromSheet(sheet([['Bedrijf','Datum']]),'Prognoses',2026),/kolom/);
+});
+test('business writes and direct URLs deny stores and reject stale edits before persisting', async () => {
+  let profile = { active:true, role:'winkel', email:'winkel@example.invalid',permissions:{'bakkerij.view':true} };
+  let reads=0, writes=0, saved;
+  const api=loader('app/oliebollenshop/business/actions.ts',{
+    '../../lib/auth/session':{getCurrentProfile:async()=>profile},
+    '../../feestdagen/visibility.server':{getHolidaySelection:async()=>({ids:['oud-en-nieuw']})},
+    '../../productie/documents.server':{ProductionStoreError:class extends Error{}},
+    '../../productie/operationalStore.server':{
+      readOperational:async(key,empty)=>{reads++;assert.equal(key,'oliebollen:b2b:2026');return saved || empty;},
+      saveOperational:async(key,v,next)=>{writes++;saved=next;},
+    },
+  });
+  const cmd={kind:'forecast',rows:[{company:'Filiaal',date:'2026-12-31',round:1,amounts:{naturel:10,rozijnen:0,appelbeignet:0}}]};
+  assert.match((await api.saveRounds(2026,0,cmd)).error,/geen toegang/);assert.equal(reads,0);
+  const url='/feestdagen/oud-en-nieuw/b2b';
+  for(const p of [profile,{active:true,role:'admin',email:'strikpatisserielent@gmail.com'},{active:true,role:'logistiek'},{active:false,role:'manager'}]) assert.equal(auth.canAccessPath(p,url),false);
+  for(const p of [{active:true,role:'manager'},{active:true,role:'bakkerij',email:'strikpatisserie1937@gmail.com'}]) assert.equal(auth.canAccessPath(p,url),true);
+  profile={active:true,role:'bakkerij',email:'bakker@example.invalid',full_name:'Bakker'};
+  assert.equal((await api.saveRounds(2026,0,cmd)).book.revision,1);
+  assert.match((await api.saveRounds(2026,0,cmd)).error,/bijgewerkt/); assert.equal(writes,1);
+});
 test('mixed 5+5 produces 11, charges 10 and never discounts beignets', () => {
   const state = orderState(); const o = state.orders[0];
   assert.equal(o.totalCents, 2640); assert.equal(o.lines.find(l => l.productId === 'rozijnen').quantity, 6);

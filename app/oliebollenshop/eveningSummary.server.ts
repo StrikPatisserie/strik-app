@@ -2,6 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { ProductionStoreError } from '../productie/documents.server';
 import { readOperational, saveOperational } from '../productie/operationalStore.server';
+import { bookKey, emptyBook } from './business/rounds';
 import { eveningMail, eveningPickupDate } from './eveningSummary';
 import { readConfig, readStoreSnapshot, sendShopMail } from './server';
 
@@ -14,8 +15,8 @@ export async function sendEveningSummary(now = new Date()) {
   let job = await readOperational<SummaryJob | null>(key, null);
   if (!job) {
     const year = Number(date.slice(0, 4));
-    const [states, config] = await Promise.all([readStoreSnapshot(year), readConfig(year)]);
-    const snapshot: SummaryJob = { id: randomUUID(), revision: 1, status: 'pending', ...eveningMail(states, config.products, date, now) };
+    const [states, config, business] = await Promise.all([readStoreSnapshot(year), readConfig(year), readOperational(bookKey(year), emptyBook())]);
+    const snapshot: SummaryJob = { id: randomUUID(), revision: 1, status: 'pending', ...eveningMail(states, config.products, date, now, business.rounds) };
     try { await saveOperational(key, 0, snapshot, null); job = snapshot; }
     catch (error) {
       if (!(error instanceof ProductionStoreError) || error.status !== 409) throw error;
