@@ -32,14 +32,22 @@ test('online and store edits preserve identity and recompute paid/free quantitie
 test('moving an order to another day changes reservations, change mail and reminder day; extra stock stays on its own day', () => {
  const s=initial('online'); delete s.orders[0].pickupDate;
  const date='2026-12-29', old='2026-12-31';
- const moved=update(s,m.emptyStore(2026,'heyendaal'),{...input,pickupDate:date},true);
+ const moved=update(s,m.emptyStore(2026,'heyendaal'),{...input,pickupDate:date,slot:'after12'},true);
  assert.equal(m.storeForDate(moved.source,old).orders.filter(o=>!o.movedTo).length,0);
  assert.equal(m.storeForDate(moved.target,date).orders.length,1);
  assert(mail.changeMail(moved.order,moved.target).html.includes('29 december 2026'));
- assert.equal(update(moved.target).order.pickupDate,date);
+ assert.equal(update(moved.target,moved.target,{...input,slot:'after12',name:'Andere naam'}).order.pickupDate,date);
  const stock=m.applyCommand(moved.target,{kind:'extra',pickupDate:date,revision:moved.target.revision,quantities:{naturel:30}},config,randomUUID(),'2026-12-20T12:00:00Z','Test');
  assert.equal(m.storeForDate(stock,date).extra.naturel,30);
  assert.equal(m.storeForDate(stock,old).extra.naturel,undefined);
+});
+test('editing older afternoon orders preserves the agreed slot only on the original pickup day', () => {
+ const source = initial('online'); const order = source.orders[0];
+ order.pickupDate='2026-12-28';
+ const edited = update(source,source,{...input,name:'Nieuwe naam'});
+ assert.equal(edited.order.pickupHours,'Tussen 14:00 en 16:30');
+ assert.throws(() => update(source,source,{...input,pickupDate:'2026-12-29'}), /tijdvak/);
+ assert.equal(update(source,source,{...input,slot:'after12'}).order.pickupHours,'Vanaf 12:00 tot 16:30');
 });
 test('store move updates both lists, preserves receipt, and moving back creates one active order',()=>{
  const s=initial('online'), first=update(s,m.emptyStore(2026,'heyendaal'));

@@ -1,7 +1,7 @@
 import { editOrder, sendOrderChange } from '../../../oliebollenshop/edits.server';
 import { getCurrentProfile } from '../../../lib/auth/session';
 import { canManageShop, orderEntryStores, shopStores } from '../../../oliebollenshop/access';
-import { applyCommand, pickupDateOf, configurationProblems, normalizeConfig, normalizeInput, ShopError, validStore, validYear, yearNow, type Command } from '../../../oliebollenshop/model';
+import { applyCommand, pickupDateOf, PREVIOUS_EARLY_AFTERNOON_SLOTS, configurationProblems, normalizeConfig, normalizeInput, ShopError, validStore, validYear, yearNow, type Command } from '../../../oliebollenshop/model';
 import { createOrder, errorResponse, inputFingerprint, json, mutateStore, readConfig, readStore, requestBody, saveConfig, sendOrderConfirmation } from '../../../oliebollenshop/server';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
         if (configurationProblems(config).length) throw new ShopError('Vul eerst de producten, prijzen en afhaalgegevens in.');
         if (body.configRevision !== undefined && body.configRevision !== config.revision) throw new ShopError('De prijzen zijn intussen veranderd. Vernieuw de pagina en controleer de bestelling.', 409);
       }
-      const input = normalizeInput(body.order, snapshot, false);
+      const input = normalizeInput(body.order, snapshot, false, existing ? PREVIOUS_EARLY_AFTERNOON_SLOTS : []);
       if (existing && existing.fingerprint !== inputFingerprint(input, store, year)) throw new ShopError('Deze verzendpoging hoort bij andere gegevens.', 409);
       const order = existing || await createOrder(config, store, input, id, 'winkel', profile.id, actor);
       let mailStatus: string = order.mailStatus;

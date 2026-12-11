@@ -78,7 +78,8 @@ test('reminders are due three hours before each pickup slot, never the evening b
 test('early pickup slots, cutoff, reminders and collection follow the selected date', () => {
   for (const date of m.pickupDates(2026)) {
     const early = !date.endsWith('31');
-    assert.equal(m.slotsForDate(date).length, early ? 3 : 4);
+    assert.deepEqual(Array.from(m.slotsForDate(date), slot => slot.id), early ? ['10-12', 'after12'] : ['08-10', '10-12', '12-14', 'after14']);
+    assert.equal(m.pickupDateLabel(date).includes('Oudjaarsdag'), !early);
     const cutoff = Date.parse(date + 'T20:00:00+01:00') - 86400000;
     assert(m.beforePickupCutoff(date, new Date(cutoff - 1)));
     assert(!m.beforePickupCutoff(date, new Date(cutoff)));
@@ -93,6 +94,19 @@ test('early pickup slots, cutoff, reminders and collection follow the selected d
   assert.throws(() => m.normalizeInput({ ...dated, pickupDate:'2026-12-27' }, config, true), /afhaaldag/);
 });
 
+test('early afternoon order, receipt and reminder use noon; legacy 14:00 reminders keep their time', () => {
+  const date = '2026-12-29';
+  const base = loader('app/oliebollenshop/edits.ts').orderInput(state().orders[0]);
+  const input = m.normalizeInput({ ...base, pickupDate:date, slot:'after12' }, config, true);
+  const saved = m.addOrder(m.emptyStore(2026,'lent'), input, config, {id:randomUUID(),mailId:randomUUID(),fingerprint:'test',source:'online',actor:'Test',at:'2026-12-12T10:00:00Z'});
+  const o = saved.orders[0];
+  assert.equal(o.pickupHours, 'Vanaf 12:00 tot 16:30');
+  assert(mail.orderMail(o,saved).html.includes(o.pickupHours));
+  assert.equal(rules.reminderDueAt(o,2026).toISOString(), date+'T08:00:00.000Z');
+  assert.equal(rules.reminderDueAt({...o, slot:'after14'},2026).toISOString(), date+'T10:00:00.000Z');
+  for (const slot of ['08-10','12-14','after14']) assert.throws(() => m.normalizeInput({...input,slot},config,true), /tijdvak/);
+  assert.throws(() => m.normalizeInput({...input,pickupDate:'2026-12-31'},config,true), /tijdvak/);
+});
 test('evening email uses the following pickup day, across both channels, with physical units and zero shops', async () => {
   const overview = loader('app/oliebollenshop/eveningSummary.ts');
   for (const day of [28,29,30]) {

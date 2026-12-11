@@ -4,8 +4,10 @@ const SHOP_NAMES: Record<string, string> = { ziekerstraat: 'Ziekerstraat', heyen
 export const SHOPS = LETTERSHOP_SHOPS.map(shop => ({ ...shop, name: `Strik ${SHOP_NAMES[shop.id]}` }));
 export const SLOTS = [
   { id: '08-10', label: 'Tussen 08:00 en 10:00' }, { id: '10-12', label: 'Tussen 10:00 en 12:00' },
+  { id: 'after12', label: 'Vanaf 12:00 tot 16:30' },
   { id: '12-14', label: 'Tussen 12:00 en 14:00' }, { id: 'after14', label: 'Tussen 14:00 en 16:30' },
 ] as const;
+export const PREVIOUS_EARLY_AFTERNOON_SLOTS: readonly string[] = ['12-14', 'after14'];
 export const PREFERRED_PICKUP_SLOT = 'after14';
 export const PICKUP_COMMITMENT_VERSION = 'pickup-and-payment-v1';
 export const PICKUP_COMMITMENT_TEXT = 'Ik haal deze bestelling op de gekozen afhaaldag op en betaal in de winkel. Kan ik niet komen, dan annuleer ik via de bevestigingsmail.';
@@ -45,11 +47,18 @@ export function pickupDates(year: number) {
 export function pickupDateOf(order: { pickupDate?: string }, year: number) {
   return order.pickupDate === undefined ? `${year}-12-31` : order.pickupDate;
 }
-export function pickupDateLabel(date: string) {
-  return new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Amsterdam' }).format(new Date(date + 'T12:00:00+01:00'));
+export function isNewYearsEve(date: string) {
+  return date.endsWith('-12-31');
 }
-export function slotsForDate(date: string) {
-  return date.endsWith('-12-31') ? SLOTS : SLOTS.filter(slot => slot.id !== '08-10');
+export function pickupDateLabel(date: string, withYear = true) {
+  const label = new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'long', year: withYear ? 'numeric' : undefined, timeZone: 'Europe/Amsterdam' }).format(new Date(date + 'T12:00:00+01:00'));
+  return isNewYearsEve(date) ? `${label} · Oudjaarsdag` : label;
+}
+export function slotsForDate(date: string, retainedSlots: readonly string[] = []) {
+  if (!date) return [];
+  if (isNewYearsEve(date)) return SLOTS.filter(slot => slot.id !== 'after12');
+  return SLOTS.filter(slot => slot.id === '10-12' || slot.id === 'after12' ||
+    (PREVIOUS_EARLY_AFTERNOON_SLOTS.includes(slot.id) && retainedSlots.includes(slot.id)));
 }
 export function beforePickupCutoff(date: string, now = new Date()) {
   // All pickup dates are in December, when Amsterdam is UTC+1.
@@ -99,7 +108,7 @@ export function normalizeConfig(raw: unknown, year: number): ShopConfig {
   if (result.enabled && configurationProblems(result).length) throw new ShopError(configurationProblems(result).join(' '));
   return result;
 }
-export function normalizeInput(raw: unknown, config: ShopConfig, requireEmail: boolean): OrderInput {
+export function normalizeInput(raw: unknown, config: ShopConfig, requireEmail: boolean, retainedSlots: readonly string[] = []): OrderInput {
   if (!raw || typeof raw !== 'object') throw new ShopError('Controleer de bestelling.');
   const r = raw as OrderInput;
   if (typeof r.name !== 'string' || r.name.trim().length < 2 || r.name.length > 120) throw new ShopError('Vul je naam in.');
@@ -107,7 +116,7 @@ export function normalizeInput(raw: unknown, config: ShopConfig, requireEmail: b
   if (typeof r.email !== 'string' || r.email.length > 254 || ((requireEmail || r.email) && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(r.email))) throw new ShopError('Vul een geldig e-mailadres in.');
   const pickupDate = pickupDateOf(r, config.year);
   if (!pickupDates(config.year).includes(pickupDate)) throw new ShopError('Kies een geldige afhaaldag.');
-  if (!slotsForDate(pickupDate).some(s => s.id === r.slot)) throw new ShopError('Kies een afhaaltijdvak.');
+  if (!slotsForDate(pickupDate, retainedSlots).some(s => s.id === r.slot)) throw new ShopError('Kies een afhaaltijdvak.');
   const quantities = normalizeQuantities(r.quantities, config.products.filter(p => p.active), false);
   if (Object.values(quantities).reduce((a, b) => a + b, 0) > 999) throw new ShopError('Neem voor meer dan 999 stuks contact op met de winkel.');
   for (const id of Object.keys(quantities)) if (config.products.find(p => p.id === id)?.priceCents === null) throw new ShopError('De prijs van dit product is nog niet ingesteld.');

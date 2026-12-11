@@ -1,4 +1,4 @@
-import { beforePickupCutoff, pickupDateOf, normalizeInput, PICKUP_COMMITMENT_VERSION, ShopError, takingOrders, validStore, yearNow } from '../../../oliebollenshop/model';
+import { beforePickupCutoff, pickupDateOf, PREVIOUS_EARLY_AFTERNOON_SLOTS, normalizeInput, PICKUP_COMMITMENT_VERSION, ShopError, takingOrders, validStore, yearNow } from '../../../oliebollenshop/model';
 import { createOrder, errorResponse, inputFingerprint, json, mailConfigured, rateLimit, readConfig, readStore, requestBody, sendOrderConfirmation } from '../../../oliebollenshop/server';
 export const runtime = 'nodejs';
 export async function POST(request: Request) {
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
         const line = existing.lines.find(l => l.productId === p.id);
         return line ? { ...p, active: true, priceCents: line.priceCents } : p;
       }) };
-      const input = normalizeInput(body.order, historical, true);
+      const input = normalizeInput(body.order, historical, true, PREVIOUS_EARLY_AFTERNOON_SLOTS);
       if (existing.fingerprint !== inputFingerprint(input, store, config.year)) throw new ShopError('Deze verzendpoging hoort bij andere gegevens.', 409);
       let mailStatus: string = existing.mailStatus;
       try { mailStatus = await sendOrderConfirmation(config.year, store, existing.id); } catch { /* Receipt is still recoverable. */ }

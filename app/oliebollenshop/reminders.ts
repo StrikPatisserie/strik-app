@@ -3,7 +3,7 @@ import { localDate, pickupDateOf, pickupDates, type Order } from './model';
 export const REMINDER_HOURS_BEFORE = 3;
 // UTC: 05:00–13:55 in the Netherlands, on the pickup day.
 export const REMINDER_CRON = '*/5 4-12 28-31 12 *';
-export const PICKUP_STARTS: Record<string, string> = { '08-10': '08:00', '10-12': '10:00', '12-14': '12:00', after14: '14:00' };
+export const PICKUP_STARTS: Record<string, string> = { '08-10': '08:00', '10-12': '10:00', '12-14': '12:00', after12: '12:00', after14: '14:00' };
 export function pickupStart(order: Pick<Order, 'slot' | 'pickupDate'>, year: number) {
   const time = PICKUP_STARTS[order.slot];
   return time ? new Date(`${pickupDateOf(order, year)}T${time}:00+01:00`) : null;

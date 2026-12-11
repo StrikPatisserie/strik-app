@@ -18,7 +18,7 @@ function demoData(year: number, onlyStore?: string): Data {
   config.products = config.products.map(p => ({ ...p, priceCents: p.id === 'appelbeignet' ? 285 : 150 }));
   let state = emptyStore(year, onlyStore || 'ziekerstraat');
   const names = ['Sam de Vries', 'Robin Jansen', 'Alex Bakker', 'Kim Peters'];
-  names.forEach((name, i) => { state = addOrder(state, { name, phone: '0612345678', email: `klant${i + 1}@voorbeeld.invalid`, quantities: { naturel: i === 0 ? 5 : 10, rozijnen: 5, appelbeignet: 4 }, slot: SLOTS[i].id, bonusProductId: 'naturel' }, config, { id: crypto.randomUUID(), fingerprint: `demo${i}`, mailId: crypto.randomUUID(), source: i % 2 ? 'winkel' : 'online', actor: 'Voorbeeld', at: `${year}-12-29T12:00:00Z` }); });
+  names.forEach((name, i) => { state = addOrder(state, { name, phone: '0612345678', email: `klant${i + 1}@voorbeeld.invalid`, quantities: { naturel: i === 0 ? 5 : 10, rozijnen: 5, appelbeignet: 4 }, slot: slotsForDate(`${year}-12-31`)[i].id, bonusProductId: 'naturel' }, config, { id: crypto.randomUUID(), fingerprint: `demo${i}`, mailId: crypto.randomUUID(), source: i % 2 ? 'winkel' : 'online', actor: 'Voorbeeld', at: `${year}-12-29T12:00:00Z` }); });
   state.extra = { naturel: 100, rozijnen: 100, appelbeignet: 40 };
   return { config, states: onlyStore ? [state] : [state, ...SHOPS.filter(s => s.id !== state.store).map(s => emptyStore(year, s.id))], stores: onlyStore ? [onlyStore] : SHOPS.map(s => s.id), entryStores: SHOPS.map(s => s.id), manager: !onlyStore };
 }
@@ -169,7 +169,7 @@ export default function OrderDesk({ year, initialDate = '', previewOnly = false,
       <div className={styles.listHeading}><h2>Bestellingen</h2><span>Online &amp; in de winkel besteld</span></div>
       <div className={styles.filters}>
         <label className={styles.search}>Klant zoeken<input type="search" value={query} placeholder="Naam, e-mail, telefoon of bestelnummer" onChange={e => { setQuery(e.target.value); setShown(60); }} /></label>
-        <label>Tijdvak<select value={slot} onChange={e => { setSlot(e.target.value); setShown(60); }}><option value="">Alle tijdvakken</option>{slotsForDate(date).map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
+        <label>Tijdvak<select value={slot} onChange={e => { setSlot(e.target.value); setShown(60); }}><option value="">Alle tijdvakken</option>{slotsForDate(date, storeOrders.map(order => order.slot)).map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
       </div>
       <div className={styles.statusTabs} role="group" aria-label="Status">
         {[{ id: 'open', label: 'Nog afhalen', count: activeOrders.length }, { id: 'collected', label: 'Meegegeven', count: collectedOrders.length }, { id: '', label: 'Alles', count: storeOrders.length }, ...(cancelledOrders.length ? [{ id: 'cancelled', label: 'Geannuleerd', count: cancelledOrders.length }] : [])].map(s => <button key={s.id} type="button" aria-pressed={status === s.id} onClick={() => { setStatus(s.id); setShown(60); }}>{s.label}<span>{s.count}</span></button>)}

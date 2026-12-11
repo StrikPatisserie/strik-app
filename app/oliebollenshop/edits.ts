@@ -17,7 +17,10 @@ export function editedStates(source: StoreState, target: StoreState, orderId: st
   if (!before) throw new ShopError('Bestelling niet gevonden. Vernieuw de lijst.', 404);
   if (before.status !== 'open') throw new ShopError('Alleen open bestellingen kunnen worden gewijzigd. Zet een verkeerd afgevinkte bestelling eerst terug.');
   if (before.revision !== revision) throw new ShopError('Deze bestelling is intussen gewijzigd. Vernieuw en controleer de gegevens.', 409);
-  const input = normalizeInput(raw && typeof raw === 'object' ? { pickupDate: before.pickupDate, ...raw } : raw, editConfig(before, config), before.source === 'online');
+  if (!raw || typeof raw !== 'object') throw new ShopError('Controleer de bestelling.');
+  const draft = { pickupDate: before.pickupDate, ...raw };
+  const sameDay = pickupDateOf(draft, config.year) === pickupDateOf(before, config.year);
+  const input = normalizeInput(draft, editConfig(before, config), before.source === 'online', sameDay ? [before.slot] : []);
   if (notify && !input.email) throw new ShopError('Vul een e-mailadres in om een wijzigingsmail te sturen.');
   const moved = target.store !== source.store;
   const comparable = (value: OrderInput) => JSON.stringify([value.name, value.phone, value.email, pickupDateOf(value, config.year), value.slot, value.bonusProductId, Object.entries(value.quantities).sort()]);
