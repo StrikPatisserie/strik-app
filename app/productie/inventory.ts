@@ -1,6 +1,7 @@
 import {addDays,mondayOf,weekNumber,productionUnit,type Item,type PreviewState} from "./planning";
 import type {LogisticsBatch, LogisticsReceiptLine} from "../bakkerij/logistiek/logisticsTypes";
-export type DispatchDay={date:string;importedAt:string;lines:{article:string;description:string;quantity:number;subcodes?:Record<string,number>;subcodeSizes?:Record<string,string>}[];unknownLines:number};
+import { internalShopName } from "../bakkerij/logistiek/receiptDelivery";
+export type DispatchDay={date:string;importedAt:string;lines:{article:string;description:string;quantity:number;subcodes?:Record<string,number>;subcodeSizes?:Record<string,string>;christmasByStore?:Record<string,number>}[];unknownLines:number};
 export type InventoryCount={id:string;itemId:string;unit:string;date:string;quantity:number;who:string;actorId:string;at:string;stockUse?:{taskId:string;countedQuantity:number;quantity:number}};
 export type InventoryLink={itemId:string;article:string;factor:number;leadDays:number;unit:string};
 export type InventoryState={revision:number;counts:InventoryCount[];links:InventoryLink[];actions:string[]};
@@ -72,6 +73,14 @@ export function dispatchDay(batch:LogisticsBatch, sizeFor?: (article:string, des
    if(!article||!Number.isFinite(value)||Math.abs(value)>1000000){unknownLines++;continue;}
    const previous = lines.get(article);
    const total = previous ?? { article, description: "", quantity: 0 };
+   if (article === "10829" && batch.date >= "2026-11-16" && batch.date <= "2026-12-31") {
+     // Sint and Kerst share this SKU, sometimes even within the same day's report.
+     total.christmasByStore ??= {};
+     if (/kerst/i.test(line.description)) {
+       const destination = internalShopName(receipt.customer) ?? "Overige leveringen";
+       total.christmasByStore[destination] = round((total.christmasByStore[destination] ?? 0) + value);
+     }
+   }
    // Bake-it prints article.subcode. The PDF importer keeps the suffix in the note.
    const printed = line.articleNumber?.trim().toUpperCase().match(/^([A-Z0-9]+)\.([A-Z0-9]{1,8})$/);
    const noted = line.note?.match(/\bsubcode\s*[:#-]?\s*([A-Z0-9]{1,8})\b/i)?.[1].toUpperCase();

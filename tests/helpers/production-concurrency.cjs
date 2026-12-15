@@ -10,6 +10,7 @@ function compile(file, imports) {
 }
 const changes = compile('app/productie/concurrentChanges.ts', {});
 const pure = {
+    '../bakkerij/logistiek/receiptDelivery': compile('app/bakkerij/logistiek/receiptDelivery.ts', {}),
     './batchOutputs': compile('app/productie/batchOutputs.ts', {}),
     './planningDepartments': compile('app/productie/planningDepartments.ts', {}),
 };

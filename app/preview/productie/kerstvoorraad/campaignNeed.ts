@@ -9,6 +9,14 @@ export const CAMPAIGN_START = "2026-11-16";
 export const CAMPAIGN_END = "2026-12-31";
 export const CHRISTMAS_WEEK_START = "2026-12-21";
 export const CHRISTMAS_WEEK_END = "2026-12-27";
+export const ROBIJN_START = "2026-12-07";
+export const isChristmasRobijn = (product: SalesProduct) => product.id === "new-2026-kerst-robijn" && product.cashCode === "10829";
+export function robijnDispatch(day: DispatchDay) {
+  const line = day.lines.find(line => line.article === "10829");
+  if (!line || day.date < ROBIJN_START) return { date: day.date, total: 0, stores: {} };
+  const stores = line.christmasByStore;
+  return { date: day.date, total: stores ? Object.values(stores).reduce((sum, quantity) => sum + quantity, 0) : null, stores };
+}
 export type CampaignReceipts = { mode: "example" | "live"; available: boolean; days: DispatchDay[]; checkedAt?: string; error?: string };
 export type RemainingNeed = { remaining: number | null; issued: number | null; through: string | null; note: string; provisional?: boolean; missingDays?: number; unresolvedLines?: number; assortedIssued?: number };
 
@@ -38,7 +46,7 @@ export function dispatchPaceAlert(season: number | null, christmas: number | nul
   if (difference < 10 || difference * 100 < expected * 10) return null;
   return { kind: "pace" as const, through, expected, difference };
 }
-export type CampaignWindow = { through: string | null; problem: string | null; quantities: Map<string, number>; unsplitArticles?: Set<string>; cakeVariants?: Map<string, Map<string, string | undefined>>; missingDays?: number; unresolvedLines?: number; assortedQuantities?: Map<string, number> };
+export type CampaignWindow = { through: string | null; problem: string | null; quantities: Map<string, number>; unsplitArticles?: Set<string>; cakeVariants?: Map<string, Map<string, string | undefined>>; missingDays?: number; unresolvedLines?: number; assortedQuantities?: Map<string, number>; christmasRobijn?: number | null };
 export function todayInAmsterdam() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
@@ -48,6 +56,8 @@ export function validCampaignDays(value: unknown): value is DispatchDay[] {
     if (!day || typeof day.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day.date) || typeof day.importedAt !== "string" || !Number.isFinite(Date.parse(day.importedAt)) || !Number.isInteger(day.unknownLines) || day.unknownLines < 0 || !Array.isArray(day.lines)) return false;
     try { if (addDays(day.date, 0) !== day.date) return false; } catch { return false; }
     return day.lines.every((line: DispatchDay["lines"][number]) => typeof line.article === "string" && typeof line.description === "string" && Number.isFinite(line.quantity) && Math.abs(line.quantity) <= 1e6
+      && (line.christmasByStore === undefined || line.christmasByStore !== null && typeof line.christmasByStore === "object" && !Array.isArray(line.christmasByStore)
+        && Object.values(line.christmasByStore).every(amount => Number.isFinite(amount) && Math.abs(amount) <= 1e6))
       && (line.subcodes === undefined || line.subcodes !== null && typeof line.subcodes === "object" && !Array.isArray(line.subcodes)
         && Object.entries(line.subcodes).every(([code, value]) => /^[A-Z0-9]{1,8}$/.test(code) && Number.isFinite(value)))
       && (line.subcodeSizes === undefined || line.subcodeSizes !== null && typeof line.subcodeSizes === "object" && !Array.isArray(line.subcodeSizes)
@@ -106,7 +116,11 @@ export function summedDispatchWindow(days: DispatchDay[], through: string, missi
     assortedQuantities.set(article, quantity);
     quantities.set(article, (quantities.get(article) ?? 0) + quantity);
   });
-  return { through, problem: null, quantities, unsplitArticles, cakeVariants, missingDays: missing, assortedQuantities, unresolvedLines: days.reduce((total, day) => total + day.unknownLines, 0) };
+  const christmasRobijn = days.reduce<number | null>((sum, day) => {
+    const { total } = robijnDispatch(day);
+    return sum === null || total === null ? null : sum + total;
+  }, 0);
+  return { through, problem: null, quantities, unsplitArticles, cakeVariants, missingDays: missing, assortedQuantities, christmasRobijn, unresolvedLines: days.reduce((total, day) => total + day.unknownLines, 0) };
 }
 
 /** Remaining dispatch demand, not a stock balance. Today's requirement is
@@ -137,7 +151,8 @@ export function remainingNeed(product: SalesProduct, forecast: number | null, re
   }
   if (articles.includes(ASSORTED_ARTICLE)) return unknown("Verdeling gesorteerd controleren");
   const unitsPerDispatch = product.dispatchUnitsPerPack ?? product.unitsPerSale ?? 1;
-  const issued = Math.round(articles.reduce((total, code) => total + (window.quantities.get(code) ?? 0) * unitsPerDispatch, 0) * 1e6) / 1e6;
+  const issued = isChristmasRobijn(product) ? window.christmasRobijn : Math.round(articles.reduce((total, code) => total + (window.quantities.get(code) ?? 0) * unitsPerDispatch, 0) * 1e6) / 1e6;
+  if (issued == null) return unknown("Verdeling Sint en Kerst op de bon controleren");
   const remaining = Math.max(0, Math.ceil(Math.round((forecast - issued) * 1e6) / 1e6));
   const assortedIssued = articles.reduce((total, article) => total + (window.assortedQuantities?.get(article) ?? 0), 0);
   const provisional = !!window.missingDays || !!window.unresolvedLines || assortedIssued !== 0;

@@ -3,9 +3,15 @@ import type { LogisticsReceipt } from "./logisticsTypes";
 const addressLabel = /\b(?:afleveradres|bezorgadres|leveradres)\s*[:;]/i;
 
 /** A place name inside an external customer's name is not a Strik shop. */
-export function isInternalShopCustomer(customer: string) {
+export function internalShopName(customer: string) {
   const name = customer.toLowerCase().replace(/\s+/g, " ").trim();
-  return /^(?:(?:strik(?: patisserie)?|winkel|filiaal|ijs)\s+)*(?:heyendaalseweg|heyendaal|daalseweg|ziekerstraat|lent)$/.test(name);
+  const match = /^(?:(?:strik(?: patisserie)?|winkel|filiaal|ijs)\s+)*(heyendaal(?:seweg)?|daalseweg|ziekerstraat|lent)$/.exec(name);
+  if (!match) return null;
+  return match[1].startsWith("heyendaal") ? "Heyendaal" : match[1][0].toUpperCase() + match[1].slice(1);
+}
+
+export function isInternalShopCustomer(customer: string) {
+  return internalShopName(customer) !== null;
 }
 
 function correctLegacyShopClassification(receipt: LogisticsReceipt): LogisticsReceipt {

@@ -14,7 +14,7 @@ import { normalizePetitProducts } from "./petitProducts";
 import { alsoInChristmasAssortment, cheesecakeSalesInPieces, christmasCakeVariant, hiddenStockProduct } from "./christmasCakes";
 import { compareStockProducts } from "./productOrder";
 import { combineKruidcakes, combinePetitFours, combineWholeCakes, includeInStockOverview, normalizeStockCategories, salesVolume, stockCategories } from "./assortment";
-import { campaignWindow, dispatchPaceAlert, exampleCampaignReceipts, remainingNeed, todayInAmsterdam, validCampaignDays, type CampaignReceipts, type CampaignWindow, type RemainingNeed } from "./campaignNeed";
+import { campaignWindow, dispatchPaceAlert, exampleCampaignReceipts, isChristmasRobijn, ROBIJN_START, robijnDispatch, remainingNeed, todayInAmsterdam, validCampaignDays, type CampaignReceipts, type CampaignWindow, type RemainingNeed } from "./campaignNeed";
 import { exampleProduction, productInventory, type ProductionReading, type StockRow, type StockOverview } from "./productionOverview";
 import { allocateAssortedSales } from "./assortedPastries";
 import { combineLargeFlans } from "./flanVariants";
@@ -100,7 +100,8 @@ function OrderedArticleList({ title, items, children }: { title: string; items: 
   </details>;
 }
 
-function ProductDetails({ row, source, recipes, growth, shared, onSave, onCount, onClose }: {
+function ProductDetails({ row, source, receipts, today, recipes, growth, shared, onSave, onCount, onClose }: {
+  receipts: CampaignReceipts; today: string;
   row: OverviewRow; source: ProductionReading; recipes: DemoRecipe[]; growth: number;
   shared: boolean; onSave: (choice: ProductChoice, previous: ProductChoice) => Promise<void>; onCount: () => void; onClose: () => void;
 }) {
@@ -179,6 +180,13 @@ function ProductDetails({ row, source, recipes, growth, shared, onSave, onCount,
         <div><span>Op voorraad</span><b>{number(row.bakery.balance)}</b><small>{row.bakery.count ? `${number(row.bakery.countedQuantity)} ${row.currentProduct.quantityLabel || "stuks"} geteld op ${dateLabel(row.bakery.count.date)}` : "Nog niet geteld"}</small></div>
         <div><span>Nog te maken</span><b>{row.bakery.provisional && row.bakery.toMake !== null ? "ca. " : ""}{number(row.bakery.toMake)}</b><small>{row.bakery.toMake === null ? row.bakery.note : `${number(row.bakery.need.remaining)} nog te leveren − ${number(row.bakery.balance)} op voorraad`}</small></div>
       </section>
+      {isChristmasRobijn(row.currentProduct) && <details className={s.countRegister}>
+        <summary>Uitleveringen per dag en winkel</summary>
+        {receipts.available ? <ul>{receipts.days.filter(day => day.date >= ROBIJN_START && day.date <= today).map(robijnDispatch).reverse().map(day =>
+          <li key={day.date}><time dateTime={day.date}>{dateLabel(day.date)}</time>
+            <small>{day.stores ? Object.entries(day.stores).map(([name, amount]) => `${name} ${number(amount)}`).join(" · ") : "Bonregels controleren"}</small>
+            <strong>{number(day.total)}</strong></li>)}</ul> : <p>Bonnen niet bereikbaar.</p>}
+      </details>}
       {row.stock?.latest && <p className={s.small}>Laatst gemaakt op {dateLabel(row.stock.latest.date)} · {number(row.stock.latest.quantity)} {row.stock.unit}</p>}
       <button type="button" className={s.secondary} onClick={onCount}><Icon name="stock" size={18} />Voorraad tellen</button>
       {row.product.members && <details className={s.recipeBox}><summary>{row.product.members.length} samengevoegde varianten</summary><div className={s.variantList}>{row.product.members.map(member => <div key={member.id}><span>{member.name}<small>Cash-it {member.cashCode || "onbekend"} · Bake-it {member.bakeCode || "onbekend"}</small></span><b>{member.cash === null && member.bake === null ? "Nog geen verkoop gekoppeld" : number((member.cash ?? 0) + (member.bake ?? 0))}</b></div>)}</div></details>}
@@ -476,7 +484,7 @@ export default function ChristmasStockPreview({
     const signals = new Map<string, NonNullable<ReturnType<typeof orderSignal>>>();
     for (const row of active) {
       const quantity = quantities.get(row.product.id);
-      const signal = orderSignal(quantity?.amount ?? null, row.week52, row.choice.adjustment?.totalOnly ? row.projection : null);
+      const signal = orderSignal(quantity?.amount ?? null, row.week52, row.choice.adjustment?.totalOnly || isChristmasRobijn(row.currentProduct) ? row.projection : null);
       if (signal) signals.set(row.product.id, signal);
     }
     return { quantities, other, review, signals };
@@ -702,7 +710,7 @@ export default function ChristmasStockPreview({
       <TotalProductionEditor key={selected.product.id} row={selected} growth={growth} onClose={() => setProductId(null)}
         onSave={async (choice, previous) => { await saveProduct(selected.product.id, choice, previous); setProductId(null); }} />
     </Dialog>}
-    {selected && !selected.choice.adjustment?.totalOnly && <ProductDetails key={selected.product.id} row={selected} source={source} recipes={recipes} growth={growth} shared={shared} onCount={() => { setProductId(null); setCountId(selected.product.id); }} onClose={() => setProductId(null)} onSave={async (choice, previous) => { await saveProduct(selected.product.id, choice, previous); setProductId(null); }} />}
+    {selected && !selected.choice.adjustment?.totalOnly && <ProductDetails key={selected.product.id} row={selected} source={source} receipts={receipts} today={viewDate} recipes={recipes} growth={growth} shared={shared} onCount={() => { setProductId(null); setCountId(selected.product.id); }} onClose={() => setProductId(null)} onSave={async (choice, previous) => { await saveProduct(selected.product.id, choice, previous); setProductId(null); }} />}
     {counting && <StockCountDialog key={counting.product.id} row={counting} today={viewDate} directCountId={stockCounts[counting.product.id]?.id ?? null} onSave={saveCount} onClose={() => setCountId(null)} />}
     {removing && <Dialog title="Product weglaten?" onClose={() => setRemoveId(null)}><div className={s.editor}><p><b>{removing.currentProduct.name}</b></p><p className={s.small}>Dit product verdwijnt uit je kerstvoorraadoverzicht. Je kunt het via het filter ‘Weggelaten’ terugzetten.</p><footer className={s.dialogFooter}><button type="button" className={s.secondary} onClick={() => setRemoveId(null)}>Annuleren</button><button type="button" className={s.primary} disabled={saving} onClick={() => void hideProduct(removing.product.id, true)}>Product weglaten</button></footer></div></Dialog>}
   </main>;

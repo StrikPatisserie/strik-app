@@ -23,7 +23,8 @@ const salesArticles = load('app/preview/productie/kerstvoorraad/salesArticles.ts
 const christmasCakes = load('app/preview/productie/kerstvoorraad/christmasCakes.ts');
 const forecast = load('app/preview/productie/kerstvoorraad/forecast.ts', { ...cakeImports, '../../../productie/recipePlanning': expansion, './salesArticles': salesArticles, './christmasCakes': christmasCakes });
 const examples = load('app/preview/productie/kerstvoorraad/examples.ts', { './forecast': forecast });
-const inventory = load('app/productie/inventory.ts', { './planning': planning });
+const receiptDelivery = load('app/bakkerij/logistiek/receiptDelivery.ts');
+const inventory = load('app/productie/inventory.ts', { './planning': planning, '../bakkerij/logistiek/receiptDelivery': receiptDelivery });
 const variants = load('app/preview/productie/kerstvoorraad/variants.ts');
 const petitProducts = load('app/preview/productie/kerstvoorraad/petitProducts.ts');
 const assortment = load('app/preview/productie/kerstvoorraad/assortment.ts', { './forecast': forecast, './variants': variants, './petitProducts': petitProducts, './christmasCakes': christmasCakes });
@@ -1925,6 +1926,29 @@ test('one batch of small balls for both cakes and one shield batch per marzipan 
 
 const { planningOrders, orderSignal } = load('app/preview/productie/kerstvoorraad/ordered.ts', {
   ...cakeImports, './salesArticles':salesArticles,
+});
+
+test('Kerst Robijn shares 10829 with Sint, but has its own shop dispatch, count and preorder total', () => {
+  const robijn = { ...product('new-2026-kerst-robijn'), name: 'Kerst Robijn', cashCode: '10829' };
+  const line = (description, n) => ({ articleNumber: '10829', description, quantity: String(n) });
+  const receipt = { id: 'one', customer: 'Heyendaalseweg', lines: [line('Sint Robijn', 8), line('Sint Robijn kerst versie', 6)] };
+  const batch = { date: '2026-12-09', importedAt: '2026-12-09T08:00:00Z', status: 'definitief', receipts: [
+    receipt, receipt, { id: 'two', customer: 'Lent', lines: [line('Kerst Robijn', 3)] },
+  ] };
+  const original = inventory.dispatchDay(batch);
+  const corrected = inventory.dispatchDay({ ...batch, importedAt: '2026-12-09T09:00:00Z',
+    receipts: [...batch.receipts, { id: 'three', customer: 'Lent', lines: [line('Kerst Robijn', 3)] }] });
+  const receipts = campaignReceipts([original, corrected]);
+  const detail = campaign.robijnDispatch(corrected);
+  assert.deepEqual({ ...detail.stores }, { Heyendaal: 6, Lent: 6 });
+  assert.equal(detail.total, 12);
+  assert.equal(campaign.remainingNeed(robijn, 450, receipts, '2026-12-16').issued, 12);
+  const count = { quantity: 475, date: '2026-12-15', productKey: bakery.countProductKey(robijn) };
+  const balance = bakery.bakeryBalance(robijn, 450, '2026-12-15', null, count,
+    through => campaign.remainingNeed(robijn, 450, receipts, planning.addDays(through, 1)));
+  assert.equal(balance.balance, 475);
+  assert.equal(balance.toMake, 0);
+  assert.equal(planningOrders([robijn], { items: [{ code:'10829', name:'Kerst Robijn', total:5 }] }).quantities.get(robijn.id).amount, 5);
 });
 
 test('24 December orders reconcile sizes and mixed packs independently of dispatch and stock', () => {
