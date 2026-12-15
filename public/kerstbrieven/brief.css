@@ -1,0 +1,79 @@
+@font-face {
+  font-family: Gotham;
+  src: url("/fonts/GothamLight.otf") format("opentype");
+}
+@font-face {
+  font-family: Gotham;
+  font-weight: 600;
+  src: url("/fonts/GothamMedium.otf") format("opentype");
+}
+@font-face {
+  font-family: Butterscotch;
+  src: url("/fonts/Butterscotch.woff2") format("woff2");
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #e9eee7;
+  color: #292a27;
+  font: 11pt/1.6 Gotham, Arial, sans-serif;
+}
+.letter {
+  max-width: 210mm;
+  min-height: 297mm;
+  margin: 18px auto;
+  padding: 17mm 24mm 22mm;
+  background: white;
+  box-shadow: 0 2px 18px #25372820;
+  overflow-wrap: anywhere;
+}
+header { display: flex; align-items: center; gap: 5mm; margin-bottom: 11mm; break-after: avoid; }
+.logo { display: block; width: 23mm; height: auto; margin-left: -3mm; }
+.rule { flex: 1; border-top: 1pt solid #c3d3bc; }
+.season { font-size: 9pt; font-weight: 600; letter-spacing: .14em; color: #702e42; text-transform: uppercase; }
+p { margin: 0 0 4mm; orphans: 3; widows: 3; }
+.greeting { margin-bottom: 5mm; font: 26pt/1.2 Butterscotch, cursive; color: #254735; break-after: avoid; }
+.ending { break-inside: avoid; }
+footer {
+  display: flex;
+  align-items: center;
+  gap: 5mm;
+  margin: 7mm 0 4mm;
+  break-inside: avoid;
+}
+footer strong { display: block; margin: 1mm 0 1.5mm; color: #702e42; font: normal 31pt/1.2 Butterscotch, cursive; }
+.love { font-weight: 600; font-size: 10pt; }
+.team { display: block; color: #254735; font-size: 9.5pt; }
+.ornament {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 14mm;
+  height: 14mm;
+  border: 1pt solid #a27a8e;
+  border-radius: 50%;
+  background: #edf2eb;
+  transform: rotate(-9deg);
+}
+.ornament::before { content: ""; position: absolute; top: -2mm; width: 3mm; height: 1.6mm; border: 1pt solid #a27a8e; border-radius: 1mm 1mm 0 0; }
+.ornament img { width: 13mm; height: 13mm; }
+@media screen and (max-width: 650px) {
+  .letter { margin: 0; min-height: 100vh; padding: 7vw; }
+  header { gap: 3mm; margin-bottom: 6mm; }
+}
+@page {
+  size: A4;
+  margin: 17mm 24mm 20mm;
+  @top-left { content: " "; }
+  @top-center { content: " "; }
+  @top-right { content: " "; }
+  @bottom-left { content: " "; }
+  @bottom-center { content: " "; }
+  @bottom-right { content: " "; }
+}
+@media print {
+  body, .letter { background: white; }
+  .letter { max-width: none; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

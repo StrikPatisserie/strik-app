@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { christmasLetterPage } from "./christmasLetterPage";
 import type {
   ChristmasLetterCategory,
   ChristmasLetterDraft,
@@ -90,15 +91,6 @@ function MiniIcon({ children }: Readonly<{ children: React.ReactNode }>) {
       {children}
     </span>
   );
-}
-
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
 }
 
 function personalizeTemplate(value: string, name: string) {
@@ -505,45 +497,37 @@ export default function ChristmasLettersPreview() {
     return saved;
   }
 
-  async function printDraft() {
+  async function openLetter(print: boolean) {
     const text = draftText.trim();
     if (!text || !selectedEmployee.id) return;
-
-    const printWindow = window.open("", "_blank", "width=820,height=920");
-    if (!printWindow) {
-      setMessage("Sta pop-ups toe om de brief te printen.");
+    const letterWindow = window.open("", "_blank", "width=820,height=920");
+    if (!letterWindow) {
+      setMessage("Sta pop-ups toe om de kerstbrief te openen.");
       return;
     }
-    printWindow.document.write("<p style='font-family:sans-serif;padding:24px'>Brief voorbereiden…</p>");
 
-    if (selectedEmployee.letterMode === "personal") {
-      const saved = await saveDraft("Definitief");
-      if (!saved) {
-        printWindow.close();
+    if (print && selectedEmployee.letterMode === "personal") {
+      letterWindow.document.body.textContent = "Brief voorbereiden…";
+      if (!await saveDraft("Definitief")) {
+        letterWindow.close();
         return;
       }
     }
-
-    const printableText =
-      selectedEmployee.letterMode === "general"
-        ? personalizeTemplate(text, selectedEmployee.name)
-        : text;
-    const paragraphs = printableText
-      .split(/\n{2,}/)
-      .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>`)
-      .join("");
-    printWindow.document.open();
-    printWindow.document.write(`<!doctype html>
-      <html lang="nl"><head><meta charset="utf-8"><title>Kerstbrief ${escapeHtml(selectedEmployee.name)} ${year}</title>
-      <style>
-        @page { size: A4; margin: 24mm 23mm; }
-        body { margin: 0; color: #2f2823; font-family: Georgia, 'Times New Roman', serif; font-size: 11.5pt; line-height: 1.55; }
-        p { margin: 0 0 12pt; }
-      </style></head><body>${paragraphs}
-      <script>window.addEventListener('load', function(){ window.focus(); window.print(); });<\/script>
-      </body></html>`);
-    printWindow.document.close();
-    setShowPrintConfirmation(true);
+    if (letterWindow.closed) return;
+    const content = selectedEmployee.letterMode === "general" ? personalizeTemplate(text, selectedEmployee.name) : text;
+    const doc = letterWindow.document;
+    doc.open();
+    doc.write(christmasLetterPage(content, selectedEmployee.name, year));
+    if (print) {
+      letterWindow.addEventListener("load", async () => {
+        await doc.fonts.ready;
+        if (letterWindow.closed) return;
+        letterWindow.focus();
+        letterWindow.print();
+        setShowPrintConfirmation(true);
+      }, { once: true });
+    }
+    doc.close();
   }
 
   async function confirmPrinted() {
@@ -1425,11 +1409,11 @@ export default function ChristmasLettersPreview() {
                   </div>
                 )}
                 <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-[#e7e0d8] pt-3">
-                  <button type="button" onClick={() => setActiveTab("concept")} className="rounded-lg border border-[#d9d1c8] px-3 py-2 text-xs font-black text-[#5f554d]">Brief bekijken</button>
+                  <button type="button" onClick={() => void openLetter(false)} disabled={saving || !draftText.trim()} className="rounded-lg border border-[#d9d1c8] px-3 py-2 text-xs font-black text-[#5f554d] disabled:opacity-40">Brief bekijken</button>
                   {selectedEmployee.letterMode === "personal" && (
                     <button type="button" disabled={saving || !draftText.trim()} onClick={() => void saveDraft("Definitief")} className="rounded-lg border border-[#a9c1a4] bg-[#edf3ea] px-3 py-2 text-xs font-black text-[#315239] disabled:opacity-40">Definitief opslaan</button>
                   )}
-                  <button type="button" disabled={saving || !draftText.trim()} onClick={() => void printDraft()} className="rounded-lg bg-[#245c32] px-4 py-2 text-xs font-black text-white disabled:opacity-40">Print brief</button>
+                  <button type="button" disabled={saving || !draftText.trim()} onClick={() => void openLetter(true)} className="rounded-lg bg-[#245c32] px-4 py-2 text-xs font-black text-white disabled:opacity-40">Print brief</button>
                 </div>
               </div>
             )}
