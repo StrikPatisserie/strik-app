@@ -1859,7 +1859,7 @@ test('seasonal cheesecake forecasts convert only the large 2025 Cash-it quantiti
   assert.deepEqual(Array.from(mapped, p => campaign.remainingNeed(p, 100, campaignReceipts([day]), '2026-11-17').issued), [1, 3]);
 });
 
-test('chocolatier counts today once and estimates only uncovered dates with the Christmas-week profile', () => {
+test('chocolatier excludes confirmed orders and rounds up the remaining cakes with the Christmas-week profile', () => {
   const { chocolateDecorations } = load('app/preview/productie/kerstvoorraad/chocolateDecorations.ts', {
     './salesArticles': salesArticles, './campaignNeed': campaign,
     '../../../productie/inventory': inventory, '../../../productie/planning': planning,
@@ -1875,9 +1875,9 @@ test('chocolatier counts today once and estimates only uncovered dates with the 
   const corrected = day('2026-12-15', 7);
   const old = day('2026-12-15', 5, '2026-12-14T19:00:00Z');
   const current = result([day('2026-12-14', 50), old, corrected, corrected]);
-  assert.equal(current.parts[0].confirmed, 7);
-  assert.equal(current.cakes, 90); // 7 + ceil(53 + 9 × 128/39)
-  assert.equal(current.decorations[0].total, 540);
+  assert.equal(current.cakes, 83); // ceil(53 + 9 × 128/39); the 7 ordered cakes are already covered
+  assert.equal(current.decorations[0].total, 498);
+  assert.equal(result([day('2026-12-31', 9)], '2026-12-31').decorations[0].total, 0);
   assert.equal(result([day('2026-12-15', 0)]).cakes, 83);
   assert.equal(result([day('2026-12-15', 0, undefined, 1)]).cakes, 86);
   assert.equal(result([corrected], '2026-12-15', false).cakes, 86);

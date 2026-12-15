@@ -4,29 +4,23 @@ import { CAMPAIGN_START, CAMPAIGN_END, CHRISTMAS_WEEK_START, CHRISTMAS_WEEK_END,
 import { mergeDispatchDays } from "../../../productie/inventory";
 import { addDays } from "../../../productie/planning";
 
-type Cake = { article: string; label: string; smallOnly?: boolean };
-type Decoration = { name: string; perCake: number; approximate?: boolean };
-type Group = { product: string; cakes: Cake[]; decorations: Decoration[] };
+type Decoration = { name: string; perCake: number };
+type Group = { product: string; articles: string[]; smallOnly?: boolean; decorations: Decoration[] };
 type ForecastRow = { product: SalesProduct; currentProduct: SalesProduct; projection: number | null; week52: number | null };
 const one = (name: string): Decoration => ({ name, perCake: 1 });
 
 const groups: Group[] = [
-  { product: "Red Velvet", cakes: [{ article: "20100", label: "Red Velvet", smallOnly: true }],
-    decorations: [one("Chocolade kerstbalstokje")] },
-  { product: "Brownie Salty Caramel", cakes: [{ article: "20102", label: "Brownie", smallOnly: true }],
+  { product: "Red Velvet", articles: ["20100"], smallOnly: true, decorations: [one("Chocolade kerstbalstokje")] },
+  { product: "Brownie Salty Caramel", articles: ["20102"], smallOnly: true,
     decorations: [{ name: "Pure chocoladedriehoek", perCake: 6 }] },
-  { product: "Framboyant", cakes: [{ article: "20101", label: "Framboyant", smallOnly: true }],
+  { product: "Framboyant", articles: ["20101"], smallOnly: true,
     decorations: [one("Chocoladester groot"), one("Chocoladester klein"), one("Ronde chocoladebal klein"), one("Schildje ‘Merry Christmas’")] },
-  { product: "Kerstmarsepeintaarten", cakes: [{ article: "25831", label: "Marsepein chipolata" }, { article: "25832", label: "Marsepein kers/bitterkoek" }],
-    decorations: [one("Chocoladeschild met kerstboompje")] },
-  { product: "Kerstslagroomtaarten", cakes: [{ article: "25830", label: "Kerstslagroomtaart" }],
-    decorations: [one("Chocoladeschild met kaarsje")] },
-  { product: "Nougatinestertaart", cakes: [{ article: "20833", label: "Nougatinestertaart" }],
-    decorations: [one("Chocolade kerstster XL")] },
-  { product: "Kerstcheesecake", cakes: [{ article: "20106", label: "Kerstcheesecake", smallOnly: true }],
-    decorations: [{ name: "Witte chocolade-crunchschots", perCake: 3, approximate: true }] },
-  { product: "Kerstkroon", cakes: [{ article: "20830", label: "Kerstkroon" }],
-    decorations: [{ name: "Melkchocoladerondje zonder opdruk", perCake: 6 }] },
+  { product: "Kerstmarsepeintaarten", articles: ["25831", "25832"], decorations: [one("Chocoladeschild met kerstboompje")] },
+  { product: "Kerstslagroomtaarten", articles: ["25830"], decorations: [one("Chocoladeschild met kaarsje")] },
+  { product: "Nougatinestertaart", articles: ["20833"], decorations: [one("Chocolade kerstster XL")] },
+  { product: "Kerstcheesecake", articles: ["20106"], smallOnly: true,
+    decorations: [{ name: "Witte chocolade-crunchschots", perCake: 3 }] },
+  { product: "Kerstkroon", articles: ["20830"], decorations: [{ name: "Melkchocoladerondje zonder opdruk", perCake: 6 }] },
 ];
 
 function daysBetween(start: string, end: string) {
@@ -56,41 +50,39 @@ export function chocolateDecorations(rows: ForecastRow[], receipts: CampaignRece
     .map(day => ({ day, window: summedDispatchWindow([day], day.date), next: addDays(day.date, 1) }));
 
   function demand(row: ForecastRow) {
-    let confirmed = 0;
     let openPeak = peakDays, openOrdinary = remainingDays - peakDays;
     for (const { day, window, next } of days) {
       const issued = remainingNeed(row.currentProduct, row.projection ?? 0, receipts, next, window).issued;
       // An unresolved line could be this cake. An unconfirmed zero isn't a count.
       if (issued === null || (issued === 0 && day.unknownLines > 0)) continue;
-      confirmed += Math.max(0, issued);
+      // A settled delivery date contributes no further decorating work.
       if (day.date >= CHRISTMAS_WEEK_START && day.date <= CHRISTMAS_WEEK_END) openPeak--;
       else openOrdinary--;
     }
     const peak = peakTarget(row);
-    let estimate: number | null = null;
-    if (openPeak + openOrdinary === 0) estimate = 0;
-    else if (row.projection !== null) {
-      const expected = peak === null
-        ? row.projection * (openPeak + openOrdinary) / seasonLength
-        : peak * openPeak / peakLength + (row.projection - peak) * openOrdinary / (seasonLength - peakLength);
-      estimate = Math.ceil(Math.round(expected * 1e6) / 1e6);
-    }
-    return { confirmed, quantity: estimate === null ? null : confirmed + estimate };
+    if (openPeak + openOrdinary === 0) return 0;
+    if (row.projection === null) return null;
+    const expected = peak === null
+      ? row.projection * (openPeak + openOrdinary) / seasonLength
+      : peak * openPeak / peakLength + (row.projection - peak) * openOrdinary / (seasonLength - peakLength);
+    return Math.max(0, Math.ceil(Math.round(expected * 1e6) / 1e6));
   }
+
   return groups.map(group => {
-    const parts = group.cakes.map(cake => {
-      const variants = rows.filter(row => row.currentProduct.cashCode === cake.article)
-        .map(row => ({ size: forecastCakeSizes(row.currentProduct)[0], ...demand(row) }))
-        .filter(row => !cake.smallOnly || row.size === "6-8")
-        .sort((a, b) => parseInt(a.size || "0") - parseInt(b.size || "0"));
-      const quantity = variants.length && variants.every(row => row.quantity !== null)
-        ? variants.reduce((sum, row) => sum + (row.quantity ?? 0), 0) : null;
-      return { label: cake.label, variants, quantity, confirmed: variants.reduce((sum, row) => sum + row.confirmed, 0) };
-    });
-    const cakes = parts.some(part => part.quantity === null) ? null : parts.reduce((sum, part) => sum + (part.quantity ?? 0), 0);
+    let cakes: number | null = 0;
+    for (const article of group.articles) {
+      const variants = rows.filter(row => row.currentProduct.cashCode === article
+        && (!group.smallOnly || forecastCakeSizes(row.currentProduct)[0] === "6-8"));
+      const quantities = variants.map(demand);
+      if (!quantities.length || quantities.some(quantity => quantity === null)) {
+        cakes = null;
+        break;
+      }
+      cakes += quantities.reduce<number>((sum, quantity) => sum + (quantity ?? 0), 0);
+    }
     return {
-      product: group.product, parts, cakes,
-      decorations: group.decorations.map(item => ({ ...item, total: cakes === null ? null : cakes * item.perCake })),
+      product: group.product, smallOnly: group.smallOnly, cakes,
+      decorations: group.decorations.map(item => ({ name: item.name, total: cakes === null ? null : cakes * item.perCake })),
     };
   });
 }
