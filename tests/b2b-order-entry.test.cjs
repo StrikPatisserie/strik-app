@@ -26,6 +26,7 @@ const letters = load('app/sinterklaas/b2bLetterLines.ts');
 const folderOrderText = load('app/lib/businessFolderOrderText.ts');
 const combinations = load('app/sinterklaas/b2bCombinationLetters.ts', { '../lib/businessFolderOrderText': folderOrderText, './b2bLetterLines': letters });
 const quoteBuilder = load('app/lib/businessFolderQuote.ts', {
+  './businessFolderPayment': load('app/lib/businessFolderPayment.ts'),
   './businessPickupLocations': load('app/lib/businessPickupLocations.ts', { '../lettershop/shops': load('app/lettershop/shops.ts') }),
   'node:crypto': require('node:crypto'),
   '@/app/sint-voor-bedrijven/sintProducts': sint,
@@ -252,6 +253,7 @@ function addPackage(ui, quantity, withLogo=false) {
 
 test('Stafwerk standard folder rows reopen with a logo on the marzipan staff and retain the quoted price once', async () => {
   const quote = quoteBuilder({
+    logoDelivery: "email",
     requestId: 'f1234567-1234-4567-8123-123456789abc', season: 'sint',
     company: 'Voorbeeld Stafwerk', email: 'voorbeeld@example.invalid',
     delivery: { method: 'pickup', momentType: 'date', date: '2026-12-01' },
@@ -404,7 +406,7 @@ test('logos adjust a manually agreed total instead of disappearing into an uncha
 });
 
 function folderQuote(lines) {
-  return quoteBuilder({ requestId:'f1234567-1234-4567-8123-123456789abc',season:'sint',company:'Prijscontrole',contactName:'',email:'prijs@example.invalid',phone:'',wishes:'',consent:false,
+  return quoteBuilder({ logoDelivery:'email', requestId:'f1234567-1234-4567-8123-123456789abc',season:'sint',company:'Prijscontrole',contactName:'',email:'prijs@example.invalid',phone:'',wishes:'',consent:false,
     delivery:{method:'pickup',momentType:'date',date:'2026-11-24'},selection:{lines} });
 }
 

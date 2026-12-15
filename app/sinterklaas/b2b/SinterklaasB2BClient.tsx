@@ -13,7 +13,7 @@ import { parseLetterGroup, groupLetterSummary, groupLetterTotals, letterGroupMat
 import B2BProductText from "./B2BProductText";
 import B2BEntryHelp from "./B2BEntryHelp";
 import B2BInvoice from "./B2BInvoice";
-import { b2bNeedsStorePayment, b2bStorePayment, b2bNeedsEntry, b2bNeedsInvoice, b2bPaymentLabel, b2bPaymentHint } from "./handling";
+import { b2bNeedsStorePayment, b2bStorePayment, b2bEntrySource, b2bNeedsEntry, b2bNeedsInvoice, b2bPaymentLabel, b2bPaymentHint } from "./handling";
 import B2BConfirmationDialog, { canMailQuotation, customerConfirmationSent, customerConfirmationNeedsUpdate, customerQuotationSent, shouldOfferCustomerConfirmation } from "./B2BConfirmationDialog";
 import B2BApprovalDialog from "./B2BApprovalDialog";
 import B2BProductionTotals from "./B2BProductionTotals";
@@ -457,7 +457,7 @@ function parseOrderText(value: string, preservePrices = false): { productLines: 
       quantity: Number(match[1]),
       unitPriceEx: decimalInput(moneyNumber(match[3])),
       manualPrice: true,
-      withLogo: Boolean(catalogMatch?.withLogo || / · eigen logo$/i.test(match[2])),
+      withLogo: Boolean(match[4] || catalogMatch?.withLogo || / · eigen logo$/i.test(match[2])),
       logoUnitPriceEx: match[4] ? decimalInput(moneyNumber(match[4])) : / · eigen logo$/i.test(match[2]) ? decimalInput(productLogoPrice(false)) : undefined,
       letterChocolate: catalogMatch && "letterChocolate" in catalogMatch ? catalogMatch.letterChocolate : "",
       packageLetter: catalogMatch && "packageLetter" in catalogMatch ? catalogMatch.packageLetter : "",
@@ -906,6 +906,7 @@ function updateOrderList(
 ) {
   const previous=orders.find(order=>order.id===nextOrder.id);
   const updated={...nextOrder,
+    invoiceViaApp:nextOrder.invoiceViaApp??previous?.invoiceViaApp,
     logoAttachmentCount:nextOrder.logoAttachmentCount??previous?.logoAttachmentCount,
     logoPrintComplete:nextOrder.logoPrintComplete??previous?.logoPrintComplete,
   };
@@ -1863,6 +1864,18 @@ function B2BOrderEditor({ order, season, seasonYear, onClose, onSaved }: Readonl
   </>;
 }
 
+function orderedLogoQuantity(order: SinterklaasB2BOrder, products: B2BProductLine[]) {
+  const hasLooseLetters = order.letterLines.some(line => !b2bLetterInPackage(line));
+  const letterCount = b2bLetterTotal(order.letterLines.filter(line => b2bLetterHasLogo(order, line)));
+  const productCount = products.reduce((sum, line) => {
+    const isLetterPrice = line.productId === "chocoladeletter" || line.productId === "chocolade-vormletter";
+    if (!line.withLogo || (hasLooseLetters && isLetterPrice)) return sum;
+    return sum + line.quantity;
+  }, 0);
+  const count = letterCount + productCount;
+  return count || (logoOrderRequested(order) ? null : 0);
+}
+
 function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryConfirmation, onCustomerConfirmation, onQuotation, onApprove, onLogoCount, onEntryHelp, onInvoice }: Readonly<{
   order: SinterklaasB2BOrder;
   updatingId: string;
@@ -1894,6 +1907,7 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
     ? order.sourceDeliveryDate ? "Historische notatie" : order.deliveryDate ? "Datum controleren" : "Nog af te spreken"
     : order.deliveryWindowType === "date" ? "Vaste datum" : order.deliveryWindowType === "week" ? "Leverweek" : "Gewenste periode";
   const warnings = orderWarnings(order);
+  const entrySource = b2bEntrySource(order);
   const decoratedLetters = order.letterLines.filter(line => b2bLetterDecoration(line));
   const decoratedQuantity = b2bLetterTotal(decoratedLetters);
   const decoratedLogoQuantity = b2bLetterTotal(decoratedLetters.filter(line => b2bLetterHasLogo(order, line)));
@@ -1922,7 +1936,7 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
       <div className={styles.customer}>
         <h3 className={styles.customerHeading}>
           {made && <span className={styles.madeCheck} role="img" aria-label="Gemaakt" title="Gemaakt"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg></span>}
-          <span className={styles.customerName}>{order.customerName}</span>{!archived&&(logoOrderRequested(order)||expanded)&&<OrderLogos orderId={order.id} year={order.year} customer={order.customerName} printComplete={order.logoPrintComplete} missing={logoOrderRequested(order)&&order.logoAttachmentCount===0} onCountChange={(count,printed)=>onLogoCount(order.id,count,printed)}/>}</h3>
+          <span className={styles.customerName}>{order.customerName}</span>{!archived&&(logoOrderRequested(order)||expanded)&&<OrderLogos orderId={order.id} year={order.year} customer={order.customerName} orderedQuantity={orderedLogoQuantity(order, parsedOrder.productLines)} printComplete={order.logoPrintComplete} missing={logoOrderRequested(order)&&order.logoAttachmentCount===0} onCountChange={(count,printed)=>onLogoCount(order.id,count,printed)}/>}</h3>
         <p className={styles.orderProduct}><B2BProductText text={orderSummary || "Bestelling nog invullen"} /></p>
         {decoratedQuantity > 0 && <button
           type="button"
@@ -1945,7 +1959,7 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
         {order.productionChecklistReady && !made && !order.cancelled && <span className={styles.status} style={{background:"#dcebd8",color:"#24551d"}}>✓ Letters klaar</span>}
         <span className={styles.status} data-status={order.cancelled ? "geannuleerd" : order.status}>{statusLabel}</span>
         {!archived && !order.cancelled && (order.status === "aanvraag" || order.status === "offerte") && <button type="button" className={styles.approveLink} aria-label={`Aanvraag goedkeuren van ${order.customerName}`} onClick={() => onApprove(order)}>Goedkeuren →</button>}
-        {order.status === "akkoord" && !order.cancelled && <p className={styles.next} style={!b2bNeedsEntry(order) ? { color: "#52725c" } : undefined}>{order.fromWebshop ? "✓ Via webshop · niet invoeren" : order.entered ? "✓ Ingevoerd" : "! Nog invoeren"}</p>}
+        {order.status === "akkoord" && !order.cancelled && <p className={styles.next} style={!b2bNeedsEntry(order) ? { color: "#52725c" } : undefined}>{entrySource ? `✓ ${entrySource}` : order.entered ? "✓ Ingevoerd" : "! Nog invoeren"}</p>}
         {order.confirmationMail?.customer?.sentAt && <p className={`${styles.next} ${customerConfirmationSent(order) ? styles.sent : ""}`}>{customerConfirmationSent(order) ? "✓ Klant gemaild" : "Klant heeft vorige versie"}</p>}
         {customerConfirmationNeedsUpdate(order) && <button type="button" className={styles.mailLink} onClick={() => onCustomerConfirmation(order)}>Wijziging mailen…</button>}
         {canMailQuotation(order) && <button type="button" className={styles.mailLink} onClick={() => onQuotation(order)}>{customerQuotationSent(order) ? "✓ Klantmail bekijken" : `${order.status === "offerte" ? "Offerte" : "Aanvraag"} mailen…`}</button>}
@@ -2001,12 +2015,12 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
           {archived ? <p className={styles.contact}>Archief · alleen lezen</p> : order.status === "akkoord" && <div className={styles.checks}>
             {([
               ["fromWebshop", "Komt via webshop"],
-              ...(!order.fromWebshop ? [["entered", "In Bake-it ingevoerd"] as const] : []),
+              ...(!entrySource ? [["entered", "In Bake-it ingevoerd"] as const] : []),
               ["productionDone", "Gemaakt"],
               ["delivered", "Geleverd"],
             ] as const).map(([key, label]) => <label key={key}><input type="checkbox" checked={key === "productionDone" ? made : order[key]} disabled={updatingId.startsWith(`${order.id}-`)} onChange={() => onToggle(order, key)} />{label}</label>)}
           </div>}
-          {!archived && order.fromWebshop && <p className={styles.contact}>Al via de webshop besteld · niet opnieuw invoeren in Bake-it.</p>}
+          {!archived && entrySource && <p className={styles.contact}>{entrySource} · aparte invoer in Bake-it vervalt.</p>}
           {!archived && order.status === "akkoord" && !order.cancelled && <fieldset className={styles.paymentChoice} disabled={updatingId.startsWith(`${order.id}-`)}>
             <legend>Betaling</legend>
             <div>
@@ -2404,8 +2418,8 @@ export default function SinterklaasB2BClient({ season = "sint", canViewProductio
       {workOverviewOpen && <B2BWorkOverview key={year} year={year} buildEntry={workOverviewEntry} onClose={() => setWorkOverviewOpen(false)} />}
       {distributionOpen && <B2BDistributionList key={year} year={year} buildEntry={workOverviewEntry} onClose={() => setDistributionOpen(false)} />}
       {canViewProduction && productionTotalsOpen && <B2BProductionTotals key={`${season}:${year}`} onRefresh={() => void loadOrders(year)} totals={productionTotals} season={season} year={year} loading={loading} onClose={() => setProductionTotalsOpen(false)} />}
-      {invoiceTarget && <B2BInvoice key={invoiceTarget.id} orderId={invoiceTarget.id} onClose={() => setInvoiceTarget(null)} />}
-      {entryHelpTarget && <B2BEntryHelp key={entryHelpTarget.id} orderId={entryHelpTarget.id} onClose={() => setEntryHelpTarget(null)} />}
+      {invoiceTarget && <B2BInvoice key={invoiceTarget.id} orderId={invoiceTarget.id} onClose={() => { setInvoiceTarget(null); void loadOrders(year); }} />}
+      {entryHelpTarget && <B2BEntryHelp key={entryHelpTarget.id} orderId={entryHelpTarget.id} invoiceViaApp={entryHelpTarget.invoiceViaApp === true} canInvoice={canInvoice} onClose={() => setEntryHelpTarget(null)} />}
       {confirmationTarget && <B2BConfirmationDialog key={confirmationTarget.id} order={confirmationTarget} updatedOrder={confirmationIsUpdate} onClose={() => setConfirmationTarget(null)} onEdit={nextOrder => { setConfirmationTarget(null); openEditOrderDialog(nextOrder); }} onUpdated={nextOrder => { setOrders(current => updateOrderList(current, nextOrder)); setSaveNotice(customerConfirmationSent(nextOrder) ? `Klantbevestiging voor ${nextOrder.customerName} verstuurd.` : `Mailstatus voor ${nextOrder.customerName} bijgewerkt.`); }}/>}
       {quotationTarget && <B2BConfirmationDialog key={`quotation-${quotationTarget.id}`} mode="quotation" order={quotationTarget} onClose={() => setQuotationTarget(null)} onEdit={nextOrder => { setQuotationTarget(null); openEditOrderDialog(nextOrder); }} onUpdated={nextOrder => { setOrders(current => updateOrderList(current, nextOrder)); setSaveNotice(customerQuotationSent(nextOrder) ? `${nextOrder.status === "offerte" ? "Offerte" : "Aanvraag"} voor ${nextOrder.customerName} verstuurd.` : `Mailstatus voor ${nextOrder.customerName} bijgewerkt.`); }}/>}
       {approvalTarget && <B2BApprovalDialog key={approvalTarget.id} order={approvalTarget} productText={nextOrder => compactOrderText(nextOrder.orderText)} totalLabel={nextOrder => money(effectiveOrderTotal(nextOrder))} onClose={() => setApprovalTarget(null)} onEdit={nextOrder => { setApprovalTarget(null); openEditOrderDialog(nextOrder); }} onApprove={approveOrder} />}

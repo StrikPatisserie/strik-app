@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
-function loader(globals={}){const cache={};return function load(file){file=path.resolve(file);if(cache[file])return cache[file];const exports=cache[file]={};let source=fs.readFileSync(file,'utf8');if(file.endsWith('SinterklaasB2BClient.tsx'))source+='\nexport {workOverviewEntry};';vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,Intl,Date,Map,Set,URL,URLSearchParams,process:{env:{}},...globals,require(name){if(name.endsWith('.css'))return{default:{}};if(name==='next/link'||name==='next/image')return{default:'a'};if(name.startsWith('.')||name.startsWith('@/')){const base=name.startsWith('@/')?path.resolve(name.slice(2)):path.resolve(path.dirname(file),name),target=['.ts','.tsx'].map(ext=>base+ext).find(fs.existsSync);if(target)return load(target);}return require(name);}});return exports;};}
+function loader(globals={}){const cache={};return function load(file){file=path.resolve(file);if(cache[file])return cache[file];const exports=cache[file]={};let source=fs.readFileSync(file,'utf8');if(file.endsWith('SinterklaasB2BClient.tsx'))source+='\nexport {workOverviewEntry, orderedLogoQuantity, parseOrderText};';vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,Intl,Date,Map,Set,URL,URLSearchParams,process:{env:{}},...globals,require(name){if(name.endsWith('.css'))return{default:{}};if(name==='next/link'||name==='next/image')return{default:'a'};if(name.startsWith('.')||name.startsWith('@/')){const base=name.startsWith('@/')?path.resolve(name.slice(2)):path.resolve(path.dirname(file),name),target=['.ts','.tsx'].map(ext=>base+ext).find(fs.existsSync);if(target)return load(target);}return require(name);}});return exports;};}
 const load=loader(),work=load('app/sinterklaas/b2b/workOverview.ts'),api=load('app/sinterklaas/sinterklaasApi.ts');
 const {workOverviewEntry}=load('app/sinterklaas/b2b/SinterklaasB2BClient.tsx');
 const options={from:'2026-11-25',year:'2026',season:'all',generatedAt:'2026-11-25T09:30:00Z',includeUndated:true,internalNotes:true};
@@ -134,4 +134,39 @@ test('store payment is a pending transaction, not a pending invoice or a paid or
  assert.match(handling.b2bPaymentHint(o),/Transactie klaarzetten/);
  assert.equal(work.compactWorkRow(rows([o])[0],options).payment,'Nog betalen in winkel · geen factuur');
  assert.equal(handling.b2bNeedsStorePayment({...o,paidInStore:true}),false);
+});
+
+test('app invoices are completed for Bake-it entry while ordinary invoice orders remain pending', () => {
+ const handling = load('app/sinterklaas/b2b/handling.ts');
+ for(const [fields,needs,label] of [[{invoiceViaApp:true},false,'Factuur via app'],[{paymentMethod:'invoice'},true,'Bake-it'],[{fromWebshop:true},false,'Via webshop']]) {
+   const o=order({...fields,entered:false});
+   assert.equal(handling.b2bNeedsEntry(o),needs);
+   const state=work.compactWorkRow(rows([o])[0],options).states[0];
+   assert.equal(state.label,label); assert.equal(state.done,!needs);
+ }
+});
+
+test('inclusive prices use snapshot VAT rates, corrected gross values and exact invoice total',()=>{
+ const {entryPrices}=load('app/sinterklaas/b2b/entryPrices.ts');
+ const e={id:'one',rows:[{description:'Gebak',unit:2666,total:85312,quantity:32}],notes:'',total:85312};
+ assert.equal(entryPrices(e,null).rows[0].unitIncl,2906);
+ assert.equal(entryPrices(e,null).gross,92990);
+ const populated=entryPrices(e,{orderId:'one',billing:{net:16972,gross:18500,rows:[
+   {description:'Bon 15',quantity:11,unit:137636,net:15138,vat:9,unitGross:150000},
+   {description:'Bon 5',quantity:4,unit:45850,net:1834,vat:9,unitGross:50000}]}});
+ assert.equal(populated.gross,18500);assert.deepEqual(Array.from(populated.rows,r=>r.unitIncl),[1500,500]);
+ const mixed=entryPrices(e,{orderId:'one',billing:{net:2000,gross:2210,rows:[{description:'A',quantity:1,unit:100000,net:1000,vat:0},{description:'B',quantity:1,unit:100000,net:1000,vat:21}]}});
+ assert.deepEqual(Array.from(mixed.rows,r=>r.unitIncl),[1000,1210]);
+ const missing=entryPrices({...e,total:null,rows:[{description:'Onbekend',unit:null,total:null}]},null);
+ assert.equal(missing.gross,null);assert.equal(missing.rows[0].unitIncl,null);
+});
+
+test('logo print totals only count ordered pieces with a logo, including letters inside a custom package',()=>{
+ const {orderedLogoQuantity,parseOrderText}=load('app/sinterklaas/b2b/SinterklaasB2BClient.tsx');
+ const o=order({logo:'Eigen logo volgens orderregels',orderText:'PRODUCTEN EN PRIJS\n32 × Xmas marsepeintaart · eigen logo · € 26,66 p.s. ex btw · € 853,12 · logo € 4,00 p.s. ex btw inbegrepen\n10 × Stollen · € 15,00 p.s. ex btw · € 150,00'});
+ assert.equal(orderedLogoQuantity(o,parseOrderText(o.orderText).productLines),32);
+ const list=[{id:'one',quantity:11,withLogo:true},{id:'two',quantity:3,withLogo:false},{id:'package:p',quantity:4,withLogo:true}];
+ assert.equal(orderedLogoQuantity({...o,letterLines:list},[{productId:'chocoladeletter',withLogo:true,quantity:11}]),15);
+ assert.equal(orderedLogoQuantity({...o,letterLines:[],orderText:'Logo afstemmen'},[]),null);
+ assert.equal(orderedLogoQuantity({...o,logo:'',letterLines:[],orderText:''},[]),0);
 });

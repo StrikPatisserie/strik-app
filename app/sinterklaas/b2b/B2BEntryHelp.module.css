@@ -18,8 +18,8 @@
 .tableWrap th { background: #edf3e9; font-size: 11px; text-align: left; padding: 11px 12px; }
 .tableWrap td { padding: 12px; border-top: 1px solid #e1e7de; vertical-align: top; }
 .tableWrap td:first-child { font-size: 12px; }
-.tableWrap th:nth-child(n+3), .tableWrap td:nth-child(n+3) { text-align: right; white-space: nowrap; }
-.tableWrap td:nth-child(4) { background: #f0f5ec; font-size: 16px; }
+.tableWrap th:nth-last-child(-n+4), .tableWrap td:nth-last-child(-n+4) { text-align: right; white-space: nowrap; }
+.tableWrap td:nth-last-child(2) { background: #f0f5ec; font-size: 16px; }
 .tableWrap small, .grandTotal small { display: block; font-size: 11px; font-weight: normal; }
 .subtext { color: #5a705e; font-size: 12px; }
 .totals { margin: 16px 0 0 auto; max-width: 450px; }

@@ -91,7 +91,8 @@ export function buildB2BOrderPrintData(order: SinterklaasB2BOrder, parsed: Parse
   const hasStructuredRows = entries.length > 0;
   if (!hasStructuredRows && order.orderText.trim()) entries.push({ row: { description: order.orderText } });
   const notes: string[] = [];
-  if (order.fromWebshop) notes.push("Via webshop · niet opnieuw invoeren in Bake-it.");
+  if (order.invoiceViaApp) notes.push("Factuur via app.");
+  else if (order.fromWebshop) notes.push("Via webshop · niet opnieuw invoeren in Bake-it.");
   if (!b2bNeedsInvoice(order)) notes.push(b2bPaymentHint(order));
   const packageLetters = order.letterLines.filter(b2bLetterInPackage);
   if (packageLetters.length) notes.push(`Inbegrepen in de pakketten: ${packageLetters.map(b2bLetterLineLabel).join("; ")}. Geen extra bestelartikelen.`);

@@ -105,6 +105,7 @@ export type SinterklaasB2BOrder = {
   paidInStore: boolean;
   fromWebshop?: boolean;
   paymentMethod?: "invoice" | "store";
+  invoiceViaApp?: boolean;
   productionScheduled: boolean;
   logoChecked: boolean;
   packagingChecked: boolean;
