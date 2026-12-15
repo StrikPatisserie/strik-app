@@ -458,6 +458,31 @@ export default function ChristmasStockPreview({
     return result.map(row => row.stock && (stockUses.get(row.stock.itemId) || 0) > 1
       ? { ...row, bakery: { ...row.bakery, toMake: null, balance: null, note: "Voorraad over varianten verdelen" } } : row);
   }, [products, choices, source, recipes, growth, receipts, viewDate, stockCounts, coverage]);
+  const [preparingDecorationPrint, setPreparingDecorationPrint] = useState(false);
+  async function downloadDecorations() {
+    setPreparingDecorationPrint(true);
+    try {
+      const [{ chocolateDecorations }, { chocolateDecorationPdf }, logo] = await Promise.all([
+        import("./chocolateDecorations"), import("./chocolateDecorationPdf"), fetch("/STRIK_LOGO_2021_BW.png"),
+      ]);
+      if (!logo.ok) throw Error();
+      const report = chocolateDecorations(rows.filter(row => !hiddenStockProduct(row.product, row.choice)));
+      const date = new Intl.DateTimeFormat("nl-NL", { timeZone: "Europe/Amsterdam", dateStyle: "long" }).format(new Date());
+      const pdf = await chocolateDecorationPdf(report, new Uint8Array(await logo.arrayBuffer()), date);
+      const url = URL.createObjectURL(new Blob([new Uint8Array(pdf)], { type: "application/pdf" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "Chocoladedecoratie-Kerst-2026.pdf";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch {
+      setMessage("De decoratielijst kon niet worden gemaakt. Probeer het opnieuw.");
+    } finally {
+      setPreparingDecorationPrint(false);
+    }
+  }
   const recordedCounts = useMemo(() => {
     const itemNames = new Map(source.items.map(item => [item.id, item.name]));
     const counts = (source.history || []).map(entry => ({
@@ -557,6 +582,7 @@ export default function ChristmasStockPreview({
       <div className={s.sourceBar}><span>{source.mode === "example" ? "Voorbeeldbonnen" : "Dagstartbonnen per artikel"} · {coverage.problem || (coverage.through ? `16 nov t/m ${dateLabel(coverage.through)}` : "vanaf 16 nov")}</span>{source.mode === "example" && <label className={s.demoDate}>Proefdatum<input aria-label="Proefdatum voor bonnenteller" type="date" min="2026-11-01" max="2027-01-01" value={viewDate} onInput={event => { setDemoDate(event.currentTarget.value || null); setPage(0); }} onChange={event => { setDemoDate(event.target.value || null); setPage(0); }} /></label>}<span>{[week52Error, coverage.missingDays ? `${coverage.missingDays} dagen zonder bonnen` : "", coverage.unresolvedLines ? "bonregels zonder herkenbaar aantal of artikel" : ""].filter(Boolean).join(" · ")}</span></div>
       <section className={s.board} aria-label="Kerstvoorraad overzicht">
         <div className={s.toolbar}>
+          {shared && <button className={s.secondary} type="button" disabled={saving || preparingDecorationPrint || !!error} onClick={() => void downloadDecorations()}><Icon name="chocolate" size={16} />{preparingDecorationPrint ? "PDF maken…" : "Decoratielijst (PDF)"}</button>}
           <div className={s.segment} aria-label="Productcategorie">{[{ id: "all", name: "Alles" }, ...stockCategories].map(filter => <button type="button" key={filter.id} aria-pressed={group === filter.id} onClick={() => changeFilter(() => { setGroup(filter.id); setVolume("all"); if (filter.id === "kerst") { setDepartment("all"); setStatus("all"); setQuery(""); } })}>{filter.name}</button>)}</div>
           <label className={s.search}><Icon name="search" size={18} /><input aria-label="Zoek product of artikelnummer" placeholder="Zoek product of nummer…" value={query} onChange={event => changeFilter(() => { setQuery(event.target.value); setVolume("all"); })} /></label>
           <details className={s.filterOptions}><summary>Meer filters</summary><div>
