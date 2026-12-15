@@ -1,4 +1,5 @@
 import { PDFDocument, PageSizes, StandardFonts, rgb } from "pdf-lib";
+import { CAMPAIGN_START, CAMPAIGN_END } from "./campaignNeed";
 import type { chocolateDecorations } from "./chocolateDecorations";
 
 type Report = ReturnType<typeof chocolateDecorations>;
@@ -27,46 +28,63 @@ export async function chocolateDecorationPdf(report: Report, logoBytes: Uint8Arr
   const scaled = logo.scaleToFit(59,59);
   page.drawImage(logo, { x: left, y: height-91, ...scaled });
   text("Chocoladedecoratie", 110, 56, 25, true);
-  text("Kerst 2026  ·  16 november t/m 31 december", 111, 81, 13);
+  const dayLabel = (iso: string) => new Intl.DateTimeFormat("nl-NL", { timeZone: "UTC", day: "numeric", month: "long" }).format(new Date(iso));
+  const start = date < CAMPAIGN_START ? CAMPAIGN_START : date;
+  const period = date > CAMPAIGN_END ? "Kerstseizoen 2026 afgerond" : `Van ${dayLabel(start)} t/m ${dayLabel(CAMPAIGN_END)} 2026`;
+  text(period, 111, 81, 13);
   band(106, 2, rgb(254/255,213/255,0));
-  text("Afvinklijst chocolatier", left, 143, 17, true);
-  text("Prognose van " + date, right, 143, 10.5, false, true);
-  band(160,27,mint);
-  text("Decoratie", left+28, 178, 11, true);
-  text("Voor welke taart", 258,178,11,true);
-  text("Taarten × per taart", 453,178,10,true,true);
-  text("Totaal", right-8,178,11,true,true);
-  let y=187;
+  text("Afvinklijst chocolatier", left, 137, 17, true);
+  text("Benodigd voor alle taarten die vanaf deze datum de kerstafwerking krijgen.", left, 156, 10.5);
+  band(171, 26, mint);
+  text("Decoratie", left+28, 188, 10.5, true);
+  text("Taart", 245,188,10.5,true);
+  text("Aantal × st.", 431,188,10,true,true);
+  text("Benodigd", 495,188,10,true,true);
+  text("Nog maken", right-4,188,10,true,true);
+  let y=197;
   for (const [g,group] of report.entries()) {
     for (const [i,item] of group.decorations.entries()) {
-      const box = form.createCheckBox(`deco-${g+1}-${i+1}`);
-      box.addToPage(page,{ x:left+7, y:height-y-21, width:12, height:12, borderWidth:.7, borderColor:muted, backgroundColor:rgb(1,1,1) });
-      text(item.name, left+28,y+20,10.6);
-      if (i===0) text(group.product,258,y+20,10.2);
-      text(group.cakes===null ? "Controleer prognose" : count(group.cakes)+" × "+(item.approximate?"ca. ":"")+item.perCake,453,y+20,10.5,false,true);
-      text(item.total===null ? "–" : (item.approximate?"ca. ":"")+count(item.total),right-8,y+20,13,true,true);
-      y+=29;
+      const field = `deco-${g+1}-${i+1}`;
+      const box = form.createCheckBox(field);
+      box.addToPage(page,{ x:left+7, y:height-y-18, width:11, height:11, borderWidth:.7, borderColor:muted, backgroundColor:rgb(1,1,1) });
+      text(item.name, left+28,y+17,10.1);
+      if (i===0) text(group.product,245,y+17,9.7);
+      text(group.cakes===null ? "?" : count(group.cakes)+" × "+item.perCake,431,y+17,10.5,false,true);
+      text(item.total===null ? "?" : (item.approximate?"ca. ":"")+count(item.total),495,y+17,12,true,true);
+      const net = form.createTextField(field+"-nog-maken");
+      net.addToPage(page, { x: right-46, y: height-y-20, width:42,height:15,borderWidth:.5,borderColor:mint,backgroundColor:rgb(1,1,1) });
+      net.setFontSize(10);
+      y+=25;
     }
     line(y);
   }
-  y+=35;
-  text("Verdeling over de taartmaten",left,y,15,true);
-  y+=13;
-  for (const group of report.filter(group => !group.smallOnly && group.product !== "Kerstkroon")) {
+  y+=23;
+  text("Taarten vanaf "+dayLabel(start),left,y,15,true);
+  y+=10;
+  band(y,21,light);
+  text("Product",left+6,y+14,10,true); text("Verdeling over de maten",218,y+14,10,true);
+  text("Op bon",446,y+14,10,true,true); text("Raming",498,y+14,10,true,true); text("Samen",right-5,y+14,10,true,true);
+  y+=21;
+  for (const group of report) {
     for (const part of group.parts) {
-      const quantities = part.variants.filter(row => row.quantity!==0 || row.size).map(row =>
-        (row.size ? row.size.replaceAll("-","–")+"p" : "Overige maat")+"  "+(row.quantity===null ? "?" : count(row.quantity)));
-      text(part.label,left+6,y+19,11,true);
-      text(quantities.join("     /     ") || "Controleer prognose",250,y+19,10.7);
-      text(part.quantity===null?"–":count(part.quantity),right-8,y+19,11,true,true);
-      y+=26; line(y);
+      const variants = part.variants.filter(v => v.size || (v.quantity !== null && v.quantity > 0));
+      const sizes = variants.filter(v => v.size).map(v => {
+        const size = v.size.replaceAll("-","–")+"p";
+        return variants.length > 1 ? `${size}: ${v.quantity ?? "?"}` : size;
+      });
+      text(part.label, left+6,y+14,10.2,true);
+      text(sizes.join("  /  ") || (group.product === "Kerstkroon" ? "6p" : "–"),218,y+14,10);
+      text(count(part.confirmed),446,y+14,10,false,true);
+      text(part.quantity===null ? "?" : count(part.quantity-part.confirmed),498,y+14,10,false,true);
+      text(part.quantity===null ? "?" : count(part.quantity),right-5,y+14,10,true,true);
+      y+=18; line(y);
     }
   }
-  y+=21;
-  text("Red Velvet, Brownie, Framboyant en cheesecake: alleen de maat 6–8p.",left,y+10,10.5);
+  y+=19;
+  text("Op bon = bekend op definitieve dagbonnen vanaf de startdatum. Voor de overige dagen geldt",left,y,10);
+  text("een daggemiddelde, apart voor de kerstweek. De raming wordt per maat naar boven afgerond.",left,y+14,10);
+  text("Vul bij ‘Nog maken’ het aantal stuks in na aftrek van losse decoratie en decoratie die al op de taarten zit.",left,y+34,10);
   const velvet = report.find(group => group.product === "Red Velvet")?.cakes;
-  text("Macarons voor Red Velvet komen apart: 2 per taart"+(velvet!=null ? ", "+count(velvet*2)+" totaal." : "."),left,y+28,10.5);
-  line(781);
-  text("Seizoensbehoefte volgens Strak Gepland. Reeds gemaakte decoratie is inbegrepen.",left,802,10);
+  text("Macarons voor Red Velvet komen apart: 2 per taart"+(velvet!=null ? ", "+count(velvet*2)+" totaal." : "."),left,y+50,10);
   return doc.save();
 }

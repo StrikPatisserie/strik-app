@@ -7,8 +7,8 @@ import { ASSORTED_ARTICLE, ASSORTED_PASTRIES, assortedShares } from "./assortedP
 
 export const CAMPAIGN_START = "2026-11-16";
 export const CAMPAIGN_END = "2026-12-31";
-const CHRISTMAS_WEEK_START = "2026-12-21";
-const CHRISTMAS_WEEK_END = "2026-12-27";
+export const CHRISTMAS_WEEK_START = "2026-12-21";
+export const CHRISTMAS_WEEK_END = "2026-12-27";
 export type CampaignReceipts = { mode: "example" | "live"; available: boolean; days: DispatchDay[]; checkedAt?: string; error?: string };
 export type RemainingNeed = { remaining: number | null; issued: number | null; through: string | null; note: string; provisional?: boolean; missingDays?: number; unresolvedLines?: number; assortedIssued?: number };
 
@@ -66,6 +66,12 @@ export function campaignWindow(receipts: CampaignReceipts, today: string): Campa
   let missing = 0;
   for (let date = CAMPAIGN_START; date <= through; date = addDays(date, 1)) if (!covered.has(date)) missing++;
   if (!days.length) return { through, problem: "Nog geen bonnen in deze periode", quantities };
+  return summedDispatchWindow(days, through, missing);
+}
+
+/** Input dates are finalized, deduplicated and already limited to the requested window. */
+export function summedDispatchWindow(days: DispatchDay[], through: string, missing = 0): CampaignWindow {
+  const quantities = new Map<string, number>();
   const unsplitArticles = new Set<string>();
   const cakeVariants = new Map<string, Map<string, string | undefined>>();
   for (const day of days) for (const line of day.lines) {

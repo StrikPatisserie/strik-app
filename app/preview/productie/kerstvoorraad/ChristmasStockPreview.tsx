@@ -466,13 +466,12 @@ export default function ChristmasStockPreview({
         import("./chocolateDecorations"), import("./chocolateDecorationPdf"), fetch("/STRIK_LOGO_2021_BW.png"),
       ]);
       if (!logo.ok) throw Error();
-      const report = chocolateDecorations(rows.filter(row => !hiddenStockProduct(row.product, row.choice)));
-      const date = new Intl.DateTimeFormat("nl-NL", { timeZone: "Europe/Amsterdam", dateStyle: "long" }).format(new Date());
-      const pdf = await chocolateDecorationPdf(report, new Uint8Array(await logo.arrayBuffer()), date);
+      const report = chocolateDecorations(rows.filter(row => !hiddenStockProduct(row.product, row.choice)), receipts, viewDate);
+      const pdf = await chocolateDecorationPdf(report, new Uint8Array(await logo.arrayBuffer()), viewDate);
       const url = URL.createObjectURL(new Blob([new Uint8Array(pdf)], { type: "application/pdf" }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = "Chocoladedecoratie-Kerst-2026.pdf";
+      link.download = `Chocoladedecoratie-vanaf-${viewDate}.pdf`;
       document.body.append(link);
       link.click();
       link.remove();

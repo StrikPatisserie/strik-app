@@ -1858,3 +1858,32 @@ test('seasonal cheesecake forecasts convert only the large 2025 Cash-it quantiti
   const day = { ...receiptDay('2026-11-16', 0), lines: [{article:'20106', description:'', quantity:4, subcodes:{'686':1,'689':3}}] };
   assert.deepEqual(Array.from(mapped, p => campaign.remainingNeed(p, 100, campaignReceipts([day]), '2026-11-17').issued), [1, 3]);
 });
+
+test('chocolatier counts today once and estimates only uncovered dates with the Christmas-week profile', () => {
+  const { chocolateDecorations } = load('app/preview/productie/kerstvoorraad/chocolateDecorations.ts', {
+    './salesArticles': salesArticles, './campaignNeed': campaign,
+    '../../../productie/inventory': inventory, '../../../productie/planning': planning,
+  });
+  const product = { name: 'Brownie Salty Caramel · 6–8p', cashCode: '20102', dispatchSizes: ['6-8'] };
+  const row = { product, currentProduct: product, projection: 181, week52: 53 };
+  const day = (date, quantity, importedAt = date + 'T20:00:00Z', unknownLines = 0) => ({
+    date, importedAt, unknownLines, lines: [{article:'20102',description:'Brownie',quantity,subcodes:{'686':quantity}}],
+  });
+  function result(days, date = '2026-12-15', available = true, input = row) {
+    return chocolateDecorations([input], { available, days, mode:'live' }, date).find(g => g.product === 'Brownie Salty Caramel');
+  }
+  const corrected = day('2026-12-15', 7);
+  const old = day('2026-12-15', 5, '2026-12-14T19:00:00Z');
+  const current = result([day('2026-12-14', 50), old, corrected, corrected]);
+  assert.equal(current.parts[0].confirmed, 7);
+  assert.equal(current.cakes, 90); // 7 + ceil(53 + 9 × 128/39)
+  assert.equal(current.decorations[0].total, 540);
+  assert.equal(result([day('2026-12-15', 0)]).cakes, 83);
+  assert.equal(result([day('2026-12-15', 0, undefined, 1)]).cakes, 86);
+  assert.equal(result([corrected], '2026-12-15', false).cakes, 86);
+  assert.equal(result([], '2026-12-24').cakes, Math.ceil(4*53/7 + 4*128/39));
+  assert.equal(result([], '2027-01-01').cakes, 0);
+  assert.equal(result([], '2026-12-15', true, {...row,projection:null,week52:null}).cakes, null);
+  const manual = {...row,week52:null,projection:125,product:{...product,cash:87,bake:6,week52:{cash:62,bake:4}}};
+  assert.equal(result([], '2026-12-15', true, manual).cakes, 99);
+});
