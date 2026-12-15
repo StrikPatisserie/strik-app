@@ -57,7 +57,7 @@ export default function B2BEntryHelp({ orderId, invoiceViaApp, canInvoice, onClo
   }) ?? [];
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby="b2b-entry-title" onCancel={event => { event.preventDefault(); onClose(); }}>
     <header className={styles.header}>
-      <div><p>{invoiceViaApp ? "Factuur via app" : "Bake-it"}</p><h2 id="b2b-entry-title">Invoerhulpje</h2></div>
+      <div><p>{invoiceViaApp ? "Facturatie via app" : "Bake-it"}</p><h2 id="b2b-entry-title">Invoerhulpje</h2></div>
       <button type="button" className={styles.close} onClick={onClose} aria-label="Invoerhulpje sluiten" autoFocus>×</button>
     </header>
     <div className={styles.body}>
@@ -77,7 +77,7 @@ export default function B2BEntryHelp({ orderId, invoiceViaApp, canInvoice, onClo
           <p className={styles.grandTotal}><span>Totaal incl. btw</span><strong>{euro(prices.gross)}</strong></p>
         </div>
         {entry.priceAgreement && <section className={styles.agreement}><h4>Prijsafspraak / factuurkorting</h4><p>{entry.priceAgreement}</p></section>}
-        <p className={styles.payment}>{b2bPaymentLabel(entry)} · {b2bPaymentHint({ ...entry, invoiceViaApp })}</p>
+        {!invoiceViaApp && <p className={styles.payment}>{b2bPaymentLabel(entry)} · {b2bPaymentHint(entry)}</p>}
         {(entry.invoiceInfo || entry.importantNotes || entry.notes) && <details className={styles.details}><summary>Factuurgegevens en orderafspraken</summary>{entry.invoiceInfo && <section><h4>Factuurgegevens</h4><p>{entry.invoiceInfo}</p></section>}{entry.importantNotes && <section><h4>Belangrijk</h4><p>{entry.importantNotes}</p></section>}{entry.notes && <section><h4>Orderafspraken</h4><p>{entry.notes}</p></section>}</details>}
       </>}
     </div>

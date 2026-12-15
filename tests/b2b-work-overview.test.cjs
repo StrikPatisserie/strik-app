@@ -170,3 +170,24 @@ test('logo print totals only count ordered pieces with a logo, including letters
  assert.equal(orderedLogoQuantity({...o,letterLines:[],orderText:'Logo afstemmen'},[]),null);
  assert.equal(orderedLogoQuantity({...o,logo:'',letterLines:[],orderText:''},[]),0);
 });
+
+test('app invoicing filter and delivery warnings follow the invoice record, independently of other checkboxes', () => {
+  const {appInvoiceBadge}=load('app/sinterklaas/b2b/handling.ts');
+  const {matchesB2BStatusFilter}=load('app/sinterklaas/b2b/SinterklaasB2BClient.tsx');
+  const active=order({invoiceViaApp:true});
+  for(const [state,delivered,label] of [
+    ['draft',false,'✓ Facturatie via app'], ['draft',true,'! Factuur nog te versturen'],
+    ['scheduled',true,'! Factuur nog te versturen'], ['issued',true,'! Factuur nog te versturen'],
+    ['sending',true,'! Verzending controleren'], ['failed',true,'! Versturen mislukt'],
+    ['sent',false,'✓ Factuur verstuurd'], ['sent',true,'✓ Factuur verstuurd'],
+  ]){
+    const value=order({...active,appInvoiceState:state,delivered,entered:true,paidInStore:true});
+    assert.equal(matchesB2BStatusFilter(value,'facturatie-via-app'),true);
+    assert.equal(appInvoiceBadge(value).label,label);
+  }
+  assert.equal(appInvoiceBadge(order({invoiceViaApp:false,delivered:true})),null);
+  assert.equal(matchesB2BStatusFilter(order({paymentMethod:'invoice'}),'facturatie-via-app'),false);
+  assert.equal(matchesB2BStatusFilter(order({paymentMethod:'invoice'}),'op-factuur'),true);
+  assert.equal(appInvoiceBadge(order({...active,delivered:true,appInvoiceState:'invalid'})).tone,'active');
+  assert.equal(appInvoiceBadge(order({...active,delivered:true,cancelled:true,appInvoiceState:'draft'})).tone,'active');
+});

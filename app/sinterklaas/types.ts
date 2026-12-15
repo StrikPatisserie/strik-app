@@ -106,6 +106,7 @@ export type SinterklaasB2BOrder = {
   fromWebshop?: boolean;
   paymentMethod?: "invoice" | "store";
   invoiceViaApp?: boolean;
+  appInvoiceState?: import("./b2b/invoices").InvoiceContext["state"];
   productionScheduled: boolean;
   logoChecked: boolean;
   packagingChecked: boolean;

@@ -218,6 +218,10 @@ export function normalizeB2BOrder(value: unknown): SinterklaasB2BOrder | null {
     paidInStore: boolFrom(value.paidInStore),
     fromWebshop: boolFrom(value.fromWebshop),
     invoiceViaApp: typeof value.invoiceViaApp === "boolean" ? value.invoiceViaApp : undefined,
+    appInvoiceState: value.appInvoiceState === "draft" || value.appInvoiceState === "paused" ||
+      value.appInvoiceState === "scheduled" || value.appInvoiceState === "issued" ||
+      value.appInvoiceState === "sending" || value.appInvoiceState === "failed" ||
+      value.appInvoiceState === "sent" ? value.appInvoiceState : undefined,
     paymentMethod: value.paymentMethod === "store" ? "store" : "invoice",
     productionScheduled: boolFrom(value.productionScheduled),
     logoPrintComplete: typeof value.logoPrintComplete==="boolean"?value.logoPrintComplete:null,

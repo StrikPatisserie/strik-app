@@ -1380,7 +1380,9 @@ function strik_sinterklaas_b2b_get($request) {
     }
     $filtered = strik_sinterklaas_filter_orders($orders, $request, 'deliveryDate');
     foreach ($filtered as &$order) {
-        $order['invoiceViaApp'] = strik_invoice_logistics_enabled(get_option(strik_invoice_key($order['id']), array()));
+        $record = get_option(strik_invoice_key($order['id']), array());
+        $order['invoiceViaApp'] = strik_invoice_logistics_enabled($record);
+        if ($order['invoiceViaApp']) $order['appInvoiceState'] = $record['state'] ?? 'draft';
     }
     unset($order);
 

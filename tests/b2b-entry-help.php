@@ -33,6 +33,16 @@ check(is_wp_error(strik_sinterklaas_b2b_get(new EntryRequest('nonexistent'))), '
 check(is_wp_error(strik_sinterklaas_b2b_get(new EntryRequest(array('bad')))), 'Malformed entry ID is rejected.');
 check($options===$before && count($mail_calls)===0, 'Invalid entry requests also have no side effects.');
 
+// The list shows only confirmed dispatch status, without exposing invoice contents.
+foreach (array('draft','scheduled','issued','sending','failed','sent') as $state) {
+    $options[strik_invoice_key($o['id'])]=array('state'=>$state,'logisticsEnabled'=>true);
+    $before=$options;
+    $list=strik_sinterklaas_b2b_get(new EntryRequest(null));
+    check($list['orders'][0]['invoiceViaApp'] && $list['orders'][0]['appInvoiceState']===$state && $options===$before, 'Read-only list includes actual invoice state.');
+}
+$options[strik_invoice_key($o['id'])]=array('state'=>'issued','mode'=>'print','snapshot'=>array());
+$list=strik_sinterklaas_b2b_get(new EntryRequest(null));
+check(!$list['orders'][0]['invoiceViaApp'] && !isset($list['orders'][0]['appInvoiceState']), 'Handing over a printed invoice does not mark the order for email.');
 $options=array();reset_mails();submit_quote(quote_fixture());
 check($mail_calls[0]['subject']==='VOORBEELD & CO - offerteaanvraag', 'New folder quote subject uses normal capitalization.');
 $options=array();reset_mails();$saved=b2b_save(array_merge(final_fixture('entry-subject'),array('status'=>'akkoord')));$saved=mail_final($saved);
