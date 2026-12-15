@@ -20,6 +20,7 @@ import { allocateAssortedSales } from "./assortedPastries";
 import { combineLargeFlans } from "./flanVariants";
 import { registerStockCount, type StockCountInput } from "./stockCount";
 import { bakeryBalance, countProductKey } from "./bakeryBalance";
+import { orderSignal, planningOrders, type OrderedArticle, type OrderStand } from "./ordered";
 import { TotalProductionEditor } from "./TotalProduction";
 import s from "./ChristmasStockPreview.module.css";
 
@@ -89,6 +90,14 @@ function DispatchSignal({ alert, need, name, unit }: {
       </div>
     </Dialog>}
   </>;
+}
+
+function OrderedArticleList({ title, items, children }: { title: string; items: OrderedArticle[]; children: ReactNode }) {
+  if (!items.length) return null;
+  return <details className={s.countRegister}><summary>{title} ({items.length})</summary>
+    <p>{children}</p>
+    <ul>{items.map(article => <li key={article.code}><span>{article.name}</span><small>{article.code}</small><strong>{number(article.total)}</strong></li>)}</ul>
+  </details>;
 }
 
 function ProductDetails({ row, source, recipes, growth, shared, onSave, onCount, onClose }: {
@@ -261,10 +270,11 @@ type Props = {
   campaignReceipts?: CampaignReceipts;
   productionError?: string;
   sharedSettings?: SharedForecastSettings;
+  orderStand?: OrderStand | null;
 };
 
 export default function ChristmasStockPreview({
-  products: sourceProducts, today, error, week52Error, production, campaignReceipts, productionError, sharedSettings,
+  products: sourceProducts, today, error, week52Error, production, campaignReceipts, productionError, sharedSettings, orderStand: initialOrderStand,
   returnHref = "/preview/productie?view=feestdagen", planningHref = "/preview/productie",
 }: Props) {
   const products = useMemo(() => {
@@ -273,6 +283,7 @@ export default function ChristmasStockPreview({
     return combineKruidcakes(combinePetitFours(combineLargeFlans(allocateAssortedSales(cakes))));
   }, [sourceProducts]);
   const shared = !!sharedSettings;
+  const [orderStand, setOrderStand] = useState(initialOrderStand ?? null);
   const sharedRef = useRef(sharedSettings);
   const [stockCounts, setStockCounts] = useState(sharedSettings?.stockCounts || {});
   const [previousCounts, setPreviousCounts] = useState(sharedSettings?.previousStockCounts || {});
@@ -363,6 +374,7 @@ export default function ChristmasStockPreview({
       if (!next.productionError || next.production?.items?.length) {
         setSource(current => (next.production.inventoryRevision ?? -1) >= (current.inventoryRevision ?? -1) ? next.production : current); setRecipes(next.production.recipes);
       }
+      setOrderStand(next.orderStand ?? null);
       setReceipts(next.campaignReceipts);
       setActualDate(todayInAmsterdam());
       if (next.productionError) setMessage(next.productionError);
@@ -458,6 +470,17 @@ export default function ChristmasStockPreview({
     return result.map(row => row.stock && (stockUses.get(row.stock.itemId) || 0) > 1
       ? { ...row, bakery: { ...row.bakery, toMake: null, balance: null, note: "Voorraad over varianten verdelen" } } : row);
   }, [products, choices, source, recipes, growth, receipts, viewDate, stockCounts, coverage]);
+  const orders = useMemo(() => {
+    const active = rows.filter(row => !hiddenStockProduct(row.product, row.choice) && includeInStockOverview(row.product, growth));
+    const { quantities, other, review } = planningOrders(active.map(row => row.currentProduct), orderStand);
+    const signals = new Map<string, NonNullable<ReturnType<typeof orderSignal>>>();
+    for (const row of active) {
+      const quantity = quantities.get(row.product.id);
+      const signal = orderSignal(quantity?.amount ?? null, row.week52, row.choice.adjustment?.totalOnly ? row.projection : null);
+      if (signal) signals.set(row.product.id, signal);
+    }
+    return { quantities, other, review, signals };
+  }, [rows, growth, orderStand]);
   const [preparingDecorationPrint, setPreparingDecorationPrint] = useState(false);
   async function downloadDecorations() {
     setPreparingDecorationPrint(true);
@@ -507,7 +530,7 @@ export default function ChristmasStockPreview({
       && (group === "all" || row.product.group === group || group === "kerst" && alsoInChristmasAssortment(row.currentProduct))
       && (department === "all" || row.product.department === department)
       && (volume === "all" || band === volume || group === "kerst" && !!christmasCakeVariant(row.product))
-      && (status === "all" || status === "hidden" || (status === "recipe" && (!!row.recipeIssue || !row.choice.checked) || status === "stock" && balance === null || status === "week52" && row.week52 === null || status === "ahead" && !!row.paceAlert))
+      && (status === "all" || status === "hidden" || (status === "recipe" && (!!row.recipeIssue || !row.choice.checked) || status === "stock" && balance === null || status === "week52" && row.week52 === null || status === "ahead" && !!row.paceAlert || status === "orders" && orders.signals.has(row.product.id)))
       && matchesProductionSearch(query, [row.currentProduct.name, row.currentProduct.cashCode, row.product.name, row.product.cashCode, row.product.bakeCode, ...(row.product.searchNames || [])]);
   }).sort((a, b) => compareStockProducts(a.currentProduct, b.currentProduct));
   const lastPage = Math.max(0, Math.ceil(filtered.length / pageSize) - 1), currentPage = Math.min(page, lastPage);
@@ -577,8 +600,15 @@ export default function ChristmasStockPreview({
         <summary>Prognose 16 nov – 31 dec · basis 2025 {upliftLabel(growth)}</summary>
         <p><b>Seizoensprognose</b> is de verwachte afzet van 16 november t/m 31 december 2026. De kerstweek (21–27 december) zit al in dat totaal.</p>
         <p>De basis is de winkelverkoop (Cash-it, exclusief Wijchen) en verkoop op factuur (Bake-it) uit 2025, met {upliftLabel(growth)} verwachte groei. Bij een eigen doel staat ‘Handmatig’.</p>
+        {shared && <p>Tot nu toe besteld telt de winkellijsten en bestellingen op naam voor 24 december. Vanaf 80% van de kerstweekprognose verschijnt een signaal. Bij producten met alleen een seizoensdoel geldt dat doel.</p>}
       </details>
       <div className={s.sourceBar}><span>{source.mode === "example" ? "Voorbeeldbonnen" : "Dagstartbonnen per artikel"} · {coverage.problem || (coverage.through ? `16 nov t/m ${dateLabel(coverage.through)}` : "vanaf 16 nov")}</span>{source.mode === "example" && <label className={s.demoDate}>Proefdatum<input aria-label="Proefdatum voor bonnenteller" type="date" min="2026-11-01" max="2027-01-01" value={viewDate} onInput={event => { setDemoDate(event.currentTarget.value || null); setPage(0); }} onChange={event => { setDemoDate(event.target.value || null); setPage(0); }} /></label>}<span>{[week52Error, coverage.missingDays ? `${coverage.missingDays} dagen zonder bonnen` : "", coverage.unresolvedLines ? "bonregels zonder herkenbaar aantal of artikel" : ""].filter(Boolean).join(" · ")}</span></div>
+      {shared && <div className={s.orderSource}>
+        <span>{orderStand ? `Besteld voor 24 dec · stand ${dateLabel(orderStand.printed.slice(0, 10))} om ${orderStand.printed.slice(11, 16)}` : "Bestelstand voor 24 dec niet beschikbaar"}</span>
+        {orderStand && <button type="button" aria-pressed={status === "orders"} onClick={() => changeFilter(() => {
+          setStatus(status === "orders" ? "all" : "orders"); setGroup("all"); setDepartment("all"); setVolume("all"); setQuery("");
+        })}>Bestelsignalen ({orders.signals.size})</button>}
+      </div>}
       <section className={s.board} aria-label="Kerstvoorraad overzicht">
         <div className={s.toolbar}>
           {shared && <button className={s.secondary} type="button" disabled={saving || preparingDecorationPrint || !!error} onClick={() => void downloadDecorations()}><Icon name="chocolate" size={16} />{preparingDecorationPrint ? "PDF maken…" : "Decoratielijst (PDF)"}</button>}
@@ -586,7 +616,7 @@ export default function ChristmasStockPreview({
           <label className={s.search}><Icon name="search" size={18} /><input aria-label="Zoek product of artikelnummer" placeholder="Zoek product of nummer…" value={query} onChange={event => changeFilter(() => { setQuery(event.target.value); setVolume("all"); })} /></label>
           <details className={s.filterOptions}><summary>Meer filters</summary><div>
           <select aria-label="Afdeling" value={department} onChange={event => changeFilter(() => setDepartment(event.target.value))}><option value="all">Alle afdelingen</option><option value="patisserie">Patisserie</option><option value="bak">Bak</option><option value="chocolade">Chocolade</option></select>
-          <select aria-label="Controlefilter" value={status} onChange={event => changeFilter(() => { setStatus(event.target.value); if (event.target.value === "hidden") { setGroup("all"); setDepartment("all"); setVolume("all"); setQuery(""); } })}><option value="all">Alle statussen</option><option value="ahead">Voor op prognose</option><option value="recipe">Recept controleren</option><option value="stock">Voorraad onbekend</option><option value="week52">Week 52 controleren</option><option value="hidden">Weggelaten ({hiddenCount})</option></select>
+          <select aria-label="Controlefilter" value={status} onChange={event => changeFilter(() => { setStatus(event.target.value); if (event.target.value === "hidden") { setGroup("all"); setDepartment("all"); setVolume("all"); setQuery(""); } })}><option value="all">Alle statussen</option><option value="ahead">Voor op prognose</option>{shared && <option value="orders">Bestelsignalen 24 dec</option>}<option value="recipe">Recept controleren</option><option value="stock">Voorraad onbekend</option><option value="week52">Week 52 controleren</option><option value="hidden">Weggelaten ({hiddenCount})</option></select>
           <select aria-label="Verkoopvolume" value={volume} onChange={event => changeFilter(() => setVolume(event.target.value))}><option value="all">Alle volumes</option><option value="high">Hardlopers</option><option value="medium">Gemiddeld</option><option value="low">Klein volume</option></select>
           <label className={s.growth}>Groei<select aria-label="Groei" value={growth} disabled={saving} onChange={event => void changeGrowth(Number(event.target.value))}><option value={0}>0%</option><option value={5}>+5%</option><option value={8}>+8%</option><option value={10}>+10%</option><option value={15}>+15%</option></select></label></div></details>
         </div>
@@ -596,6 +626,7 @@ export default function ChristmasStockPreview({
               <th scope="col">Product</th>
               <th scope="col">Seizoensprognose<small>16 nov – 31 dec</small></th>
               <th scope="col">Waarvan kerstweek<small>21–27 dec · week 52</small></th>
+              {shared && <th scope="col">Tot nu toe besteld<small>Voor 24 dec</small></th>}
               <th scope="col">Uitgeleverd<small>{coverage.through ? `t/m ${dateLabel(coverage.through)}` : "Dagstartbonnen"}</small></th>
               <th scope="col">Voorraad<small>Aantal · teldatum</small></th>
               <th scope="col">Nog te maken<small>Vanaf {dateLabel(viewDate)} t/m 31 dec</small></th>
@@ -603,6 +634,8 @@ export default function ChristmasStockPreview({
             <tbody>{filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(row => {
               const { need, count, balance, toMake, provisional, note, through } = row.bakery;
               const unit = row.currentProduct.quantityLabel || "stuks";
+              const ordered = orders.quantities.get(row.product.id);
+              const signal = orders.signals.get(row.product.id);
               const made = totalProductionMade(row.choice, row.projection);
               const checkNote = row.projection === null ? "Prognose invullen" : need.remaining === null || count ? note : null;
               return <tr key={row.product.id}>
@@ -618,6 +651,11 @@ export default function ChristmasStockPreview({
                 <td data-label="Kerstweek"><b>{number(row.week52)}</b>
                   {row.forecastIssue ? <small>Weekdoel controleren</small> : row.choice.adjustment?.week52Total !== undefined && <small>Handmatig</small>}
                 </td>
+                {shared && <td data-label="Besteld · 24 dec">
+                  <b>{ordered && (ordered.complete || ordered.amount > 0) ? `${ordered.complete ? "" : "≥ "}${number(ordered.amount)}` : "—"}</b>
+                  {ordered && !ordered.complete && <small>Koppeling controleren</small>}
+                  {signal && <span className={s.orderSignal} data-level={signal.level}><b aria-hidden="true">!</b> {signal.label}</span>}
+                </td>}
                 <td data-label="Uitgeleverd" title={need.note}><div className={s.issuedLine}><b>{number(need.issued)}</b>
                   {row.paceAlert && <DispatchSignal alert={row.paceAlert} need={need} name={row.currentProduct.name} unit={unit} />}</div>
                   {need.issued !== null && need.through && need.through !== coverage.through && <small>t/m {dateLabel(need.through)}</small>}
@@ -637,6 +675,14 @@ export default function ChristmasStockPreview({
           </table>{!filtered.length && <p className={s.empty}>Geen producten in deze selectie.</p>}</div>
         <div className={s.pager}><span>{filtered.length} producten · aantallen in stuks, tenzij anders vermeld</span><div><button type="button" className={s.iconButton} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)} aria-label="Vorige producten"><Icon name="back" /></button><b>{currentPage + 1} / {lastPage + 1}</b><button type="button" className={s.iconButton} disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)} aria-label="Volgende producten"><Icon name="arrow" /></button></div></div>
       </section>
+      {shared && <>
+        <OrderedArticleList title="Controleer artikel of formaat" items={orders.review}>
+          Deze bestellingen voor 24 december hebben een bekend artikelnummer. Controleer bij welke planregel de variant of verpakking hoort.
+        </OrderedArticleList>
+        <OrderedArticleList title="Besteld buiten de planning" items={orders.other}>
+          Deze artikelen staan in de matrix voor 24 december. Het aantal is weergegeven in de besteleenheid.
+        </OrderedArticleList>
+      </>}
       <details className={s.countRegister}><summary>Eerdere tellingen ({recordedCounts.length})</summary>
         {recordedCounts.length ? <ul>{recordedCounts.map(entry => <li key={entry.id}>
           <div><b>{entry.name}</b><small>{entry.origin} · {entry.who}</small></div>

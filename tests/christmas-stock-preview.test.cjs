@@ -607,7 +607,8 @@ function liveForecastSource(env, options = {}) {
       if (options.fail) throw Error('source unavailable');
       return {data:key === 'planner' ? options.planner || {version:1,items:[],tasks:[]} : {},revision:1};
     }},
-    '@/app/productie/operationalStore.server': {readOperational:async()=>inventory.emptyInventory()},
+    '../../../management/kerstmatrix/matrix': {matrixKey: date => 'kerst_verdeelmatrix_' + date},
+    '@/app/productie/operationalStore.server': {readOperational:async(key)=>key === 'kerst_verdeelmatrix_2026-12-24' ? options.orders ?? null : inventory.emptyInventory()},
     '@/app/productie/inventorySource.server': {inventoryDispatchDays:async()=>{
       if (options.receiptsFail) throw Error('receipts unavailable');
       return [receiptDay('2026-11-15',90),receiptDay('2026-11-16',100)];
@@ -1920,4 +1921,55 @@ test('one batch of small balls for both cakes and one shield batch per marzipan 
   assert.equal(partial.find(item => item.name === balls[0].name).toMake, null);
   assert.equal(partial.find(item => item.name === shields[0].name).toMake, 10);
   assert.equal(partial.find(item => item.name === shields[1].name).toMake, null);
+});
+
+const { planningOrders, orderSignal } = load('app/preview/productie/kerstvoorraad/ordered.ts', {
+  ...cakeImports, './salesArticles':salesArticles,
+});
+
+test('24 December orders reconcile sizes and mixed packs independently of dispatch and stock', () => {
+  const product = (id, cashCode, name, extra = {}) => ({id, cashCode, name, ...extra});
+  const products = [
+    product('plain', '10831', 'Normaal', {dispatchUnitsPerPack:2, articleAmbiguous:true}),
+    product('pistachio', '10831', 'Pistache', {dispatchUnitsPerPack:2, articleAmbiguous:true}),
+    product('retired', '10831', 'Trifle', {articleAmbiguous:true}),
+    product('small', '25832', 'Xmas taart · 6–8p'), product('large', '25832', 'Xmas taart · 10–12p'),
+    product('pack', '10601', 'Petit Gâteau (6st)', {unitsPerSale:6}),
+    product('none', '50001', 'Zonder bestellingen'),
+  ];
+  const items = [{code:'10831',name:'Tiramisu Dessert (4st)',total:14},
+    {code:'25832.209',name:'Xmas taart 6-8 pers. (rond)',total:7},
+    {code:'25832.210',name:'Xmas taart 10-12 pers. (rond)',total:3},
+    {code:'10601',name:'Petit Gateau (6st)',total:2},
+    {code:'50002',name:'Buiten deze planning',total:11}];
+  const result = planningOrders(products,{items});
+  assert.deepEqual([...result.quantities.values()].map(q=>q.amount), [28,28,0,7,3,12,0]);
+  assert.deepEqual([...result.other].map(i=>i.code), ['50002']);
+  assert.equal(planningOrders(products,null).quantities.size,0);
+  assert.equal(planningOrders(products,{items:[{...items[0],total:9}]}).quantities.get('plain').amount,18);
+  const conflict = planningOrders(products,{items:[...items,{code:'25832.999',name:'Geen formaat',total:5}]});
+  assert.equal(conflict.quantities.get('large').amount,3);
+  assert.equal(conflict.quantities.get('large').complete,false);
+  assert.deepEqual([...conflict.other].map(i=>i.code), ['50002']);
+  assert.deepEqual([...conflict.review].map(i=>i.code), ['25832.999']);
+});
+
+test('order signals compare only confirmed orders to the relevant target, including zero and manual season-only goals', () => {
+  assert.equal(orderSignal(79,100,1000),null);
+  assert.equal(orderSignal(80,100,1000).label,'80% van weekdoel');
+  assert.equal(orderSignal(100,100,1000).label,'Weekdoel bereikt');
+  assert.equal(orderSignal(102,100,1000).label,'+2 boven weekdoel');
+  assert.equal(orderSignal(4,0,1000).label,'+4 boven weekdoel');
+  assert.equal(orderSignal(85,null,100).label,'85% van seizoensdoel');
+  assert.equal(orderSignal(10,null,null),null);
+  assert.equal(orderSignal(0,0,null),null);
+});
+
+test('bakery planning receives only product totals and the matrix timestamp', async () => {
+  const orders = {delivery:'2026-12-24',printed:'2026-12-15T09:44:28',namedOrders:64,items:[
+    {code:'10831',name:'Tiramisu Dessert (4st)',total:14,named:12,shop:2},
+    {code:'310100',name:'Bezorgkosten Standaard',total:1,named:1,shop:0},
+  ]};
+  const source = await liveForecastSource('production',{orders}).christmasProductionSource();
+  assert.deepEqual(JSON.parse(JSON.stringify(source.orderStand)),{printed:orders.printed,items:[{code:'10831',name:'Tiramisu Dessert (4st)',total:14}]});
 });
