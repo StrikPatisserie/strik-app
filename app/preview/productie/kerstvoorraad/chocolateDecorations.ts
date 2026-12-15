@@ -5,22 +5,26 @@ import { mergeDispatchDays } from "../../../productie/inventory";
 import { addDays } from "../../../productie/planning";
 
 type Decoration = { name: string; perCake: number };
-type Group = { product: string; articles: string[]; smallOnly?: boolean; decorations: Decoration[] };
+type Group = { product: string; article: string; smallOnly?: boolean; decorations: Decoration[] };
+type Contribution = { product: string; perCake: number; cakes: number | null };
 type ForecastRow = { product: SalesProduct; currentProduct: SalesProduct; projection: number | null; week52: number | null };
 const one = (name: string): Decoration => ({ name, perCake: 1 });
+const smallBall = "Ronde chocoladebal klein";
 
 const groups: Group[] = [
-  { product: "Red Velvet", articles: ["20100"], smallOnly: true, decorations: [one("Chocolade kerstbalstokje")] },
-  { product: "Brownie Salty Caramel", articles: ["20102"], smallOnly: true,
+  { product: "Red Velvet", article: "20100", smallOnly: true,
+    decorations: [one("Chocolade kerstbalstokje"), { name: smallBall, perCake: 2 }] },
+  { product: "Brownie Salty Caramel", article: "20102", smallOnly: true,
     decorations: [{ name: "Pure chocoladedriehoek", perCake: 6 }] },
-  { product: "Framboyant", articles: ["20101"], smallOnly: true,
-    decorations: [one("Chocoladester groot"), one("Chocoladester klein"), one("Ronde chocoladebal klein"), one("Schildje ‘Merry Christmas’")] },
-  { product: "Kerstmarsepeintaarten", articles: ["25831", "25832"], decorations: [one("Chocoladeschild met kerstboompje")] },
-  { product: "Kerstslagroomtaarten", articles: ["25830"], decorations: [one("Chocoladeschild met kaarsje")] },
-  { product: "Nougatinestertaart", articles: ["20833"], decorations: [one("Chocolade kerstster XL")] },
-  { product: "Kerstcheesecake", articles: ["20106"], smallOnly: true,
+  { product: "Framboyant", article: "20101", smallOnly: true,
+    decorations: [one("Chocoladester groot"), one("Chocoladester klein"), one(smallBall), one("Schildje ‘Merry Christmas’")] },
+  { product: "Marsepeintaart · alle maten", article: "25831", decorations: [one("Chocoladeschild · chipolata")] },
+  { product: "Marsepeintaart · alle maten", article: "25832", decorations: [one("Chocoladeschild · kers-bitterkoekjes")] },
+  { product: "Kerstslagroomtaarten", article: "25830", decorations: [one("Chocoladeschild met kaarsje")] },
+  { product: "Nougatinestertaart", article: "20833", decorations: [one("Chocolade kerstster XL")] },
+  { product: "Kerstcheesecake", article: "20106", smallOnly: true,
     decorations: [{ name: "Witte chocolade-crunchschots", perCake: 3 }] },
-  { product: "Kerstkroon", articles: ["20830"], decorations: [{ name: "Melkchocoladerondje zonder opdruk", perCake: 6 }] },
+  { product: "Kerstkroon", article: "20830", decorations: [{ name: "Melkchocoladerondje zonder opdruk", perCake: 6 }] },
 ];
 
 function daysBetween(start: string, end: string) {
@@ -68,24 +72,22 @@ export function chocolateDecorations(rows: ForecastRow[], receipts: CampaignRece
     return Math.max(0, Math.ceil(Math.round(expected * 1e6) / 1e6));
   }
 
-  return groups.map(group => {
-    let cakes: number | null = 0;
-    for (const article of group.articles) {
-      const variants = rows.filter(row => row.currentProduct.cashCode === article
-        && (!group.smallOnly || forecastCakeSizes(row.currentProduct)[0] === "6-8"));
-      const quantities = variants.map(demand);
-      if (!quantities.length || quantities.some(quantity => quantity === null)) {
-        cakes = null;
-        break;
-      }
-      cakes += quantities.reduce<number>((sum, quantity) => sum + (quantity ?? 0), 0);
+  const contributions = new Map<string, Contribution[]>();
+  for (const group of groups) {
+    const quantities = rows.filter(row => row.currentProduct.cashCode === group.article
+      && (!group.smallOnly || forecastCakeSizes(row.currentProduct)[0] === "6-8")).map(demand);
+    const cakes = quantities.length && quantities.every(q => q !== null)
+      ? quantities.reduce((sum, q) => sum + q, 0) : null;
+    const product = group.product + (group.smallOnly ? " · 6–8p" : "");
+    for (const { name, perCake } of group.decorations) {
+      const parts = contributions.get(name) ?? [];
+      parts.push({ product, perCake, cakes });
+      contributions.set(name, parts);
     }
-    return {
-      product: group.product, smallOnly: group.smallOnly, cakes,
-      decorations: group.decorations.map(item => {
-        const total = cakes === null ? null : cakes * item.perCake;
-        return { ...item, total, toMake: total === null ? null : Math.ceil(total / 10) * 10 };
-      }),
-    };
+  }
+  return Array.from(contributions, ([name, parts]) => {
+    const total = parts.reduce<number | null>((sum, { cakes, perCake }) =>
+      sum === null || cakes === null ? null : sum + cakes * perCake, 0);
+    return { name, parts, total, toMake: total === null ? null : Math.ceil(total / 10) * 10 };
   });
 }

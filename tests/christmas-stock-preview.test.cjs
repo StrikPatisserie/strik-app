@@ -1870,25 +1870,51 @@ test('chocolatier excludes confirmed orders and rounds up the remaining cakes wi
     date, importedAt, unknownLines, lines: [{article:'20102',description:'Brownie',quantity,subcodes:{'686':quantity}}],
   });
   function result(days, date = '2026-12-15', available = true, input = row) {
-    return chocolateDecorations([input], { available, days, mode:'live' }, date).find(g => g.product === 'Brownie Salty Caramel');
+    return chocolateDecorations([input], { available, days, mode:'live' }, date).find(item => item.name === 'Pure chocoladedriehoek');
   }
   const corrected = day('2026-12-15', 7);
   const old = day('2026-12-15', 5, '2026-12-14T19:00:00Z');
   const current = result([day('2026-12-14', 50), old, corrected, corrected]);
-  assert.equal(current.cakes, 83); // ceil(53 + 9 × 128/39); the 7 ordered cakes are already covered
-  assert.equal(current.decorations[0].total, 498);
-  assert.equal(current.decorations[0].toMake, 500);
+  assert.equal(current.parts[0].cakes, 83); // ceil(53 + 9 × 128/39); the 7 ordered cakes are already covered
+  assert.equal(current.total, 498);
+  assert.equal(current.toMake, 500);
   for (const [cakes, total, toMake] of [[84, 504, 510], [85, 510, 510], [0, 0, 0], [null, null, null]]) {
-    const [item] = result([], campaign.CAMPAIGN_START, true, { ...row, projection: cakes, week52: null }).decorations;
-    assert.deepEqual([item.perCake, item.total, item.toMake], [6, total, toMake]);
+    const item = result([], campaign.CAMPAIGN_START, true, { ...row, projection: cakes, week52: null });
+    assert.deepEqual([item.parts[0].perCake, item.total, item.toMake], [6, total, toMake]);
   }
-  assert.equal(result([day('2026-12-31', 9)], '2026-12-31').decorations[0].total, 0);
-  assert.equal(result([day('2026-12-15', 0)]).cakes, 83);
-  assert.equal(result([day('2026-12-15', 0, undefined, 1)]).cakes, 86);
-  assert.equal(result([corrected], '2026-12-15', false).cakes, 86);
-  assert.equal(result([], '2026-12-24').cakes, Math.ceil(4*53/7 + 4*128/39));
-  assert.equal(result([], '2027-01-01').cakes, 0);
-  assert.equal(result([], '2026-12-15', true, {...row,projection:null,week52:null}).cakes, null);
+  assert.equal(result([day('2026-12-31', 9)], '2026-12-31').total, 0);
+  assert.equal(result([day('2026-12-15', 0)]).parts[0].cakes, 83);
+  assert.equal(result([day('2026-12-15', 0, undefined, 1)]).parts[0].cakes, 86);
+  assert.equal(result([corrected], '2026-12-15', false).parts[0].cakes, 86);
+  assert.equal(result([], '2026-12-24').parts[0].cakes, Math.ceil(4*53/7 + 4*128/39));
+  assert.equal(result([], '2027-01-01').parts[0].cakes, 0);
+  assert.equal(result([], '2026-12-15', true, {...row,projection:null,week52:null}).parts[0].cakes, null);
   const manual = {...row,week52:null,projection:125,product:{...product,cash:87,bake:6,week52:{cash:62,bake:4}}};
-  assert.equal(result([], '2026-12-15', true, manual).cakes, 99);
+  assert.equal(result([], '2026-12-15', true, manual).parts[0].cakes, 99);
+});
+
+test('one batch of small balls for both cakes and one shield batch per marzipan filling', () => {
+  const { chocolateDecorations } = load('app/preview/productie/kerstvoorraad/chocolateDecorations.ts', {
+    './salesArticles': salesArticles, './campaignNeed': campaign,
+    '../../../productie/inventory': inventory, '../../../productie/planning': planning,
+  });
+  const row = (cashCode, size, projection) => {
+    const p = { cashCode, name: `Taart · ${size}p`, salesVariant: `${size}p` };
+    return { product: p, currentProduct: p, projection, week52: null };
+  };
+  const rows = [row('20100','6-8',2), row('20100','10-12',50), row('20101','6-8',3),
+    row('25831','6-8',4), row('25831','10-12',3), row('25832','6-8',12), row('25832','10-12',1)];
+  const report = chocolateDecorations(rows, {available:true,days:[]}, campaign.CAMPAIGN_START);
+  const balls = report.filter(item => item.name === 'Ronde chocoladebal klein');
+  assert.equal(balls.length, 1);
+  assert.deepEqual(Array.from(balls[0].parts, part => [part.perCake,part.cakes]), [[2,2],[1,3]]);
+  assert.deepEqual([balls[0].total,balls[0].toMake], [7,10]);
+  const shields = report.filter(item => item.name.startsWith('Chocoladeschild ·'));
+  assert.deepEqual(Array.from(shields, item => [item.name,item.total,item.toMake]), [
+    ['Chocoladeschild · chipolata',7,10], ['Chocoladeschild · kers-bitterkoekjes',13,20],
+  ]);
+  const partial = chocolateDecorations([rows[0],rows[3]], {available:true,days:[]}, campaign.CAMPAIGN_START);
+  assert.equal(partial.find(item => item.name === balls[0].name).toMake, null);
+  assert.equal(partial.find(item => item.name === shields[0].name).toMake, 10);
+  assert.equal(partial.find(item => item.name === shields[1].name).toMake, null);
 });

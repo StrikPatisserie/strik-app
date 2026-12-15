@@ -40,26 +40,26 @@ export async function chocolateDecorationPdf(report: Report, logoBytes: Uint8Arr
   text("Per taart × aantal taarten", calculationX, 185, 11, true);
   text("Te maken", right - 10, 185, 11, true, true);
 
-  const rowHeight = 43;
   let y = 195;
   let grandTotal: number | null = 0;
-  for (const [g, group] of report.entries()) {
-    for (const [i, item] of group.decorations.entries()) {
-      const checkbox = form.createCheckBox(`deco-${g+1}-${i+1}`);
-      checkbox.addToPage(page, {
-        x: left + 7, y: height - y - 28, width: 15, height: 15, borderWidth: .8,
-        borderColor: muted, backgroundColor: rgb(1,1,1),
-      });
-      text(item.name, left + 35, y + 20, 12);
-      text(group.product + (group.smallOnly ? " · 6–8p" : ""), left + 35, y + 33, 9.5);
-      const calculation = group.cakes === null || item.total === null
-        ? `${item.perCake} × ?`
-        : `${item.perCake} × ${count(group.cakes)} = ${count(item.total)}`;
-      text(calculation, calculationX, y + 26, 12);
-      text(item.toMake === null ? "Onbekend" : count(item.toMake), right - 10, y + 27, 14, true, true);
-      grandTotal = grandTotal === null || item.toMake === null ? null : grandTotal + item.toMake;
-      y += rowHeight;
+  for (const [i, item] of report.entries()) {
+    const checkbox = form.createCheckBox(`deco-${i + 1}`);
+    checkbox.addToPage(page, {
+      x: left + 7, y: height - y - 28, width: 15, height: 15, borderWidth: .8,
+      borderColor: muted, backgroundColor: rgb(1,1,1),
+    });
+    text(item.name, left + 35, y + 20, 12);
+    const shared = item.parts.length > 1;
+    for (const [j, { product, perCake, cakes }] of item.parts.entries()) {
+      const top = y + 33 + 14 * j;
+      text(product, left + 35, top, 9.5);
+      const calculation = cakes === null ? `${perCake} × ?` : `${perCake} × ${count(cakes)} = ${count(perCake * cakes)}`;
+      text(calculation, calculationX, shared ? top : y + 26, shared ? 10 : 12);
     }
+    if (shared) text(`Samen ${item.total === null ? "onbekend" : count(item.total)}`, calculationX, y + 20, 11, true);
+    text(item.toMake === null ? "Onbekend" : count(item.toMake), right - 10, y + 25, 14, true, true);
+    grandTotal = grandTotal === null || item.toMake === null ? null : grandTotal + item.toMake;
+    y += 43 + 14 * (item.parts.length - 1);
     line(y);
   }
   band(y, 38, light);
