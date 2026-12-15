@@ -14,7 +14,8 @@ import { normalizePetitProducts } from "./petitProducts";
 import { alsoInChristmasAssortment, cheesecakeSalesInPieces, christmasCakeVariant, hiddenStockProduct } from "./christmasCakes";
 import { compareStockProducts } from "./productOrder";
 import { combineKruidcakes, combinePetitFours, combineWholeCakes, includeInStockOverview, normalizeStockCategories, salesVolume, stockCategories } from "./assortment";
-import { campaignWindow, dispatchPaceAlert, exampleCampaignReceipts, isChristmasRobijn, ROBIJN_START, robijnDispatch, remainingNeed, todayInAmsterdam, validCampaignDays, type CampaignReceipts, type CampaignWindow, type RemainingNeed } from "./campaignNeed";
+import { CHRISTMAS_ROBIJN_START } from "../../../productie/inventory";
+import { campaignWindow, dispatchPaceAlert, exampleCampaignReceipts, isChristmasRobijn, robijnDispatch, remainingNeed, todayInAmsterdam, validCampaignDays, type CampaignReceipts, type CampaignWindow, type RemainingNeed } from "./campaignNeed";
 import { exampleProduction, productInventory, type ProductionReading, type StockRow, type StockOverview } from "./productionOverview";
 import { allocateAssortedSales } from "./assortedPastries";
 import { combineLargeFlans } from "./flanVariants";
@@ -182,9 +183,10 @@ function ProductDetails({ row, source, receipts, today, recipes, growth, shared,
       </section>
       {isChristmasRobijn(row.currentProduct) && <details className={s.countRegister}>
         <summary>Uitleveringen per dag en winkel</summary>
-        {receipts.available ? <ul>{receipts.days.filter(day => day.date >= ROBIJN_START && day.date <= today).map(robijnDispatch).reverse().map(day =>
+        <p className={s.small}>Alle bonregels van artikel 10829 vanaf 9 december tellen mee.</p>
+        {receipts.available ? <ul>{receipts.days.filter(day => day.date >= CHRISTMAS_ROBIJN_START && day.date <= today).map(robijnDispatch).reverse().map(day =>
           <li key={day.date}><time dateTime={day.date}>{dateLabel(day.date)}</time>
-            <small>{day.stores ? Object.entries(day.stores).map(([name, amount]) => `${name} ${number(amount)}`).join(" · ") : "Bonregels controleren"}</small>
+            <small>{day.stores ? Object.entries(day.stores).map(([name, amount]) => `${name} ${number(amount)}`).join(" · ") : "Winkelverdeling ontbreekt"}</small>
             <strong>{number(day.total)}</strong></li>)}</ul> : <p>Bonnen niet bereikbaar.</p>}
       </details>}
       {row.stock?.latest && <p className={s.small}>Laatst gemaakt op {dateLabel(row.stock.latest.date)} · {number(row.stock.latest.quantity)} {row.stock.unit}</p>}

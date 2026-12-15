@@ -1938,11 +1938,13 @@ test('Kerst Robijn shares 10829 with Sint, but has its own shop dispatch, count 
   const original = inventory.dispatchDay(batch);
   const corrected = inventory.dispatchDay({ ...batch, importedAt: '2026-12-09T09:00:00Z',
     receipts: [...batch.receipts, { id: 'three', customer: 'Lent', lines: [line('Kerst Robijn', 3)] }] });
-  const receipts = campaignReceipts([original, corrected]);
+  const earlier = inventory.dispatchDay({ ...batch, date: '2026-12-08' });
+  const receipts = campaignReceipts([earlier, original, corrected]);
   const detail = campaign.robijnDispatch(corrected);
-  assert.deepEqual({ ...detail.stores }, { Heyendaal: 6, Lent: 6 });
-  assert.equal(detail.total, 12);
-  assert.equal(campaign.remainingNeed(robijn, 450, receipts, '2026-12-16').issued, 12);
+  assert.deepEqual({ ...detail.stores }, { Heyendaal: 14, Lent: 6 });
+  assert.equal(detail.total, 20);
+  assert.equal(campaign.robijnDispatch(earlier).total, 0);
+  assert.equal(campaign.remainingNeed(robijn, 450, receipts, '2026-12-16').issued, 20);
   const count = { quantity: 475, date: '2026-12-15', productKey: bakery.countProductKey(robijn) };
   const balance = bakery.bakeryBalance(robijn, 450, '2026-12-15', null, count,
     through => campaign.remainingNeed(robijn, 450, receipts, planning.addDays(through, 1)));

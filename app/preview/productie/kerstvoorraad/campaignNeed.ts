@@ -1,5 +1,5 @@
 import { addDays } from "../../../productie/planning";
-import { articleKey, mergeDispatchDays, type DispatchDay } from "../../../productie/inventory";
+import { articleKey, CHRISTMAS_ROBIJN_START, mergeDispatchDays, type DispatchDay } from "../../../productie/inventory";
 import { acceptsCakeSize, cakeArticle, verifiedCakeSize } from "../../../productie/cakeFormats";
 import type { SalesProduct } from "./forecast";
 import { salesArticleCodes, usableSalesArticle } from "./salesArticles";
@@ -9,13 +9,10 @@ export const CAMPAIGN_START = "2026-11-16";
 export const CAMPAIGN_END = "2026-12-31";
 export const CHRISTMAS_WEEK_START = "2026-12-21";
 export const CHRISTMAS_WEEK_END = "2026-12-27";
-export const ROBIJN_START = "2026-12-07";
 export const isChristmasRobijn = (product: SalesProduct) => product.id === "new-2026-kerst-robijn" && product.cashCode === "10829";
 export function robijnDispatch(day: DispatchDay) {
-  const line = day.lines.find(line => line.article === "10829");
-  if (!line || day.date < ROBIJN_START) return { date: day.date, total: 0, stores: {} };
-  const stores = line.christmasByStore;
-  return { date: day.date, total: stores ? Object.values(stores).reduce((sum, quantity) => sum + quantity, 0) : null, stores };
+  const line = day.date >= CHRISTMAS_ROBIJN_START ? day.lines.find(line => line.article === "10829") : undefined;
+  return { date: day.date, total: line?.quantity ?? 0, stores: line ? line.christmasByStore : {} };
 }
 export type CampaignReceipts = { mode: "example" | "live"; available: boolean; days: DispatchDay[]; checkedAt?: string; error?: string };
 export type RemainingNeed = { remaining: number | null; issued: number | null; through: string | null; note: string; provisional?: boolean; missingDays?: number; unresolvedLines?: number; assortedIssued?: number };
@@ -46,7 +43,7 @@ export function dispatchPaceAlert(season: number | null, christmas: number | nul
   if (difference < 10 || difference * 100 < expected * 10) return null;
   return { kind: "pace" as const, through, expected, difference };
 }
-export type CampaignWindow = { through: string | null; problem: string | null; quantities: Map<string, number>; unsplitArticles?: Set<string>; cakeVariants?: Map<string, Map<string, string | undefined>>; missingDays?: number; unresolvedLines?: number; assortedQuantities?: Map<string, number>; christmasRobijn?: number | null };
+export type CampaignWindow = { through: string | null; problem: string | null; quantities: Map<string, number>; unsplitArticles?: Set<string>; cakeVariants?: Map<string, Map<string, string | undefined>>; missingDays?: number; unresolvedLines?: number; assortedQuantities?: Map<string, number>; christmasRobijn?: number };
 export function todayInAmsterdam() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
@@ -116,10 +113,7 @@ export function summedDispatchWindow(days: DispatchDay[], through: string, missi
     assortedQuantities.set(article, quantity);
     quantities.set(article, (quantities.get(article) ?? 0) + quantity);
   });
-  const christmasRobijn = days.reduce<number | null>((sum, day) => {
-    const { total } = robijnDispatch(day);
-    return sum === null || total === null ? null : sum + total;
-  }, 0);
+  const christmasRobijn = days.reduce((sum, day) => sum + robijnDispatch(day).total, 0);
   return { through, problem: null, quantities, unsplitArticles, cakeVariants, missingDays: missing, assortedQuantities, christmasRobijn, unresolvedLines: days.reduce((total, day) => total + day.unknownLines, 0) };
 }
 
@@ -151,8 +145,7 @@ export function remainingNeed(product: SalesProduct, forecast: number | null, re
   }
   if (articles.includes(ASSORTED_ARTICLE)) return unknown("Verdeling gesorteerd controleren");
   const unitsPerDispatch = product.dispatchUnitsPerPack ?? product.unitsPerSale ?? 1;
-  const issued = isChristmasRobijn(product) ? window.christmasRobijn : Math.round(articles.reduce((total, code) => total + (window.quantities.get(code) ?? 0) * unitsPerDispatch, 0) * 1e6) / 1e6;
-  if (issued == null) return unknown("Verdeling Sint en Kerst op de bon controleren");
+  const issued = isChristmasRobijn(product) ? (window.christmasRobijn ?? 0) : Math.round(articles.reduce((total, code) => total + (window.quantities.get(code) ?? 0) * unitsPerDispatch, 0) * 1e6) / 1e6;
   const remaining = Math.max(0, Math.ceil(Math.round((forecast - issued) * 1e6) / 1e6));
   const assortedIssued = articles.reduce((total, article) => total + (window.assortedQuantities?.get(article) ?? 0), 0);
   const provisional = !!window.missingDays || !!window.unresolvedLines || assortedIssued !== 0;
