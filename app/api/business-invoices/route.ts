@@ -11,7 +11,13 @@ const draftKey = (id: string, hash: string) => `business-invoice-draft:${id}:${h
 async function withSavedDraft(context: InvoiceContext) {
   if (context.state !== "draft" || context.snapshot || context.mode === "print" || context.reason) return context;
   const saved = await readOperational<SavedDraft | null>(draftKey(context.orderId, context.sourceHash), null);
-  return saved ? { ...context, draft: saved.draft, draftRevision: saved.revision } : context;
+  if (saved) return { ...context, draft: saved.draft, draftRevision: saved.revision };
+  // Only an address on its own belongs in this field. Invoice notes can also contain PO numbers and instructions.
+  const address = context.invoiceInfo?.trim();
+  if (!context.draft?.address && address && /^[^\r\n]+[ \t]\d+[\w -]*\r?\n[1-9]\d{3} ?[A-Z]{2}[ \t]+[\p{L}' .-]+$/iu.test(address)) {
+    return { ...context, draft: { ...context.draft, address } };
+  }
+  return context;
 }
 
 function draftFromReview({ billing }: InvoiceSnapshot): InvoiceDraft {

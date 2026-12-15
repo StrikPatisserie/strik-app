@@ -224,6 +224,7 @@ const { editableFolderOrderText } = load('app/lib/businessFolderOrderText.ts');
 test('real folder requests convert both Christmas singles and complete packages without losing contents or double-counting', () => {
   const quote = build(fixture());
   const editable = editableFolderOrderText(quote.quoteText);
+  assert.equal(quote.order.orderText, editable);
   assert.ok(editable.startsWith('PRODUCTEN EN PRIJS\n'));
   assert.match(editable, /25 × Bonbondoosje Fijne Feestdagen · 9 stuks · in een luxe doosje/);
   assert.match(editable, /25 × Kerstpakket op maat · per pakket: 1 × Kleine kerststol .*3 × Kerstchocolade/);
@@ -255,7 +256,7 @@ test('folder conversion preserves letter charges, logo, dietary requirements, wr
 
 test('all four shops and Malden are canonical pickup options in quote, snapshot and original order',()=>{
  const {BUSINESS_PICKUP_LOCATIONS}=load('app/lib/businessPickupLocations.ts');assert.equal(BUSINESS_PICKUP_LOCATIONS.length,5);
- for(const location of BUSINESS_PICKUP_LOCATIONS){const input=fixture();input.delivery={method:'pickup',pickupLocation:location.id,momentType:'date',date:'2026-12-18'};const result=build(input);assert.equal(result.snapshot.delivery.pickupLocation,location.id);assert.match(result.order.deliveryMethod,new RegExp(location.label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));assert(result.quoteText.includes(location.label));}
+ for(const location of BUSINESS_PICKUP_LOCATIONS){const input=fixture();input.delivery={method:'pickup',pickupLocation:location.id,momentType:'date',date:'2026-12-18'};const result=build(input);assert.equal(result.snapshot.delivery.pickupLocation,location.id);assert.equal(result.order.deliveryAddress,location.address);assert.equal(result.snapshot.delivery.address,'');assert.match(result.order.deliveryMethod,new RegExp(location.label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));assert(result.quoteText.includes(location.label));}
  const input=fixture();input.delivery={method:'pickup',pickupLocation:'malden',momentType:'date',date:'2026-12-18'};
  assert.match(build(input).order.deliveryMethod,/Bakkerij Malden · Ambachtsweg 4/);
  const total=build(input).order.totalExVat;

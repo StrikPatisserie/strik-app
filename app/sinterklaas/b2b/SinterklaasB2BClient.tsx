@@ -24,7 +24,7 @@ import { buildProductionTotals } from "./productionTotals";
 import { b2bProductionLetters, combinationProduct, readCombinationChoice, stripCombinationChocolate } from "../b2bCombinationLetters";
 import { editableFolderOrderText } from "../../lib/businessFolderOrderText";
 import { parseBusinessDate } from "../../lib/businessDeliveryMoment";
-import { BUSINESS_PICKUP_LOCATIONS, businessPickupLabel } from "../../lib/businessPickupLocations";
+import { BUSINESS_PICKUP_LOCATIONS, businessPickupAddress, businessPickupLabel } from "../../lib/businessPickupLocations";
 import {
   businessAddressPostcode,
   businessDeliveryLine,
@@ -695,7 +695,7 @@ function formStateFromOrder(order: SinterklaasB2BOrder | null | undefined, seaso
     priceAgreement: order.priceAgreement,
     totalExVat: usesManualTotal(order) ? order.totalExVat : money(effectiveOrderTotal(order)),
     deliveryMethod: order.deliveryMethod,
-    deliveryAddress: order.deliveryAddress,
+    deliveryAddress: order.deliveryAddress === businessPickupAddress(order.deliveryMethod) ? "" : order.deliveryAddress,
     deliveryPricing: parsedOrder.delivery?.pricing || { postcode: "", mode: "unpriced" as const, manualIncl: "" },
     invoiceInfo: order.invoiceInfo,
     paymentMethod: order.paymentMethod || "invoice",
@@ -1490,6 +1490,7 @@ export function B2BOrderForm({
       const saved = await saveOrder({
         id: initialOrder?.id,
         ...storedForm,
+        deliveryAddress: form.deliveryAddress.trim() || businessPickupAddress(form.deliveryMethod),
         department,
         customerName: form.customerName.trim(),
         orderText,
@@ -1652,11 +1653,11 @@ export function B2BOrderForm({
           <hr className={styles.rule} />
           <p className={styles.field}>Hoe ontvangt de klant de bestelling?</p>
           <div className={styles.segments}>
-            <button type="button" aria-pressed={hasPickup} onClick={() => setField("deliveryMethod", "Afhalen bij Strik")}>Afhalen</button>
-            <button type="button" aria-pressed={hasDelivery} onClick={() => setForm(current => ({ ...current, deliveryMethod: "Bezorgen", deliveryPricing: current.deliveryPricing.mode === "unpriced" ? { ...current.deliveryPricing, mode: "automatic" } : current.deliveryPricing }))}>Bezorgen</button>
+            <button type="button" aria-pressed={hasPickup} onClick={() => { if (!hasPickup) setForm(current => ({ ...current, deliveryMethod: "Afhalen bij Strik", deliveryAddress: "" })); }}>Afhalen</button>
+            <button type="button" aria-pressed={hasDelivery} onClick={() => setForm(current => ({ ...current, deliveryMethod: "Bezorgen", deliveryAddress: hasPickup ? "" : current.deliveryAddress, deliveryPricing: current.deliveryPricing.mode === "unpriced" ? { ...current.deliveryPricing, mode: "automatic" } : current.deliveryPricing }))}>Bezorgen</button>
           </div>
           <div className={styles.fieldGrid}>
-            {hasPickup ? <label className={styles.field}>Afhaallocatie<select aria-label="Afhaallocatie" value={form.deliveryMethod} onChange={event => setField("deliveryMethod", event.target.value)}><option value="Afhalen bij Strik">Locatie nog afspreken</option>{BUSINESS_PICKUP_LOCATIONS.map(location => <option key={location.id} value={businessPickupLabel(location.id)}>{location.label}</option>)}{form.deliveryMethod !== "Afhalen bij Strik" && !BUSINESS_PICKUP_LOCATIONS.some(location => businessPickupLabel(location.id) === form.deliveryMethod) && <option value={form.deliveryMethod}>{form.deliveryMethod}</option>}</select></label> : hasDelivery || form.deliveryMethod ? textField("deliveryMethod", "Bezorgafspraak") : null}
+            {hasPickup ? <label className={styles.field}>Afhaallocatie<select aria-label="Afhaallocatie" value={form.deliveryMethod} onChange={event => { const method = event.target.value; setForm(current => ({ ...current, deliveryMethod: method, deliveryAddress: "" })); }}><option value="Afhalen bij Strik">Locatie nog afspreken</option>{BUSINESS_PICKUP_LOCATIONS.map(location => <option key={location.id} value={businessPickupLabel(location.id)}>{location.label}</option>)}{form.deliveryMethod !== "Afhalen bij Strik" && !BUSINESS_PICKUP_LOCATIONS.some(location => businessPickupLabel(location.id) === form.deliveryMethod) && <option value={form.deliveryMethod}>{form.deliveryMethod}</option>}</select></label> : hasDelivery || form.deliveryMethod ? textField("deliveryMethod", "Bezorgafspraak") : null}
             <label className={styles.field}>Levermoment
               <select value={form.deliveryWindowType} onChange={event => {
                 const deliveryWindowType = event.target.value as B2BFormState["deliveryWindowType"];
@@ -1683,7 +1684,7 @@ export function B2BOrderForm({
             {form.deliveryWindowType === "range" && <label className={styles.field}>Tot en met
               <input type="date" aria-label="Einde gewenste leverperiode" min={form.deliveryDate || undefined} value={form.deliveryDateEnd} onChange={event => setForm(current => ({ ...current, deliveryDateEnd: event.target.value, productionDate: "" }))} />
             </label>}
-            {(hasDelivery || form.deliveryAddress) && <label className={`${styles.field} ${styles.fullWidth}`}>Bezorgadres
+            {(hasDelivery || form.deliveryAddress) && <label className={`${styles.field} ${styles.fullWidth}`}>{hasPickup ? "Afhaaladres" : "Bezorgadres"}
               <textarea rows={3} value={form.deliveryAddress} onChange={event => setField("deliveryAddress", event.target.value)} />
             </label>}
           </div>
@@ -1791,7 +1792,7 @@ export function B2BOrderForm({
           <p className={styles.panelIntro}>Klant, inhoud en afspraken samen vóór het opslaan.</p>
           {[
             ["Klant", form.customerName], ["Contactpersoon", form.contactName], ["E-mailadres", form.customerEmail], ["Telefoon", form.phone],
-            ["Levering", form.deliveryMethod], ["Levermoment", deliveryWindowLabel(form)], ["Bezorgadres", form.deliveryAddress],
+            ["Levering", form.deliveryMethod], ["Levermoment", deliveryWindowLabel(form)], [hasPickup ? "Afhaaladres" : "Bezorgadres", form.deliveryAddress],
             ["Bezorgkosten", hasDelivery ? delivery.amountIncl === null ? "Nog niet ingesteld · controleer de bezorgafspraak" : `${money(deliveryIncl)} incl. btw (${money(deliveryEx)} excl. btw) · ${form.deliveryPricing.mode === "manual" ? "handmatig" : "postcodetarief"}${delivery.postcode ? ` · ${delivery.postcode}` : ""}` : ""],
             ["Fase", { aanvraag: "Aanvraag", offerte: "Offerte", akkoord: "Definitief · klant heeft akkoord gegeven", afgewezen: "Niet doorgegaan" }[form.status]],
           ].filter(([, value]) => value).map(([label, value]) => <div key={label} className={styles.reviewRow}><span>{label}</span><span>{value}</span></div>)}
@@ -1922,7 +1923,7 @@ function B2BOrderRow({ order, updatingId, onToggle, onEdit, onDelete, onRetryCon
   const extraLines = [
     order.logo && `Logo: ${order.logo}`, order.textInstructions && `Tekst: ${order.textInstructions}`,
     order.packaging && `Verpakken: ${order.packaging}`, order.importantNotes && `Intern: ${order.importantNotes}`,
-    order.priceAgreement && `Prijsafspraak: ${order.priceAgreement}`, order.deliveryAddress && `Bezorgadres: ${order.deliveryAddress}`,
+    order.priceAgreement && `Prijsafspraak: ${order.priceAgreement}`, order.deliveryAddress && order.deliveryAddress !== businessPickupAddress(order.deliveryMethod) && `${/afhal/i.test(order.deliveryMethod) ? "Afhaaladres" : "Bezorgadres"}: ${order.deliveryAddress}`,
   ].filter(Boolean);
 
   return <article className={`${styles.order} ${order.cancelled ? styles.archived : ""} ${completed ? styles.completedOrder : ""}`}>

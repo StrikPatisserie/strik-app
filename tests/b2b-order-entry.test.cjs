@@ -26,6 +26,7 @@ const letters = load('app/sinterklaas/b2bLetterLines.ts');
 const folderOrderText = load('app/lib/businessFolderOrderText.ts');
 const combinations = load('app/sinterklaas/b2bCombinationLetters.ts', { '../lib/businessFolderOrderText': folderOrderText, './b2bLetterLines': letters });
 const quoteBuilder = load('app/lib/businessFolderQuote.ts', {
+  './businessFolderOrderText': folderOrderText,
   './businessFolderPayment': load('app/lib/businessFolderPayment.ts'),
   './businessPickupLocations': load('app/lib/businessPickupLocations.ts', { '../lettershop/shops': load('app/lettershop/shops.ts') }),
   'node:crypto': require('node:crypto'),
@@ -532,6 +533,15 @@ test('missing postcode and invalid overrides cannot silently save a free deliver
   assert.match(ui.step(),/Klant & levering/);assert.match(label(ui.render()),/geldige bezorgpostcode/);
   ui.field('Bezorgkosten incl. btw','-1');ui.button('3Controleren');await ui.submit();assert.equal(ui.calls.length,0);
   ui.field('Bezorgkosten incl. btw','0');ui.button('Verder naar producten →');addLetters(ui,1,false);ui.button('Bestelling controleren →');await ui.submit();assert.equal(ui.calls.length,1);
+});
+
+test('a saved pickup can be invoiced from the selected shop and keeps a more specific pickup address',async()=>{
+  const base={...entry().blank(),id:'pickup',customerName:'Voorbeeld',deliveryMethod:'Afhalen bij Strik Centrum · Ziekerstraat 124',orderText:'PRODUCTEN EN PRIJS\n2 × Kerststol · € 10,00 p.s. ex btw · € 20,00',totalExVat:'20.00',updatedAt:'now'};
+  for(const [address,expected] of [['','Ziekerstraat 124'],['Ziekerstraat 124, Nijmegen','Ziekerstraat 124, Nijmegen']]){
+    const ui=entry('kerst',{...base,deliveryAddress:address});
+    ui.button('Verder naar producten →');ui.button('Bestelling controleren →');await ui.submit();
+    assert.equal(ui.calls[0].deliveryAddress,expected);
+  }
 });
 
 test('existing unpriced deliveries remain unchanged until staff explicitly choose a delivery rate',async()=>{

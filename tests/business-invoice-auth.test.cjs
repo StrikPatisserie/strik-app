@@ -156,6 +156,8 @@ test('print PDF failures cannot consume a number; print and reprint never email'
 test('a checked draft reopens at the same net prices and is scoped to the order version', async () => {
   const docs = new Map();
   let hash = 'order-version-1', state = 'draft', snapshot = null;
+  const address = 'Voorbeeldweg 10\n6511 AB Nijmegen';
+  let invoiceInfo = address;
   const billing = { name: 'Bedrijf', address: 'Adres', email: 'klant@example.nl', cc: '', reference: '',
     referenceRequired: false, rows: [{ description: 'Taart', quantity: 10, unit: 267936, vat: 9 }] };
   const { GET, POST } = load('app/api/business-invoices/route.ts', {
@@ -164,7 +166,7 @@ test('a checked draft reopens at the same net prices and is scoped to the order 
     '@/app/sinterklaas/b2b/invoicePdf': {},
     '@/app/sinterklaas/sinterklaasServerApi': { callBusinessInvoice: async ({ action }) => action === 'review-now'
       ? { snapshot: { orderId: 'test', number: 'CONCEPT', billing } }
-      : { orderId: 'test', sourceHash: hash, state, snapshot, draft: { rows: [] } } },
+      : { orderId: 'test', sourceHash: hash, state, snapshot, invoiceInfo, draft: { rows: [] } } },
     '@/app/productie/operationalStore.server': {
       readOperational: async key => docs.get(key),
       saveOperational: async (key, previous, value) => {
@@ -178,7 +180,12 @@ test('a checked draft reopens at the same net prices and is scoped to the order 
     action: 'review-now', id: 'test', sourceHash: hash, saveDraft: true, draftRevision: 0,
   }) }));
   const reopen = async () => (await GET(new Request(url))).json();
+  assert.equal((await reopen()).draft.address, address);
+  invoiceInfo = 'Inkoopnummer 123\n' + address;
+  assert.equal((await reopen()).draft.address, undefined);
+  invoiceInfo = address;
   assert.equal((await review()).status, 200);
+  assert.equal((await reopen()).draft.address, billing.address);
   assert.equal((await reopen()).draft.rows[0].unit, '26.7936');
   assert.equal((await review()).status, 409);
   hash = 'order-version-2';

@@ -1,4 +1,5 @@
-import {BUSINESS_PICKUP_LOCATIONS,businessPickupLabel} from "./businessPickupLocations";
+import { editableFolderOrderText } from "./businessFolderOrderText";
+import {BUSINESS_PICKUP_LOCATIONS,businessPickupAddress,businessPickupLabel} from "./businessPickupLocations";
 import { createHash } from "node:crypto";
 import { christmasPackage, christmasProducts, christmasUnitPrice, money, roundMoney } from "@/app/kerst-voor-bedrijven/christmasProducts";
 import { defaultProductChoice, pricedProduct, productChoiceCandidates, productChoiceLabel, productLogoPrice, products, productSupportsLogo, productUnitPrice, tierFor } from "@/app/sint-voor-bedrijven/sintProducts";
@@ -159,8 +160,10 @@ export function buildBusinessFolderQuote(value: unknown, seasonYear = Number(new
   if (Buffer.byteLength(quoteText, "utf8") > 45000) throw new Error("Deze aanvraag is te uitgebreid. Verdeel de producten over twee aanvragen.");
   const snapshot = { ...(seasonYear === 2026 ? {} : { year: seasonYear }), season, company, contactName, email, phone, wishes, consent, delivery: { method, address, momentType, date: deliveryDate, ...(pickupLocation?{pickupLocation}:{}) }, selection: snapshotSelection, ...(paymentMethod ? { paymentMethod } : {}), ...(logoDelivery ? { logoDelivery } : {}) };
   const payloadHash = createHash("sha256").update(JSON.stringify(snapshot)).digest("hex");
+  const orderText = season === "kerst" && rows.includes("KERSTPAKKET OP MAAT")
+    ? editableFolderOrderText(quoteText) ?? quoteText : quoteText;
   return {
     requestId, reference, payloadHash, snapshot, quoteText, consent,
-    order: { id: `folder-${requestId}`, year: String(seasonYear), season, status: "aanvraag", ...(paymentMethod ? { paymentMethod } : {}), customerName: company, contactName, customerEmail: email, phone, deliveryWindowType: momentType === "week" ? "range" : "date", deliveryDate, deliveryDateEnd, department, orderText: quoteText, letterLines, totalExVat: totalEx.toFixed(2), priceAgreement: `Prijsindicatie: ${money(totalEx)} excl. btw / ${money(totalIncl)} incl. btw. Extra verpakking en bezorging in overleg.`, deliveryMethod: deliveryLabel, deliveryAddress: address, importantNotes: wishes, logo: logoNote, packaging: hasPackaging ? "Verpakking aangevraagd; zie aanvraag voor inhoud en cadeaupapier." : "", source: "handmatig", sourceSheet: `Website ${season === "kerst" ? "Kerst" : "Sint"} · ${reference}` },
+    order: { id: `folder-${requestId}`, year: String(seasonYear), season, status: "aanvraag", ...(paymentMethod ? { paymentMethod } : {}), customerName: company, contactName, customerEmail: email, phone, deliveryWindowType: momentType === "week" ? "range" : "date", deliveryDate, deliveryDateEnd, department, orderText, letterLines, totalExVat: totalEx.toFixed(2), priceAgreement: `Prijsindicatie: ${money(totalEx)} excl. btw / ${money(totalIncl)} incl. btw. Extra verpakking en bezorging in overleg.`, deliveryMethod: deliveryLabel, deliveryAddress: businessPickupAddress(deliveryLabel) || address, importantNotes: wishes, logo: logoNote, packaging: hasPackaging ? "Verpakking aangevraagd; zie aanvraag voor inhoud en cadeaupapier." : "", source: "handmatig", sourceSheet: `Website ${season === "kerst" ? "Kerst" : "Sint"} · ${reference}` },
   };
 }
