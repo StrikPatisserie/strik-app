@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { getIsoWeek } from "./management/revenueData";
+import KerstmatrixCard from "./management/kerstmatrix/KerstmatrixCard";
 import WeeklyReportCard from "./management/weekrapport/WeeklyReportCard";
 import { ProductionAppIcon, strikIcons } from "./StrikUI";
 import { filterVisibleMainNavigationItems } from "./featureVisibility";
@@ -146,6 +147,7 @@ export default async function Home() {
             {!hasFullAccess(profile) && canViewOrders(profile) && <BestellijstLink />}
             {canReceiveLentEmballage(profile) && <LentEmballageNotice />}
             {canViewHomeDayRevenue(profile) && <HomeDayRevenue />}
+            {isManagerHome && localDay.slice(5) >= "12-01" && localDay.slice(5) <= "12-24" && <Suspense fallback={null}><KerstmatrixCard delivery={localDay.slice(0,4) + "-12-24"} /></Suspense>}
             {showWeekReport && <Suspense fallback={null}><WeeklyReportCard /></Suspense>}
           </div>
 

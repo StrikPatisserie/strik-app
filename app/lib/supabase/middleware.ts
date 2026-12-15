@@ -50,6 +50,7 @@ const PUBLIC_API_PATHS = new Set([
   "/api/persoonlijke-noot/mail-import",
   "/api/management-revenue/day-import",
   "/api/management-weekrapport/cash-it",
+  "/api/kerstmatrix/import",
   "/api/personnel-sheet-agenda",
   "/api/personnel-mail-orders/cron",
   "/api/business-order-reminders",
