@@ -96,6 +96,8 @@ function operationalDetails(order: SinterklaasB2BOrder, date: string) {
   if (/vulling\/afwerking.*ontbreken/i.test(text)) notes.push("Vulling, afwerking en logo/tekst nog afstemmen");
   if (/25p.*capaciteit|capaciteit.*25p/i.test(text)) notes.push("Capaciteit voor bijzondere formaten controleren");
   if (/\bchipolata(?:vulling)?\b/i.test(order.orderText)) notes.push("Chipolatavulling");
+  if (/\bbordeauxrode marsepein\b/i.test(order.orderText)) notes.push("Bordeauxrode marsepein");
+  if (/\beigen logo op elke taart\b/i.test(order.orderText)) notes.push("Eigen logo op elke taart");
   if (/standaard groene XMAS-uitvoering/i.test(order.orderText)) notes.push("Groene XMAS-marsepein · eventuele andere kleur nog afstemmen");
   if (/voorlopig zonder logo/i.test(order.logo)) notes.push("Voorlopig zonder logo · eventuele print nog afstemmen");
   return { handoff, location: pickup ? order.deliveryMethod : order.deliveryAddress.split(/\r?\n/).slice(0, 3).join(" · "), notes };

@@ -80,6 +80,23 @@ Totaal: 31 = 31 taarten.`};
  assert(cakes.specialCakeWeek([{...order,status:'akkoord'}],'2026-12-14').days.every(d=>!d.provisional));
  assert.equal(cakes.specialCakeWeek([{...order,orderText:'31 kerststollen'}],'2026-12-14').days.length,0);
 });
+test('updated Van Eldik finish and daily quantities reach both production cards', () => {
+  const order = {
+    ...base, customerName: 'Van Eldik & Van Eldik Notarissen', logo: 'Eigen logo volgens orderregels',
+    orderText: [
+      '32 × Xmas marsepeintaart 6–8 personen · chipolata',
+      'Bordeauxrode marsepein en chipolatavulling. Eigen logo op elke taart.',
+      'Volgorde aantallen: 6–8p = totaal taarten.',
+      'Wo 16-12: 16 = 16 taarten.',
+      'Do 17-12: 16 = 16 taarten.',
+      'Totaal: 32 = 32 taarten.',
+    ].join('\n'),
+  };
+  const week = cakes.specialCakeWeek([order], '2026-12-14');
+  assert.equal(week.notices.length, 0);
+  assert.deepEqual(Array.from(week.days, d => [d.date, d.total]), [['2026-12-16', 16], ['2026-12-17', 16]]);
+  for (const day of week.days) assert.deepEqual(Array.from(day.notes), ['Chipolatavulling', 'Bordeauxrode marsepein', 'Eigen logo op elke taart']);
+});
 const prodAccess=load('app/productie/access.ts',{'../lib/auth/access':access,'./planning':planning});
 function api(profile,fail=false){let reads=0;return{reads:()=>reads,route:load('app/api/productie/special-cakes/route.ts',{'@/app/lib/auth/session':{getCurrentProfile:async()=>profile},'@/app/productie/access':prodAccess,'@/app/productie/planning':planning,'@/app/productie/specialCakePlanning':cakes,'@/app/sinterklaas/sinterklaasServerApi':{loadProductionB2BOrders:async()=>{reads++;if(fail)throw Error('private upstream token');return[ccc,b2];}}})};}
 test('production endpoint checks permissions before source reads and returns only projected production fields',async()=>{
