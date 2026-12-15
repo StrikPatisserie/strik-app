@@ -16,7 +16,7 @@ export type InvoiceSnapshot = {
 export type InvoiceContext = {
   orderId: string; customer: string; sourceHash: string; reason: string; changed: boolean;
   paid?: boolean; mode?: "manual" | "automatic" | "print"; manualAvailable?: boolean; logisticsEnabled?: boolean; scheduleReason?: string; agreedNet: number | null; invoiceInfo: string; priceAgreement: string; sendDate: string;
-  draft: InvoiceDraft; state: "draft" | "paused" | "scheduled" | "issued" | "sending" | "failed" | "sent";
+  draftRevision?: number; draft: InvoiceDraft; state: "draft" | "paused" | "scheduled" | "issued" | "sending" | "failed" | "sent";
   number: string; sentAt: string; error: string; snapshot: InvoiceSnapshot | null;
 };
 export const invoiceEuro = (cents: number) => new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(cents / 100);

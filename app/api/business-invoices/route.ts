@@ -2,6 +2,26 @@ import { getCurrentProfile } from "@/app/lib/auth/session";
 import { hasFullAccess } from "@/app/lib/auth/access";
 import { callBusinessInvoice } from "@/app/sinterklaas/sinterklaasServerApi";
 import { createBusinessInvoicePdf } from "@/app/sinterklaas/b2b/invoicePdf";
+import { readOperational, saveOperational } from "@/app/productie/operationalStore.server";
+import type { InvoiceContext, InvoiceDraft, InvoiceSnapshot } from "@/app/sinterklaas/b2b/invoices";
+
+type SavedDraft = { revision: number; draft: InvoiceDraft };
+const draftKey = (id: string, hash: string) => `business-invoice-draft:${id}:${hash}`;
+
+async function withSavedDraft(context: InvoiceContext) {
+  if (context.state !== "draft" || context.snapshot || context.mode === "print" || context.reason) return context;
+  const saved = await readOperational<SavedDraft | null>(draftKey(context.orderId, context.sourceHash), null);
+  return saved ? { ...context, draft: saved.draft, draftRevision: saved.revision } : context;
+}
+
+function draftFromReview({ billing }: InvoiceSnapshot): InvoiceDraft {
+  const { name, address, email, cc, reference, referenceRequired } = billing;
+  const rows = billing.rows.map(({ description, quantity, unit, vat }) => ({
+    description, quantity, unit: (unit / 10000).toFixed(4), vat,
+  }));
+  return { name, address, email, cc, reference, referenceRequired, rows };
+}
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 180;
@@ -17,7 +37,8 @@ export async function GET(request: Request) {
       if (data.reason || data.mode !== "print" || !data.snapshot) throw new Error(data.reason || "Er is nog geen definitieve bon.");
       return pdfResponse(await createBusinessInvoicePdf(data.snapshot), data.snapshot.number);
     }
-    return query.get("download") === "1" ? pdfResponse(Buffer.from(data.base64, "base64"), data.number) : Response.json(data);
+    if (query.get("download") === "1") return pdfResponse(Buffer.from(data.base64, "base64"), data.number);
+    return Response.json(query.get("print") === "1" ? data : await withSavedDraft(data));
   } catch (e) { return Response.json({ message: e instanceof Error ? e.message : "Laden is mislukt." }, { status: 409 }); }
 }
 export async function POST(request: Request) {
@@ -64,6 +85,15 @@ export async function POST(request: Request) {
       await createBusinessInvoicePdf(preview.snapshot);
     }
     const data = await callBusinessInvoice({ action: input.action, id: input.id, sourceHash: input.sourceHash, draft: input.draft, enabled: input.enabled, _actor: profile!.id });
+    if (input.action === "logistics") return Response.json(await withSavedDraft(data));
+    if (input.action === "review-now" && input.saveDraft === true && data.snapshot.number === "CONCEPT") {
+      const previous = input.draftRevision;
+      if (!Number.isSafeInteger(previous) || previous < 0) throw new Error("Open de factuur opnieuw om dit concept te bewaren.");
+      const revision = previous + 1;
+      await saveOperational(draftKey(data.snapshot.orderId, input.sourceHash), previous,
+        { revision, draft: draftFromReview(data.snapshot) }, profile!.id);
+      return Response.json({ ...data, draftRevision: revision });
+    }
     if (["preview", "review-now", "review-print"].includes(input.action) && input.pdf === true) return pdfResponse(await createBusinessInvoicePdf(data.snapshot), "concept-factuur");
     return Response.json(data);
   } catch (e) { return Response.json({ message: e instanceof Error ? e.message : "Opslaan is mislukt." }, { status: 409 }); }

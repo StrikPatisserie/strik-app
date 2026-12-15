@@ -60,6 +60,7 @@ test('cron handler repeats authentication and dry-run cannot issue or send invoi
 function manualRoute(options = {}) {
   const calls = [];
   const { POST, GET } = load('app/api/business-invoices/route.ts', {
+    '@/app/productie/operationalStore.server': {},
     '@/app/lib/auth/session': { getCurrentProfile: async () => ({ id: 'manager' }) },
     '@/app/lib/auth/access': { hasFullAccess: () => options.authorized !== false },
     '@/app/sinterklaas/sinterklaasServerApi': { callBusinessInvoice: async input => {
@@ -113,6 +114,7 @@ test('manual send attaches the numbered PDF; sent retry never issues or emails a
 function printRoute(options = {}) {
   const calls = [];
   const { POST } = load('app/api/business-invoices/route.ts', {
+    '@/app/productie/operationalStore.server': {},
     '@/app/lib/auth/session': { getCurrentProfile: async () => ({ id: 'manager' }) },
     '@/app/lib/auth/access': { hasFullAccess: () => options.authorized !== false },
     '@/app/sinterklaas/sinterklaasServerApi': { callBusinessInvoice: async input => {
@@ -149,4 +151,38 @@ test('print PDF failures cannot consume a number; print and reprint never email'
   assert.deepEqual(route.calls,['get-print','review-print','pdf:CONCEPT','issue-print','pdf:STRI-2026-123','archive-print']);
   const retry=printRoute({existing:true}); assert.equal((await retry.post({confirmed:false,notPreviouslyInvoiced:false,reviewToken:undefined})).status,200);
   assert.deepEqual(retry.calls,['get-print','review-print','pdf:STRI-2026-123','issue-print','pdf:STRI-2026-123','archive-print']);
+});
+
+test('a checked draft reopens at the same net prices and is scoped to the order version', async () => {
+  const docs = new Map();
+  let hash = 'order-version-1', state = 'draft', snapshot = null;
+  const billing = { name: 'Bedrijf', address: 'Adres', email: 'klant@example.nl', cc: '', reference: '',
+    referenceRequired: false, rows: [{ description: 'Taart', quantity: 10, unit: 267936, vat: 9 }] };
+  const { GET, POST } = load('app/api/business-invoices/route.ts', {
+    '@/app/lib/auth/session': { getCurrentProfile: async () => ({ id: 'manager' }) },
+    '@/app/lib/auth/access': { hasFullAccess: () => true },
+    '@/app/sinterklaas/b2b/invoicePdf': {},
+    '@/app/sinterklaas/sinterklaasServerApi': { callBusinessInvoice: async ({ action }) => action === 'review-now'
+      ? { snapshot: { orderId: 'test', number: 'CONCEPT', billing } }
+      : { orderId: 'test', sourceHash: hash, state, snapshot, draft: { rows: [] } } },
+    '@/app/productie/operationalStore.server': {
+      readOperational: async key => docs.get(key),
+      saveOperational: async (key, previous, value) => {
+        if ((docs.get(key)?.revision ?? 0) !== previous) throw Error('Conflict');
+        docs.set(key, value);
+      },
+    },
+  });
+  const url = 'https://example.invalid/api/business-invoices?id=test';
+  const review = () => POST(new Request(url, { method: 'POST', body: JSON.stringify({
+    action: 'review-now', id: 'test', sourceHash: hash, saveDraft: true, draftRevision: 0,
+  }) }));
+  const reopen = async () => (await GET(new Request(url))).json();
+  assert.equal((await review()).status, 200);
+  assert.equal((await reopen()).draft.rows[0].unit, '26.7936');
+  assert.equal((await review()).status, 409);
+  hash = 'order-version-2';
+  assert.equal((await reopen()).draft.rows.length, 0);
+  hash = 'order-version-1'; state = 'sent'; snapshot = { number: 'STRI-2026-001' };
+  assert.equal((await reopen()).draft.rows.length, 0);
 });
