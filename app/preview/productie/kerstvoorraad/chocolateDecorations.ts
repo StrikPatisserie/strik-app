@@ -82,7 +82,10 @@ export function chocolateDecorations(rows: ForecastRow[], receipts: CampaignRece
     }
     return {
       product: group.product, smallOnly: group.smallOnly, cakes,
-      decorations: group.decorations.map(item => ({ name: item.name, total: cakes === null ? null : cakes * item.perCake })),
+      decorations: group.decorations.map(item => {
+        const total = cakes === null ? null : cakes * item.perCake;
+        return { ...item, total, toMake: total === null ? null : Math.ceil(total / 10) * 10 };
+      }),
     };
   });
 }

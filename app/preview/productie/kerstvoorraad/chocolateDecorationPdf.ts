@@ -35,9 +35,9 @@ export async function chocolateDecorationPdf(report: Report, logoBytes: Uint8Arr
   band(106, 2, rgb(254/255,213/255,0));
   text("Afvinklijst chocolatier", left, 141, 17, true);
   band(165, 30, mint);
-  const productX = 330;
+  const calculationX = 317;
   text("Decoratie", left + 35, 185, 11, true);
-  text("Voor welke taart", productX, 185, 11, true);
+  text("Per taart × aantal taarten", calculationX, 185, 11, true);
   text("Te maken", right - 10, 185, 11, true, true);
 
   const rowHeight = 43;
@@ -50,16 +50,20 @@ export async function chocolateDecorationPdf(report: Report, logoBytes: Uint8Arr
         x: left + 7, y: height - y - 28, width: 15, height: 15, borderWidth: .8,
         borderColor: muted, backgroundColor: rgb(1,1,1),
       });
-      text(item.name, left + 35, y + 26, 12);
-      if (i === 0) text(group.product + (group.smallOnly ? " · 6–8p" : ""), productX, y + 26, 10.5);
-      text(item.total === null ? "Onbekend" : count(item.total), right - 10, y + 27, 14, true, true);
-      grandTotal = grandTotal === null || item.total === null ? null : grandTotal + item.total;
+      text(item.name, left + 35, y + 20, 12);
+      text(group.product + (group.smallOnly ? " · 6–8p" : ""), left + 35, y + 33, 9.5);
+      const calculation = group.cakes === null || item.total === null
+        ? `${item.perCake} × ?`
+        : `${item.perCake} × ${count(group.cakes)} = ${count(item.total)}`;
+      text(calculation, calculationX, y + 26, 12);
+      text(item.toMake === null ? "Onbekend" : count(item.toMake), right - 10, y + 27, 14, true, true);
+      grandTotal = grandTotal === null || item.toMake === null ? null : grandTotal + item.toMake;
       y += rowHeight;
     }
     line(y);
   }
   band(y, 38, light);
-  text("Totaal chocoladedecoraties", left + 35, y + 25, 13, true);
+  text("Totaal te maken", left + 35, y + 25, 13, true);
   text(grandTotal === null ? "Onbekend" : count(grandTotal), right - 10, y + 26, 15, true, true);
   return doc.save();
 }

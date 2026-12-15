@@ -1877,6 +1877,11 @@ test('chocolatier excludes confirmed orders and rounds up the remaining cakes wi
   const current = result([day('2026-12-14', 50), old, corrected, corrected]);
   assert.equal(current.cakes, 83); // ceil(53 + 9 × 128/39); the 7 ordered cakes are already covered
   assert.equal(current.decorations[0].total, 498);
+  assert.equal(current.decorations[0].toMake, 500);
+  for (const [cakes, total, toMake] of [[84, 504, 510], [85, 510, 510], [0, 0, 0], [null, null, null]]) {
+    const [item] = result([], campaign.CAMPAIGN_START, true, { ...row, projection: cakes, week52: null }).decorations;
+    assert.deepEqual([item.perCake, item.total, item.toMake], [6, total, toMake]);
+  }
   assert.equal(result([day('2026-12-31', 9)], '2026-12-31').decorations[0].total, 0);
   assert.equal(result([day('2026-12-15', 0)]).cakes, 83);
   assert.equal(result([day('2026-12-15', 0, undefined, 1)]).cakes, 86);
