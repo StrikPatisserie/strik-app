@@ -13,14 +13,14 @@ const smallBall = "Ronde chocoladebal klein";
 
 const groups: Group[] = [
   { product: "Red Velvet", article: "20100", smallOnly: true,
-    decorations: [one("Chocolade kerstbalstokje"), { name: smallBall, perCake: 2 }] },
+    decorations: [one("Kerstbalstokje"), one(smallBall)] },
   { product: "Brownie Salty Caramel", article: "20102", smallOnly: true,
     decorations: [{ name: "Pure chocoladedriehoek", perCake: 6 }] },
   { product: "Framboyant", article: "20101", smallOnly: true,
     decorations: [one("Chocoladester groot"), one("Chocoladester klein"), one(smallBall), one("Schildje ‘Merry Christmas’")] },
-  { product: "Marsepeintaart · alle maten", article: "25831", decorations: [one("Chocoladeschild · chipolata")] },
-  { product: "Marsepeintaart · alle maten", article: "25832", decorations: [one("Chocoladeschild · kers-bitterkoekjes")] },
-  { product: "Kerstslagroomtaarten", article: "25830", decorations: [one("Chocoladeschild met kaarsje")] },
+  { product: "Marsepeintaart · alle maten", article: "25831", decorations: [one("Schildje Kerstboom · chipolata")] },
+  { product: "Marsepeintaart · alle maten", article: "25832", decorations: [one("Schildje Kerstboom · kers-bitterkoekjes")] },
+  { product: "Slagroomtaart · alle maten", article: "25830", decorations: [one("Schildje Kaars")] },
   { product: "Nougatinestertaart", article: "20833", decorations: [one("Chocolade kerstster XL")] },
   { product: "Kerstcheesecake", article: "20106", smallOnly: true,
     decorations: [{ name: "Witte chocolade-crunchschots", perCake: 3 }] },

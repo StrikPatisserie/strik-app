@@ -65,5 +65,6 @@ export async function chocolateDecorationPdf(report: Report, logoBytes: Uint8Arr
   band(y, 38, light);
   text("Totaal te maken", left + 35, y + 25, 13, true);
   text(grandTotal === null ? "Onbekend" : count(grandTotal), right - 10, y + 26, 15, true, true);
+  text("Red Velvet krijgt 1 bal op een kerstbalstokje en 1 macaron. Op Framboyant gaat de bal los.", left, y + 57, 10);
   return doc.save();
 }

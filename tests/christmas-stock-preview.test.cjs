@@ -1903,16 +1903,19 @@ test('one batch of small balls for both cakes and one shield batch per marzipan 
     return { product: p, currentProduct: p, projection, week52: null };
   };
   const rows = [row('20100','6-8',2), row('20100','10-12',50), row('20101','6-8',3),
-    row('25831','6-8',4), row('25831','10-12',3), row('25832','6-8',12), row('25832','10-12',1)];
+    row('25831','6-8',4), row('25831','10-12',3), row('25832','6-8',12), row('25832','10-12',1),
+    row('25830','10-12',4)];
   const report = chocolateDecorations(rows, {available:true,days:[]}, campaign.CAMPAIGN_START);
   const balls = report.filter(item => item.name === 'Ronde chocoladebal klein');
   assert.equal(balls.length, 1);
-  assert.deepEqual(Array.from(balls[0].parts, part => [part.perCake,part.cakes]), [[2,2],[1,3]]);
-  assert.deepEqual([balls[0].total,balls[0].toMake], [7,10]);
-  const shields = report.filter(item => item.name.startsWith('Chocoladeschild ·'));
+  assert.deepEqual(Array.from(balls[0].parts, part => [part.perCake,part.cakes]), [[1,2],[1,3]]);
+  assert.deepEqual([balls[0].total,balls[0].toMake], [5,10]);
+  assert.equal(report.find(item => item.name === 'Kerstbalstokje').total, 2);
+  const shields = report.filter(item => item.name.startsWith('Schildje Kerstboom'));
   assert.deepEqual(Array.from(shields, item => [item.name,item.total,item.toMake]), [
-    ['Chocoladeschild · chipolata',7,10], ['Chocoladeschild · kers-bitterkoekjes',13,20],
+    ['Schildje Kerstboom · chipolata',7,10], ['Schildje Kerstboom · kers-bitterkoekjes',13,20],
   ]);
+  assert.equal(report.find(item => item.name === 'Schildje Kaars').total, 4);
   const partial = chocolateDecorations([rows[0],rows[3]], {available:true,days:[]}, campaign.CAMPAIGN_START);
   assert.equal(partial.find(item => item.name === balls[0].name).toMake, null);
   assert.equal(partial.find(item => item.name === shields[0].name).toMake, 10);
