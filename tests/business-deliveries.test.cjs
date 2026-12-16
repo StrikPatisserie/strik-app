@@ -236,7 +236,13 @@ test('the Christmas list counts Christmas and shared orders only and keeps sched
     order({ id: 'done', customerName: 'Al afgehaald', season: 'kerst', deliveryDate: date, delivered: true }),
   ], date, { includeUpcoming: true, includePickup: true }).orders;
   const html = planningMarkup({ orders, date, christmas: true });
-  assert.match(html, /Kerst B2B-bestellingen/);
+  const summary = html.match(/^<details[^>]*><summary[^>]*>(.*?)<\/summary>/s)?.[1];
+  assert.ok(summary);
+  assert.doesNotMatch(html, /^<details[^>]* open/);
+  assert.match(summary, /Kerst B2B-bestellingen/);
+  assert.match(summary, /2 open · 2 vandaag/);
+  assert.match(summary, />!</);
+  assert.doesNotMatch(summary, /Kerstafhaler|Afhalen ingepland/);
   assert.match(html, /Kerstafhaler/);
   assert.match(html, /Afhalen ingepland/);
   assert.match(html, /Gedeelde bestelling/);

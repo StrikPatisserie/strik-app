@@ -1255,7 +1255,8 @@ function batchLabelFor(status: BatchStatus) {
 
 function buildStats(
   plan: DayPlan,
-  productionTotals: BakeryProductionTotals
+  productionTotals: BakeryProductionTotals,
+  showIceTotals: boolean
 ): DayStat[] {
   const weekday = dayOfWeekForDate(plan.date);
   const showPressureSignals = weekday >= 1 && weekday <= 5;
@@ -1272,10 +1273,7 @@ function buildStats(
       earlyCount: plan.earlyOrderCount || 0,
       alert: showPressureSignals && plan.orderCount > 35,
     },
-    {
-      label: "IJs/tempex",
-      value: `${plan.iceTubs} / ${plan.tempexBoxes}`,
-    },
+    ...(showIceTotals ? [{ label: "IJs/tempex", value: `${plan.iceTubs} / ${plan.tempexBoxes}` }] : []),
     {
       label: "Banket",
       metrics: [
@@ -9802,12 +9800,12 @@ function learningSignalsFor(
   return signals.length ? signals : ["nog geen signaal"];
 }
 
-export default function BakkerijLogistiekDashboard({initialDate}:{initialDate?:string} = {}) {
+export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:{initialDate?:string; showIceTotals:boolean}) {
   const [activeTab, setActiveTab] = useState<DashboardTab>("routes");
   const [dateState, setDateState] = useState<DateState>(()=>{const state=createDateState();return initialDate?{...state,selectedDate:initialDate}:state;});
   const [fileSnapshot, setFileSnapshot] = useState<FileSnapshot | null>(null);
   const [importedBatch, setImportedBatch] = useState<LogisticsBatch | null>(null);
-  const [businessData, setBusinessData] = useState<{date: string; receipts: LogisticsReceipt[]; valueExclusions: BusinessValueExclusion[]; pickupNotes: string[]; warnings: string[]; available: boolean}>({date:"",receipts:[],valueExclusions:[],pickupNotes:[],warnings:[],available:false});
+  const [businessData, setBusinessData] = useState<{date: string; receipts: LogisticsReceipt[]; valueExclusions: BusinessValueExclusion[]; warnings: string[]; available: boolean}>({date:"",receipts:[],valueExclusions:[],warnings:[],available:false});
   const [batchByDate, setBatchByDate] = useState<
     Record<string, LogisticsBatch | null>
   >({});
@@ -10006,8 +10004,8 @@ export default function BakkerijLogistiekDashboard({initialDate}:{initialDate?:s
     [receiptSummaries, selectedPlan.date]
   );
   const stats = useMemo(
-    () => buildStats(operationalPlan, productionTotals),
-    [operationalPlan, productionTotals]
+    () => buildStats(operationalPlan, productionTotals, showIceTotals),
+    [operationalPlan, productionTotals, showIceTotals]
   );
   const automaticRouteRounds = useMemo(
     () =>
@@ -10313,7 +10311,6 @@ export default function BakkerijLogistiekDashboard({initialDate}:{initialDate?:s
           businessReceipts?: LogisticsReceipt[];
           businessValueExclusions?: BusinessValueExclusion[];
           businessWarnings?: string[];
-          pickupNotes?: string[];
           businessAvailable?: boolean;
           dayFeedback?: DayFeedbackSummary | null;
           recentDayFeedback?: DayFeedbackSummary[];
@@ -10351,9 +10348,6 @@ export default function BakkerijLogistiekDashboard({initialDate}:{initialDate?:s
           valueExclusions: data.businessAvailable === true
             ? data.businessValueExclusions || []
             : current.date === dateState.selectedDate ? current.valueExclusions : [],
-          pickupNotes: data.businessAvailable === true
-            ? data.pickupNotes || []
-            : current.date === dateState.selectedDate ? current.pickupNotes : [],
           warnings: data.businessWarnings || [],
           available: data.businessAvailable === true,
         }));
@@ -11611,10 +11605,6 @@ export default function BakkerijLogistiekDashboard({initialDate}:{initialDate?:s
         <a className="rounded-xl bg-white px-4 py-3" href="/bakkerij/logistiek/kratten">Kratten per adres</a>
       </div>
       {activeBusinessData?.warnings.map(message => <p role="alert" key={message}>{message}</p>)}
-      {Boolean(activeBusinessData?.pickupNotes.length) && <section aria-label="Afhalen bij de bakkerij" className="my-3 rounded-xl border border-[#c3d3bc] bg-white px-4 py-3">
-        <h2 className="font-bold">Afhalen bij de bakkerij</h2>
-        {activeBusinessData?.pickupNotes.map(note => <p key={note} className="mt-1 text-sm">{note}</p>)}
-      </section>}
       {monthDay >= "12-01" && monthDay < "12-23" && (
         <BusinessDeliveries christmas date={selectedPlan.date} today={dateState.today} reloadKey={batchReloadCounter} receipts={receiptSummaries} />
       )}
@@ -11877,7 +11867,7 @@ export default function BakkerijLogistiekDashboard({initialDate}:{initialDate?:s
         Foto-import onvolledig: {Array.from(new Set(incompletePhotoImports.map(image => `${image.customerName || "Klant controleren"}${image.orderNumber ? ` · ${image.orderNumber}` : ""}`))).join(", ")}. De foto&apos;s van deze bestellingen blijven uit de printselectie tot de import compleet is.
         <button type="button" className="ml-2 min-h-11 underline underline-offset-2" onClick={() => setActiveTab("bonnen")}>Bonnen bekijken</button>
       </div>}
-      <section aria-label="Dagtotalen" className={styles.metricGrid}>
+      <section aria-label="Dagtotalen" className={styles.metricGrid} data-with-ice={showIceTotals || undefined}>
         {stats.map((stat) => (
           <div
             key={stat.label}

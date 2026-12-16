@@ -11,7 +11,12 @@ function load(file, imports = {}, expose = '') {
   return exports;
 }
 const campaignModule = load('app/bakkerij/logistiek/sinterklaasAcquisitionCampaign.ts');
-const dashboard = load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx', {'./sinterklaasAcquisitionCampaign':campaignModule,'./routePrintPagination':load('app/bakkerij/logistiek/routePrintPagination.ts')}, 'exports.suggest = buildAcquisitionSuggestions; exports.inPeriod = isAcquisitionCampaignDate; exports.print = createBusRoutePrintHtml; exports.iceStops = fixedShopIceStops; exports.reconcile = reconcileRouteDraftRounds;exports.early=isEarlyPackingReceipt;exports.stats=buildStats;exports.day=dayPlanWithReceiptTotals;');
+const dashboard = load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx', {
+  './sinterklaasAcquisitionCampaign': campaignModule,
+  './routePrintPagination': load('app/bakkerij/logistiek/routePrintPagination.ts'),
+  './routeHistory': load('app/bakkerij/logistiek/routeHistory.ts'),
+  '../../lib/businessReceiptValue': load('app/lib/businessReceiptValue.ts'),
+}, 'exports.suggest = buildAcquisitionSuggestions; exports.inPeriod = isAcquisitionCampaignDate; exports.print = createBusRoutePrintHtml; exports.iceStops = fixedShopIceStops; exports.reconcile = reconcileRouteDraftRounds;exports.early=isEarlyPackingReceipt;exports.stats=buildStats;exports.day=dayPlanWithReceiptTotals;');
 const stop = (id, label, detail) => ({ id, sourceId: id, label, detail, badges: [] });
 const routes = [{ id: 'r1', vehicle: 'Bus A', title: 'Ronde 1', stops: [
   stop('west', 'Bedrijf', '6541 AA Nijmegen'),

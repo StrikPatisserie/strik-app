@@ -100,20 +100,26 @@ export default function BusinessDeliveries({ date, today, reloadKey = 0, receipt
   const showAll = expandedDate === `${date}:${scope}`;
   const visible = showAll ? shown : shown.slice(0, 4);
 
+  const todayCount = orders.filter(order => businessDeliveryUrgency(order, today) === "today").length;
+
   return (
-    <section className={styles.panel} aria-label={title}>
-      <header className={styles.header}>
-        <div className={styles.heading}>
+    <details className={styles.panel}>
+      <summary className={styles.heading}>
+        {orders.length > 0 || error ? (
+          <span className={styles.attention} aria-hidden="true">!</span>
+        ) : (
           <span className={styles.icon} aria-hidden="true" style={{
             maskImage: `url("${icon}")`,
             WebkitMaskImage: `url("${icon}")`,
           }} />
-          <h2>{title}</h2>
-          {current && <span className={styles.count}>{orders.length}</span>}
-          {current?.previewUpdatedAt && <small className={styles.preview} title={`Lokale leespreview · bron opgehaald ${new Date(current.previewUpdatedAt).toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam" })}`}>
-            Lokale preview
-          </small>}
-        </div>
+        )}
+        <strong>{title}</strong>
+        {current && <span className={styles.count}>{orders.length} open{todayCount > 0 && ` · ${todayCount} vandaag`}</span>}
+        {error && <span className={styles.warning}>Ophalen mislukt</span>}
+        <svg aria-hidden="true" viewBox="0 0 20 20" className={styles.chevron}><path d="m5 7.5 5 5 5-5" /></svg>
+      </summary>
+      <div className={styles.header}>
+        {current?.previewUpdatedAt && <small className={styles.muted} title={`Bron opgehaald ${new Date(current.previewUpdatedAt).toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam" })}`}>Lokale preview</small>}
         <div className={styles.controls}>
           <button type="button" aria-pressed={scope === "day"} onClick={() => setScope("day")}>Deze dag</button>
           <button type="button" aria-pressed={scope === "week"} onClick={() => setScope("week")}>Deze week</button>
@@ -127,13 +133,13 @@ export default function BusinessDeliveries({ date, today, reloadKey = 0, receipt
             </svg>
           </button>
         </div>
-      </header>
+      </div>
       {error && <p role="alert" className={styles.error}>
         {error} {current && "Hieronder staan de eerder opgehaalde gegevens."}
       </p>}
       {loading && !current && <p role="status" className={styles.empty}>B2B-planning laden…</p>}
       {current && <>
-        <div className={styles.list}>
+        <div>
           {visible.map(order => {
             const season = christmas || order.season === "kerst" ? "kerst" : "sint";
             const matches = possibleBusinessReceipts(order, receipts);
@@ -141,7 +147,7 @@ export default function BusinessDeliveries({ date, today, reloadKey = 0, receipt
             const period = order.start !== order.end;
             const urgentLabel = urgency === "today" ? "Vandaag" : urgency === "tomorrow" ? "Morgen" : "Datum verstreken";
             return (
-              <article key={order.id} className={`${styles.row} ${urgency === "today" ? styles.today : ""} ${urgency === "tomorrow" ? styles.tomorrow : ""}`}>
+              <article key={order.id} className={styles.row}>
                 <details className={styles.details}>
                   <summary className={styles.rowSummary}>
                     <span className={styles.date}>
@@ -149,12 +155,15 @@ export default function BusinessDeliveries({ date, today, reloadKey = 0, receipt
                         <span className={styles.exclamation} aria-hidden="true">!</span>
                         {urgentLabel}
                       </strong> : <strong>{windowLabel(order)}</strong>}
-                      <small>{urgency ? `${windowLabel(order)}${period ? " · periode" : ""}` : period ? "Leverperiode" : seasonLabel(order.season)}</small>
                     </span>
-                    <span className={styles.order}>
-                      <strong className={styles.company}>{order.company}</strong>
-                      <span className={styles.products}>{order.summary}</span>
-                    </span>
+                    <strong className={styles.company}>{order.company}</strong>
+                    <svg aria-hidden="true" viewBox="0 0 20 20" className={styles.chevron}>
+                      <path d="m5 7.5 5 5 5-5" />
+                    </svg>
+                  </summary>
+                  <div className={styles.detailContent}>
+                    <p className={styles.muted}>{windowLabel(order)}{period ? " · leverperiode" : ` · ${seasonLabel(order.season)}`}</p>
+                    <p>{order.summary}</p>
                     <span className={styles.state}>
                       <span className={order.status === "akkoord" ? styles.ok : styles.warning}>
                         {order.status === "akkoord" ? "Definitief" : order.status === "offerte" ? "Offerte · akkoord controleren" : "Aanvraag · akkoord controleren"}
@@ -163,12 +172,6 @@ export default function BusinessDeliveries({ date, today, reloadKey = 0, receipt
                         {order.invoiceViaApp ? "Route via B2B · factuur via app" : order.fromWebshop ? "Via webshop · niet invoeren" : order.entered ? "In Bake-it" : order.scheduledPickup ? "Afhalen ingepland" : "! Nog in Bake-it zetten"}
                       </span>
                     </span>
-                    <svg aria-hidden="true" viewBox="0 0 20 20" className={styles.chevron}>
-                      <path d="m5 7.5 5 5 5-5" />
-                    </svg>
-                  </summary>
-                  <div className={styles.detailContent}>
-                    <p>{order.summary}</p>
                     <p className={order.deliveryUnclear ? styles.warning : ""}>
                       {order.deliveryUnclear && "! "}{order.deliveryMethod || "Leverwijze controleren"}
                       {order.address && ` · ${order.address}`}
@@ -186,13 +189,13 @@ export default function BusinessDeliveries({ date, today, reloadKey = 0, receipt
         {shown.length === 0 && !loading && <p className={styles.empty}>
           {scope === "upcoming" ? "Geen openstaande B2B-bestellingen." : scope === "day" ? "Geen B2B-afspraken op deze dag." : "Geen B2B-afspraken deze week."}
         </p>}
-        {shown.length > 4 && <footer className={styles.footer}>
+        {shown.length > 4 && <footer>
           <button type="button" className={styles.more} aria-expanded={showAll}
             onClick={() => setExpandedDate(showAll ? "" : `${date}:${scope}`)}>
             {showAll ? "Minder tonen" : `Alle ${shown.length} bestellingen tonen`}
           </button>
         </footer>}
       </>}
-    </section>
+    </details>
   );
 }

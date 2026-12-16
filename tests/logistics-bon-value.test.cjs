@@ -42,3 +42,13 @@ test('explicit B2B markers work without a matching list and ordinary totals stay
  const plan=dashboard.totals({date:'2026-12-09'},[receipt('Klant',42.5),receipt('Nog een klant',57.5)]);
  assert.equal(plan.bonValue,100);assert.equal(plan.orderValue,100);assert.equal(plan.orderCount,2);
 });
+
+
+test('the ice season switch only controls the IJs/tempex metric', () => {
+ const plan = { date: '2026-12-16', orderValue: 100, orderCount: 6, iceTubs: 4, tempexBoxes: 2 };
+ const totals = { assortedPastry: 0, petitFours: 0, marzipanAndCreamCakes: 0 };
+ const open = dashboard.stats(plan, totals, true);
+ const closed = dashboard.stats(plan, totals, false);
+ assert.equal(open.find(stat => stat.label === 'IJs/tempex').value, '4 / 2');
+ assert.deepEqual(closed, open.filter(stat => stat.label !== 'IJs/tempex'));
+});

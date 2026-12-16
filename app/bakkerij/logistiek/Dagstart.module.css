@@ -79,10 +79,11 @@
 .batchActions button { box-shadow: none; }
 .metricGrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   border-top: 1px solid #dfe4d9;
   background: #f4f6ef;
 }
+.metricGrid[data-with-ice] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .metricGrid { border-radius: 0 0 13px 13px; overflow: hidden; }
 .noteToggle { color: #35563b; min-height: 28px; font-size: 12px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .metricCell { min-width: 0; padding: 8px 12px; border-left: 1px solid #dfe4d9; }
@@ -209,7 +210,8 @@
   outline-offset: 2px;
 }
 @media (min-width: 1100px) {
-  .metricGrid { grid-template-columns: minmax(0, .9fr) minmax(0, .8fr) minmax(0, .75fr) minmax(260px, 2.35fr); }
+  .metricGrid { grid-template-columns: minmax(0, .9fr) minmax(0, .8fr) minmax(260px, 2.35fr); }
+  .metricGrid[data-with-ice] { grid-template-columns: minmax(0, .9fr) minmax(0, .8fr) minmax(0, .75fr) minmax(260px, 2.35fr); }
   .metricCell[data-banket] { grid-column: auto; border-top: 0; border-left: 1px solid #dfe4d9; }
 }
 @media (max-width: 750px) {
