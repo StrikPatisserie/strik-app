@@ -20,6 +20,7 @@ const DagstartDriverNotes = dynamic(() => import("../../bezorgers/DagstartDriver
 const BusinessDeliveries = dynamic(() => import("./BusinessDeliveries"));
 const OliebollenDistribution = dynamic(() => import("./OliebollenDistribution"));
 import styles from "./Dagstart.module.css";
+import { BusDriverPicker, DriverAssignments } from "./BusDriverPicker";
 import { hasIncompleteWebshopPhotos, webshopPhotoDuplicateKey } from "./webshopPhotoIdentity";
 import { PhotoPrintChoiceModal } from "./PhotoPrintChoiceModal";
 import { usePhotoPrintHistory } from "./usePhotoPrintHistory";
@@ -11600,7 +11601,6 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
       />
 
       <div className="mb-3 flex flex-wrap gap-3 text-sm font-bold text-[#264e37]">
-        <a className="rounded-xl bg-white px-4 py-3" href={`/bakkerij/logistiek/bezorgritten?dag=${selectedPlan.date}`}>Bezorgritten toewijzen</a>
         <a className="rounded-xl bg-white px-4 py-3" href="/bakkerij/logistiek/kratten">Kratten per adres</a>
       </div>
       {activeBusinessData?.warnings.map(message => <p role="alert" key={message}>{message}</p>)}
@@ -11965,31 +11965,34 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
 
       <div className="mt-2">
         {activeTab === "routes" && (
-          <RoutesPanel
-            acquisitionCampaign={showAcquisitionCampaign ? acquisitionCampaign : null}
-            acquisitionMessage={acquisitionMessage}
-            acquisitionSuggestions={acquisitionSuggestions}
-            acquisitionUpdatingStopId={acquisitionUpdatingStopId}
-            deletedRouteStopLabel={deletedRouteStopSnapshot?.stopLabel || ""}
-            onAcquisitionAdd={addAcquisitionSuggestion}
-            onPlannedDepartureChange={updatePlannedBusDeparture}
-            onRouteAdd={addRouteRound}
-            onRouteDelete={deleteRouteRound}
-            onRouteStopAdd={addManualRouteStop}
-            onRouteStopDelete={deleteRouteStop}
-            onRouteStopMove={moveRouteStop}
-            onRouteStopUndo={undoRouteStopDelete}
-            onRoutesReset={resetRouteDraft}
-            onRoutesSave={saveCurrentRouteDraft}
-            routeCanSave={routeCanSave}
-            routePrintBlockedReason={getRoutePrintBlockedReason(batchLoadState, isImporting, loadedBatchDate === selectedPlan.date)}
-            routeRounds={routeRounds}
-            roadTimingMessage={roadTimingMessage}
-            routeSaveMessage={routeSaveMessage}
-            routeSaveState={routeSaveState}
-            routesEdited={routesEdited}
-            selectedPlan={selectedPlan}
-          />
+          <DriverAssignments key={selectedPlan.date} day={selectedPlan.date}
+            savedAt={routeDraft?.updatedAt} saveRoute={() => saveRouteDraft(routeRounds, false)}>
+            <RoutesPanel
+              acquisitionCampaign={showAcquisitionCampaign ? acquisitionCampaign : null}
+              acquisitionMessage={acquisitionMessage}
+              acquisitionSuggestions={acquisitionSuggestions}
+              acquisitionUpdatingStopId={acquisitionUpdatingStopId}
+              deletedRouteStopLabel={deletedRouteStopSnapshot?.stopLabel || ""}
+              onAcquisitionAdd={addAcquisitionSuggestion}
+              onPlannedDepartureChange={updatePlannedBusDeparture}
+              onRouteAdd={addRouteRound}
+              onRouteDelete={deleteRouteRound}
+              onRouteStopAdd={addManualRouteStop}
+              onRouteStopDelete={deleteRouteStop}
+              onRouteStopMove={moveRouteStop}
+              onRouteStopUndo={undoRouteStopDelete}
+              onRoutesReset={resetRouteDraft}
+              onRoutesSave={saveCurrentRouteDraft}
+              routeCanSave={routeCanSave}
+              routePrintBlockedReason={getRoutePrintBlockedReason(batchLoadState, isImporting, loadedBatchDate === selectedPlan.date)}
+              routeRounds={routeRounds}
+              roadTimingMessage={roadTimingMessage}
+              routeSaveMessage={routeSaveMessage}
+              routeSaveState={routeSaveState}
+              routesEdited={routesEdited}
+              selectedPlan={selectedPlan}
+            />
+          </DriverAssignments>
         )}
         {activeTab === "bonnen" && (
           <OrdersPanel
@@ -13150,6 +13153,7 @@ function RoutesPanel({
                     {deliveryRoundCount} bezorgronde{deliveryRoundCount === 1 ? "" : "s"}
                     {packagingRoundCount > 0 ? " + emballage" : ""}
                   </p>
+                  <BusDriverPicker vehicle={group.vehicle} routes={group.routes} disabled={Boolean(routePrintBlockedReason)} />
                 </div>
                 <div className={styles.busActions}>
                   {!isSchoolRoute && (

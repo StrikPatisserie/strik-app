@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {busAPair,pairedPlan,previousRound,scheduledRound} from '../app/bezorgers/rondes.ts';
+import {assignmentOverview,busAPair,pairedPlan,previousRound,scheduledRound} from '../app/bezorgers/rondes.ts';
 import {apply,depotReturn,minute,observations,runStatus} from '../app/bezorgers/ritmodel.mjs';
 
 const day='2026-12-17', start=Date.parse(day+'T07:05Z');
@@ -66,4 +66,20 @@ test('een rondemelding en een stopmelding zijn afzonderlijk te wijzigen en te wi
   assert.equal(run.state.stops[0].note,'Bel bij de zijdeur.');
   note('stop-2',{stop:'winkel',note:''});
   assert.equal(run.state.stops[0].noticeId,null);
+});
+
+test('Dagstart koppelt A1 en A2, toont de overige ritten apart en bewaart de versies per ronde',()=>{
+  const a1=round('bus-A-1','hey','sam'), a2=round('bus-A-2','daal','sam');
+  const b1=round('bus-B-1','lent','jo'), b2=round('bus-B-2'), c=round('bus-C-1');
+  a1.rev=2; a2.rev=5; a2.state.start=start;
+  const drivers=[{id:'sam',full_name:'Sam'},{id:'jo',full_name:'Jo'}];
+  const {assignments}=assignmentOverview([a2,b1,b2,c,a1],drivers);
+  assert.deepEqual(assignments.map(group=>group.rounds.map(r=>r.bus)).sort(),[
+    ['bus-A-1','bus-A-2'],['bus-B-1'],['bus-B-2'],['bus-C-1'],
+  ]);
+  assert.deepEqual(assignments.find(g=>g.driver==='sam'),{
+    rounds:[{bus:a1.bus,rev:2},{bus:a2.bus,rev:5}],driver:'sam',driverName:'Sam',started:true,
+  });
+  assert.equal(assignments.find(g=>g.driver==='jo').started,false);
+  assert.equal(assignments.find(g=>g.rounds[0].bus===c.bus).driver,'');
 });

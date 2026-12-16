@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element */
 import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
-import {busAPair,previousRound,scheduledRound} from './rondes';
+import {assignmentGroups,previousRound,scheduledRound} from './rondes';
 import {dateOf,depotReturn,duration,runStatus,schedule,shops,stopInfo,timeOf} from './ritmodel.mjs';
 import type {Action,Counts,Driver,Run,Stop} from './types';
 import DriverNoteEditor from './DriverNoteEditor';
@@ -37,8 +37,7 @@ export default function Ritten({day,office,planner,actor,name,previewRound}:Prop
  const popup=useRef<HTMLDialogElement>(null);
  const [preview,setPreview]=useState(Boolean(office && previewRound));
  const dispatch=office&&!preview;
- const pair=busAPair(runs);
- const groups=runs.flatMap(r=>pair.includes(r)?(r===pair[0]?[pair]:[]):[[r]]);
+ const groups=assignmentGroups(runs);
  const selected=runs.find(r=>r.bus===chosen);
  const group=groups.find(items=>selected && items.includes(selected))||groups[0]||[];
  const active=selected || (dispatch?group[0]:group.find(r=>!r.state.returnedAt && r.state.stops.length)||group.findLast(r=>r.state.returnedAt)) || group[0];

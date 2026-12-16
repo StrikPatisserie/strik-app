@@ -8,7 +8,7 @@ export type Action = {
   at: number; stop?: string; driver?: string; note?: string; popup?: boolean; scope?: "round"; place?: string;
   title?: string; address?: string; target?: string; delivered?: Counts; returned?: Counts;
 };
-export type Event = Action & {name:string; actor:string; message:string; received:number};
+export type Event = Action & {driverName?:string; name:string; actor:string; message:string; received:number};
 export type State = {driver:string; start:number; returnedAt?:number; stops:Stop[]};
 export type Run = {
   id:string; bus:string; title:string; day:string; afterPrevious?:boolean; roundNote?:string; roadSeconds?:Record<string,number>; plannedStart:number; initial:Stop[];
@@ -16,6 +16,13 @@ export type Run = {
 };
 export type Driver = {id:string; full_name:string};
 export type Stats = Record<string,{n:number;minutes:number}>;
+export type DriverAssignment = {
+  rounds: {bus: string; rev: number}[];
+  driver: string;
+  driverName: string;
+  started: boolean;
+};
+export type AssignmentOverview = {assignments: DriverAssignment[]; drivers: Driver[]};
 export type Snapshot = {runs:Run[]; drivers:Driver[]; stats:Stats};
 export type Balance = {plek:string;naam:string;adres:string;saldo:Counts};
 export type Exchange = {id:string;tijd:number;bezorger:string;naam:string;adres:string;geleverd:Counts;retour:Counts};

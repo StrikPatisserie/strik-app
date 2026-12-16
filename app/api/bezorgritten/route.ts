@@ -6,7 +6,7 @@ import { createAdminClient } from "@/app/lib/supabase/admin";
 import type { Json,UserProfile } from "@/app/lib/supabase/types";
 import { currentPlan,fromRound } from "@/app/bezorgers/planning";
 import { apply,dateOf,drivingRevision,observations } from "@/app/bezorgers/ritmodel.mjs";
-import { busAPair,pairedPlan,previousRound } from "@/app/bezorgers/rondes";
+import { assignmentOverview,busAPair,pairedPlan,previousRound } from "@/app/bezorgers/rondes";
 import type { DeliveryDatabase } from "@/app/bezorgers/database";
 import type { Action,Driver,Run,Snapshot } from "@/app/bezorgers/types";
 
@@ -56,16 +56,18 @@ export async function GET(request:Request){
   if(!allowed(profile))return fail('Meld je aan met je bezorgers- of logistiekaccount.',403);
   const day=dayOf(request), planner=canAccessLogistiek(profile),view=new URL(request.url).searchParams.get('view');
   if(!day)return fail('Ongeldige ritdatum.',400);
-  if((view==='kratten'||view==='planning') && !planner)return fail('Dit overzicht is voor Logistiek.',403);
+  const assignmentView = view === 'toewijzing';
+  if((view==='kratten'||view==='planning'||assignmentView) && !planner)return fail('Dit overzicht is voor Logistiek.',403);
   try{
     if(view==='kratten')return json(await balances());
-    const office=view==='planning',db=createAdminClient<DeliveryDatabase>();
+    const office=view==='planning'||assignmentView,db=createAdminClient<DeliveryDatabase>();
     const [runs,profiles,history]=await Promise.all([routes(day,office,profile.id),
       office?db.from('profiles').select('id,full_name').eq('active',true).eq('role','bezorger').order('full_name'):Promise.resolve({data:[],error:null}),
-      db.from('bezorg_ritten').select('rit').lt('dag',day).order('dag',{ascending:false}).limit(150)]);
+      assignmentView?Promise.resolve({data:[],error:null}):db.from('bezorg_ritten').select('rit').lt('dag',day).order('dag',{ascending:false}).limit(150)]);
     if(profiles.error || history.error)throw new Error('Ophalen mislukt');
     const drivers:Driver[]=profiles.data || [];
     if(office && !drivers.some(d=>d.id===profile.id))drivers.push({id:profile.id,full_name:profile.full_name||'Mijn account'});
+    if (assignmentView) return json(assignmentOverview(runs, drivers));
     const stats=observations((history.data||[]).map(r=>r.rit));
     if(!office){
       const known=new Set(['basis',...runs.flatMap(r=>r.state.stops.map(s=>s.place))]);

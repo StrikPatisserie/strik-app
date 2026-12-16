@@ -132,7 +132,7 @@ test('already stored receipts can recover an explicit delivery address without u
 const dashboard = load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx', {
   '../../lib/businessRouteReceipts': {}, '../../lib/businessReceiptValue': load('app/lib/businessReceiptValue.ts', {'./businessOrderDeliveries': {}}),
   './useRoadRouteTimes': {}, './photoPrintEditor': {}, './photoPrintStudioStyles': {},
-  'next/dynamic':{default:()=>()=>null}, './roadRouting':load('app/bakkerij/logistiek/roadRouting.ts'), "../../productie/ProductionRequests":{}, react: React, 'react/jsx-runtime': require('react/jsx-runtime'),
+  'next/dynamic':{default:()=>()=>null}, './roadRouting':load('app/bakkerij/logistiek/roadRouting.ts'), './BusDriverPicker':{}, react: React, 'react/jsx-runtime': require('react/jsx-runtime'),
   './routeSaveQueue': load('app/bakkerij/logistiek/routeSaveQueue.ts'),
   './sinterklaasAcquisitionCampaign': load('app/bakkerij/logistiek/sinterklaasAcquisitionCampaign.ts'),
   '../../StrikUI': {}, './routePrintWindow': {}, './routePrintPagination': {}, './arendPrintSession': {},

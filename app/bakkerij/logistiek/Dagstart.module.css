@@ -135,6 +135,58 @@
   font-size: 11px;
   line-height: 1.25;
 }
+.driverTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 28px;
+  margin-top: 3px;
+  padding: 2px 9px;
+  border: 1px solid #819383;
+  border-radius: 20px;
+  color: #fffefa;
+  font-size: 12px;
+  font-weight: 650;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.driverTrigger:hover:enabled { background: #425849; }
+.driverTrigger:focus-visible { outline: 2px solid #fffefa; outline-offset: 2px; }
+.driverTrigger:disabled { opacity: .6; cursor: wait; }
+.driverDialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(320px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid #b5c3af;
+  border-radius: 16px;
+  color: #273e31;
+  background: #fffefa;
+  box-shadow: 0 12px 40px #19322533;
+}
+.driverDialog::backdrop { background: #192b2180; }
+.driverDialogHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.driverDialogHead h3 { font-size: 1.15rem; font-weight: 800; }
+.driverDialog button { min-height: 36px; cursor: pointer; font-weight: 700; }
+.driverDialogHead button { width: 36px; border-radius: 50%; background: #edf2e9; font-size: 22px; }
+.driverDialog label { display: grid; gap: 4px; margin-top: 10px; font-size: 13px; font-weight: 700; }
+.driverDialog select {
+  min-width: 0;
+  width: 100%;
+  height: 44px;
+  padding: 0 8px;
+  border: 1px solid #aebdae;
+  border-radius: 8px;
+  background: white;
+  font-size: 16px;
+}
+.driverDialog p, .driverDialog [role="alert"] { margin-top: 8px; font-size: 13px; }
+.driverDialog [role="alert"] { color: #983d2c; }
 .busActions { display: flex; align-items: center; gap: 4px; }
 .busAction {
   display: grid;
@@ -271,6 +323,7 @@
 }
 @media (pointer: coarse) {
   .busAction { width: 44px; height: 44px; }
+  .driverTrigger, .driverDialog button { min-height: 44px; }
   .dayButton, .calendarButton, .routeAction, .viewTab, .undoButton { min-height: 44px; }
   .calendarButton, .routeAction { width: 44px; }
   .departure { min-height: 44px; }

@@ -1,11 +1,31 @@
 import { depotReturn } from './ritmodel.mjs';
-import type { Run, Stats } from './types';
+import type { AssignmentOverview, Driver, Run, Stats } from './types';
 
 export function busAPair(runs:Run[]) {
   const members=runs.filter(r=>/^bus-a-[12](?:-|$)/i.test(r.bus));
   const find=(number:number)=>members.find(r=>new RegExp('^bus-a-'+number+'(?:-saturday)?$','i').test(r.bus))
     ||members.find(r=>new RegExp('^bus-a-'+number+'-','i').test(r.bus));
   return [find(1),find(2)].filter((r):r is Run=>Boolean(r));
+}
+
+export function assignmentGroups(runs:Run[]):Run[][] {
+  const pair = busAPair(runs);
+  return runs.flatMap(run => pair.includes(run) ? (run === pair[0] ? [pair] : []) : [[run]]);
+}
+
+export function assignmentOverview(runs:Run[], drivers:Driver[]):AssignmentOverview {
+  const assignments = assignmentGroups(runs).map(group => {
+    const run = group[0];
+    const driver = group.every(round => round.state.driver === run.state.driver) ? run.state.driver : "";
+    const driverName = drivers.find(person => person.id === driver)?.full_name
+      || run.events.findLast(event => event.kind === "assign" && event.driver === driver)?.driverName
+      || (driver ? run.events.findLast(event => event.kind === "start")?.name : "") || "";
+    return {
+      rounds: group.map(({bus, rev}) => ({bus, rev})),
+      driver, driverName, started: group.some(round => Boolean(round.state.start)),
+    };
+  });
+  return {assignments, drivers};
 }
 
 export function pairedPlan(runs:Run[]):Run[] {
