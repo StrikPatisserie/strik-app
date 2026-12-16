@@ -23,7 +23,6 @@ import styles from "./Dagstart.module.css";
 import { hasIncompleteWebshopPhotos, webshopPhotoDuplicateKey } from "./webshopPhotoIdentity";
 import { PhotoPrintChoiceModal } from "./PhotoPrintChoiceModal";
 import { usePhotoPrintHistory } from "./usePhotoPrintHistory";
-import ProductionRequests from "../../productie/ProductionRequests";
 import { buildPhotoPrintGroups, selectPhotoPrintItems, type PhotoPrintGroup, type PhotoPrintMode, type PhotoPrintSelection } from "./photoPrintTracking";
 import {
   AREND_PRINT_SESSION_KEY,
@@ -11669,10 +11668,6 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
         </div>
       ) : (
       <>
-      <details className={styles.requests}>
-        <summary>Productieverzoeken <span aria-hidden="true">⌄</span></summary>
-        <div className={styles.requestContent}><ProductionRequests logistics/></div>
-      </details>
       <div className={styles.dayOverview}>
       <section aria-label="Dag kiezen en bonnen beheren" className={styles.dayToolbar}>
         <div className={styles.dayToolbarLayout}>
@@ -13136,19 +13131,7 @@ function RoutesPanel({
           ).length;
           const deliveryRoundCount = group.routes.filter(route => route.stops.length > 0 && !isPackagingOnlyRound(route)).length;
           const packagingRoundCount = group.routes.filter(isPackagingOnlyRound).length;
-          const isElectricBus = group.vehicle === "Bus A";
-          const isSchoolRoute =
-            group.vehicle === specialSchoolDeliveryVehicle;
-          const groupTone = isSchoolRoute
-            ? "border-[#cdb6c1] bg-[#f7f0f4]"
-            : isElectricBus
-              ? busRouteMeta.A.tone
-              : busRouteMeta.B.tone;
-          const groupIconTone = isSchoolRoute
-            ? "border-[#c4a4b4] bg-[#eadde4] text-[#6a4358]"
-            : isElectricBus
-              ? "border-[#abc6a8] bg-[#e4eee0] text-[#315641]"
-              : "border-[#ead178] bg-[#fff0b8] text-[#6f5212]";
+          const isSchoolRoute = group.vehicle === specialSchoolDeliveryVehicle;
           const busId = busIdFromVehicleName(group.vehicle);
           const departureOverride = busId ? plannedBusDepartures[busId] : "";
           const routeTimings = routeTimingsByVehicle.get(group.vehicle)!;
@@ -13156,29 +13139,26 @@ function RoutesPanel({
           return (
             <article
               key={group.vehicle}
-              className="rounded-lg border border-[#e8e4de] bg-white p-2.5 shadow-sm sm:p-3"
+              className={styles.busCard}
+              data-bus={busId || "extra"}
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ${groupIconTone}`}>
-                    <DeliveryVanIcon electric={isElectricBus} />
-                  </span>
-                  <p className="min-w-0 truncate text-[0.96rem] font-black leading-none tracking-normal text-[#1a1815]">
-                    {routeGroupDisplayTitle(group.vehicle)}
-                    <span className="ml-1 text-[0.82rem] font-medium italic text-[#7b746c]">
-                      · {deliveryRoundCount} bezorgronde{deliveryRoundCount === 1 ? "" : "s"}
-                      {packagingRoundCount > 0 ? " + emballage" : ""}
-                    </span>
+              <header className={styles.busHeader}>
+                <span aria-hidden="true" className={styles.busWheel} />
+                <div className="min-w-0">
+                  <h3 className={styles.busTitle}>{routeGroupDisplayTitle(group.vehicle)}</h3>
+                  <p className={styles.busRounds}>
+                    {deliveryRoundCount} bezorgronde{deliveryRoundCount === 1 ? "" : "s"}
+                    {packagingRoundCount > 0 ? " + emballage" : ""}
                   </p>
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className={styles.busActions}>
                   {!isSchoolRoute && (
                     <button
                       type="button"
                       aria-label={`Ronde toevoegen aan ${group.vehicle}`}
                       title="Ronde toevoegen"
                       onClick={() => onRouteAdd(group.vehicle)}
-                      className={`flex h-[1.6rem] w-[1.6rem] shrink-0 items-center justify-center rounded-full border text-sm font-black shadow-sm transition hover:bg-white ${groupIconTone}`}
+                      className={styles.busAction}
                     >
                       +
                     </button>
@@ -13193,17 +13173,10 @@ function RoutesPanel({
                         departureOverride
                       )
                     }
-                    tone={
-                      isSchoolRoute
-                        ? "purple"
-                        : isElectricBus
-                          ? "green"
-                          : "yellow"
-                    }
                   />
                 </div>
-              </div>
-              <div className="mt-2 grid gap-2">
+              </header>
+              <div className="grid gap-2 p-2">
                 {group.routes.map((route) => {
                   const routeTiming = routeTimings.get(route.id);
                   const missedDeadlineCount = route.stops.reduce(
@@ -13223,9 +13196,7 @@ function RoutesPanel({
                     key={route.id}
                     onDragOver={(event) => handleRouteDragOver(event, route.id)}
                     onDrop={(event) => handleRouteDrop(event, route.id)}
-                    className={`rounded-lg border p-2 transition ${
-                      groupTone
-                    } ${
+                    className={`${styles.busRound} rounded-lg border p-2 transition ${
                       dragging
                         ? "outline outline-1 outline-offset-1 outline-[#d7cec4]"
                         : ""
@@ -13339,7 +13310,7 @@ function RoutesPanel({
                             <GripIcon />
                           </span>
                           <span
-                            className={`flex h-5 w-5 items-center justify-center rounded-full border text-[0.62rem] font-black tabular-nums tracking-normal ${groupIconTone}`}
+                            className={`${styles.busMarker} flex h-5 w-5 items-center justify-center rounded-full border text-[0.62rem] font-black tabular-nums tracking-normal`}
                           >
                             {index + 1}
                           </span>
@@ -13425,7 +13396,7 @@ function RoutesPanel({
                       onClick={() => addManualStop(route.id)}
                       className="mt-1.5 flex min-h-7 w-full items-center gap-2 rounded-md border border-dashed border-white/90 bg-white/55 px-2 text-left text-[0.65rem] font-semibold italic tracking-normal text-[#6b645b] transition hover:border-[#b9b1a8] hover:bg-white"
                     >
-                      <span className={`flex h-4 w-4 items-center justify-center rounded-full border text-xs font-black not-italic ${groupIconTone}`}>
+                      <span className={`${styles.busMarker} flex h-4 w-4 items-center justify-center rounded-full border text-xs font-black not-italic`}>
                         +
                       </span>
                       Adres toevoegen
@@ -15124,20 +15095,11 @@ function RoutePrintButton({
   disabled,
   label,
   onClick,
-  tone,
 }: Readonly<{
   disabled?: boolean;
   label: string;
   onClick: () => void;
-  tone: "green" | "yellow" | "purple";
 }>) {
-  const toneClasses =
-    tone === "green"
-      ? "border-[#abc6a8] bg-[#e4eee0] text-[#315641]"
-      : tone === "purple"
-        ? "border-[#c4a4b4] bg-[#eadde4] text-[#6a4358]"
-        : "border-[#ead178] bg-[#fff0b8] text-[#6f5212]";
-
   return (
     <button
       type="button"
@@ -15145,7 +15107,7 @@ function RoutePrintButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className={`flex h-[1.6rem] w-[1.6rem] items-center justify-center rounded-full border shadow-sm transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 ${toneClasses}`}
+      className={styles.busAction}
     >
       <PrintIcon />
     </button>
@@ -15563,34 +15525,6 @@ function GiftIcon() {
       <path d="M3 9h18v12H3zM2 5h20v4H2zM12 5v16" />
       <path d="M12 5H7.8C6.2 5 5 4.2 5 3.1 5 2 6 1.4 7.2 1.7 9.2 2.1 10.8 3.5 12 5Z" />
       <path d="M12 5h4.2C17.8 5 19 4.2 19 3.1 19 2 18 1.4 16.8 1.7 14.8 2.1 13.2 3.5 12 5Z" />
-    </svg>
-  );
-}
-
-function DeliveryVanIcon({ electric }: Readonly<{ electric: boolean }>) {
-  return (
-    <svg
-      viewBox="0 0 32 24"
-      className="h-[1.05rem] w-[1.45rem]"
-      aria-hidden="true"
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="1.7"
-    >
-      <path d="M2.5 5.5h17v13h-17z" />
-      <path d="M19.5 10h5.2l4.2 4.6v3.9h-9.4z" />
-      <path d="M22 10v4.5h6.4" />
-      <circle cx="8" cy="19" r="2.3" fill="white" />
-      <circle cx="24.5" cy="19" r="2.3" fill="white" />
-      {electric && (
-        <path
-          d="m11.2 6.2-3.5 6h3l-2.1 5.1 6.2-7.1h-3.1l2.2-4z"
-          fill="currentColor"
-          stroke="none"
-        />
-      )}
     </svg>
   );
 }
