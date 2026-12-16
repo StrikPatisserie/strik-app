@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assignmentOverview,busAPair,pairedPlan,previousRound,scheduledRound} from '../app/bezorgers/rondes.ts';
+import {assignmentOverview,busAPair,driverChoices,pairedPlan,previousRound,scheduledRound} from '../app/bezorgers/rondes.ts';
 import {apply,depotReturn,minute,observations,runStatus} from '../app/bezorgers/ritmodel.mjs';
 
 const day='2026-12-17', start=Date.parse(day+'T07:05Z');
@@ -82,4 +82,27 @@ test('Dagstart koppelt A1 en A2, toont de overige ritten apart en bewaart de ver
   });
   assert.equal(assignments.find(g=>g.driver==='jo').started,false);
   assert.equal(assignments.find(g=>g.rounds[0].bus===c.bus).driver,'');
+});
+
+test('een plannaam is kiesbaar voor een losse rit en voor beide A-rondes, zonder toegang tot de rit te geven',()=>{
+  const name={id:'plannaam:test',full_name:'Testbezorger'};
+  const assign={id:'one',kind:'assign',actor:'planner',at:start,driver:name.id,driverName:name.full_name};
+  const assigned=apply(round('bus-A-1'),assign);
+  assert.equal(assigned.state.driver,null);
+  assert.equal(runStatus(assigned),'Klaar voor vertrek');
+  const inherited=pairedPlan([assigned,round('bus-A-2')]);
+  assert.equal(assignmentOverview(inherited,[name]).assignments[0].driver,name.id);
+  const single=apply(round('bus-C-1'),assign);
+  assert.equal(assignmentOverview([single],[]).assignments[0].driverName,'Testbezorger');
+  assert.throws(()=>action(single,'start',1),/niet aan jou/);
+  const withAccount=apply(single,{...assign,id:'two',driver:'sam',driverName:'Sam'});
+  assert.equal(withAccount.state.planningDriver,undefined);
+  assert.equal(action(withAccount,'start',1).state.start,start+minute);
+});
+
+test('de namenlijst combineert bezorgersaccounts met plannamen en accepteert alleen plannaam-IDs uit de instellingen',()=>{
+  const account={id:'real',full_name:'Naam A'};
+  const named={id:'plannaam:andere',full_name:'Naam B'};
+  assert.deepEqual(driverChoices([account],[named,named,{...named,id:'real-account-id',full_name:'Onbekend'},{...named,id:'plannaam:a',full_name:'naam a'}]),[account,named]);
+  assert.deepEqual(driverChoices([],null),[]);
 });

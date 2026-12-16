@@ -2,8 +2,8 @@
 /* eslint-disable @next/next/no-img-element */
 import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
-import {assignmentGroups,previousRound,scheduledRound} from './rondes';
-import {dateOf,depotReturn,duration,runStatus,schedule,shops,stopInfo,timeOf} from './ritmodel.mjs';
+import {assignedDriverName,assignmentGroups,previousRound,scheduledRound} from './rondes';
+import {assignedDriverId,dateOf,depotReturn,duration,runStatus,schedule,shops,stopInfo,timeOf} from './ritmodel.mjs';
 import type {Action,Counts,Driver,Run,Stop} from './types';
 import DriverNoteEditor from './DriverNoteEditor';
 import KratForm from './KratForm';
@@ -16,13 +16,13 @@ type Fields=Omit<Partial<Action>,'kind'>;
 type Submit=(kind:Action['kind'],fields?:Fields)=>Promise<boolean>;
 function Planning({run,drivers,submit,busy,group}:{run:Run;drivers:Driver[];submit:Submit;busy:boolean;group:Run[]}){
  const linked=group.length===2;
- const assigned=drivers.find(d=>d.id===run.state.driver)?.full_name || run.events.findLast(e=>e.kind==='start')?.name;
+ const driverId=assignedDriverId(run),assigned=assignedDriverName(run,drivers);
  return <><section className={styles.card}><h2>{linked?'Bezorger voor Bus A':run.title}</h2>
    {linked&&<p>Eén bezorger rijdt ronde 1 en 2.</p>}
    {assigned&&<p className={styles.assigned}>Toegewezen aan {assigned}</p>}
    {(linked?group:[run]).some(r=>r.state.start)?null:
-   <form key={run.state.driver} className={styles.form} onSubmit={e=>{e.preventDefault();void submit('assign',{driver:String(new FormData(e.currentTarget).get('driver'))});}}>
-     <label>Bezorger<select aria-label="Bezorger" name="driver" required defaultValue={run.state.driver}><option value="">Kies een bezorger</option>{drivers.map(d=><option key={d.id} value={d.id}>{d.full_name||'Bezorger'}</option>)}</select></label>
+   <form key={driverId} className={styles.form} onSubmit={e=>{e.preventDefault();void submit('assign',{driver:String(new FormData(e.currentTarget).get('driver'))});}}>
+     <label>Bezorger<select aria-label="Bezorger" name="driver" required defaultValue={drivers.some(d=>d.id===driverId)?driverId:''}><option value="">Kies een bezorger</option>{drivers.map(d=><option key={d.id} value={d.id}>{d.full_name||'Bezorger'}</option>)}</select></label>
      <button className={styles.primary} disabled={busy}>{linked?'Beide rondes toewijzen':'Rit toewijzen'}</button>
    </form>}</section>
    {!run.state.returnedAt&&<details className={styles.card}><summary>Opmerking voor de bezorger</summary>
@@ -48,7 +48,7 @@ export default function Ritten({day,office,planner,actor,name,previewRound}:Prop
  const now=day===dateOf(clock)?clock:active?.plannedStart||0;
  const run=active&&scheduledRound(active,prev,data?.stats||{},now);
  const locked=Boolean(prev && !prev.state.returnedAt && !run?.state.start);
- const assignedName=data?.drivers.find(d=>d.id===run?.state.driver)?.full_name || run?.events.findLast(e=>e.kind==='start')?.name || '';
+ const assignedName=run?assignedDriverName(run,data?.drivers||[]):'';
  function selectRound(id:string){
    setChosen(id);setCrate('');setOther('');setExtra(false);setFeedback('');
  }

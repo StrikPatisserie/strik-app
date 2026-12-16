@@ -9,7 +9,7 @@ export type Action = {
   title?: string; address?: string; target?: string; delivered?: Counts; returned?: Counts;
 };
 export type Event = Action & {driverName?:string; name:string; actor:string; message:string; received:number};
-export type State = {driver:string; start:number; returnedAt?:number; stops:Stop[]};
+export type State = {driver:string|null; planningDriver?:string; start:number; returnedAt?:number; stops:Stop[]};
 export type Run = {
   id:string; bus:string; title:string; day:string; afterPrevious?:boolean; roundNote?:string; roadSeconds?:Record<string,number>; plannedStart:number; initial:Stop[];
   state:State; events:Event[]; rev:number; undo:null|{actor:string;id:string;state:State;message:string}

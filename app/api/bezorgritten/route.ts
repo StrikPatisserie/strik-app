@@ -6,7 +6,7 @@ import { createAdminClient } from "@/app/lib/supabase/admin";
 import type { Json,UserProfile } from "@/app/lib/supabase/types";
 import { currentPlan,fromRound } from "@/app/bezorgers/planning";
 import { apply,dateOf,drivingRevision,observations } from "@/app/bezorgers/ritmodel.mjs";
-import { assignmentOverview,busAPair,pairedPlan,previousRound } from "@/app/bezorgers/rondes";
+import { assignmentOverview,busAPair,driverChoices,pairedPlan,previousRound } from "@/app/bezorgers/rondes";
 import type { DeliveryDatabase } from "@/app/bezorgers/database";
 import type { Action,Driver,Run,Snapshot } from "@/app/bezorgers/types";
 
@@ -51,6 +51,16 @@ async function balances() {
   return {balances:rows,history:data};
 }
 
+async function availableDrivers(db: ReturnType<typeof createAdminClient<DeliveryDatabase>>): Promise<Driver[]> {
+  const [accounts, roster] = await Promise.all([
+    db.from('profiles').select('id,full_name').eq('active',true).eq('role','bezorger'),
+    db.from('app_settings').select('value').eq('key','bezorg_plannamen_v1').maybeSingle(),
+  ]);
+  if (accounts.error) throw accounts.error;
+  if (roster.error) throw roster.error;
+  return driverChoices(accounts.data || [], roster.data?.value);
+}
+
 export async function GET(request:Request){
   const profile=await getCurrentProfile();
   if(!allowed(profile))return fail('Meld je aan met je bezorgers- of logistiekaccount.',403);
@@ -61,12 +71,10 @@ export async function GET(request:Request){
   try{
     if(view==='kratten')return json(await balances());
     const office=view==='planning'||assignmentView,db=createAdminClient<DeliveryDatabase>();
-    const [runs,profiles,history]=await Promise.all([routes(day,office,profile.id),
-      office?db.from('profiles').select('id,full_name').eq('active',true).eq('role','bezorger').order('full_name'):Promise.resolve({data:[],error:null}),
+    const [runs,drivers,history]=await Promise.all([routes(day,office,profile.id),
+      office?availableDrivers(db):[],
       assignmentView?Promise.resolve({data:[],error:null}):db.from('bezorg_ritten').select('rit').lt('dag',day).order('dag',{ascending:false}).limit(150)]);
-    if(profiles.error || history.error)throw new Error('Ophalen mislukt');
-    const drivers:Driver[]=profiles.data || [];
-    if(office && !drivers.some(d=>d.id===profile.id))drivers.push({id:profile.id,full_name:profile.full_name||'Mijn account'});
+    if(history.error)throw history.error;
     if (assignmentView) return json(assignmentOverview(runs, drivers));
     const stats=observations((history.data||[]).map(r=>r.rit));
     if(!office){
@@ -114,10 +122,9 @@ export async function POST(request:Request){
       if(input.rev!==run.rev && e.kind!=='crates' && (office || input.driveRev!==drivingRevision(run)))return fail('De rit is gewijzigd. Bekijk de actuele rit.',409);
       let driverName='';
       if(e.kind==='assign'){
-        const {data,error}=await db.from('profiles').select('role,full_name,active').eq('id',String(e.driver)).maybeSingle();
-        if(error)throw error;
-        if(!data?.active || (data.role!=='bezorger' && e.driver!==profile.id))return fail('Kies een actieve bezorger.',422);
-        driverName=data.full_name;
+        const driver=(await availableDrivers(db)).find(person=>person.id===e.driver);
+        if(!driver)return fail('Kies een bezorger uit de lijst.',422);
+        driverName=driver.full_name;
       }
       const action={id:e.id,kind:e.kind,at:office?Date.now():e.at,actor:profile.id,name:profile.full_name||'Bezorger',received:Date.now(),
         driver:e.driver,driverName,wholeBus:Boolean(group),stop:e.stop,target:e.target,place:e.place,title:e.title,address:e.address,

@@ -138,7 +138,7 @@ export function BusDriverPicker({vehicle, routes, disabled}: {
                 onChange={event => void assign(group, event.target.value)}>
                 <option value="" disabled>Kies een naam</option>
                 {group.driver && !drivers.some(person => person.id === group.driver) &&
-                  <option value={group.driver}>{group.driverName || "Toegewezen bezorger"}</option>}
+                  <option disabled value={group.driver}>{group.driverName || "Toegewezen bezorger"}</option>}
                 {drivers.map(person => <option key={person.id} value={person.id}>{person.full_name || "Bezorger"}</option>)}
               </select>
             </label>;

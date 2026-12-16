@@ -25,11 +25,13 @@ export function atHour(day, hour=8, mins=0) {
 }
 export function duration(ms) { return ms<minute?'minder dan 1 min':Math.round(ms/minute)+' min'; }
 function ensure(ok,message) {if(!ok) throw new Error(message);}
+export const isPlanningDriverId = id => typeof id === 'string' && /^plannaam:[a-z0-9-]+$/.test(id);
+export const assignedDriverId = run => run.state.driver || run.state.planningDriver || '';
 export function runStatus(r) {
   if(r.state.returnedAt)return 'Afgerond';
   if(!r.state.stops.length)return 'Wacht op stops';
   if(r.state.start && r.state.stops.every(s=>s.done))return 'Terug naar Malden';
-  return r.state.start?'Onderweg':r.state.driver?'Klaar voor vertrek':'Nog toewijzen';
+  return r.state.start?'Onderweg':assignedDriverId(r)?'Klaar voor vertrek':'Nog toewijzen';
 }
 export function observations(runs) {
   const values={};
@@ -114,8 +116,16 @@ export function apply(run, event) {
     message=(stop.noticeId?'Melding bij aankomst opgeslagen voor ':'Bezorgnotitie bijgewerkt voor ')+label+'.';
   } else if(kind==='assign') {
     ensure(!s.start,'Een gestarte rit blijft bij de huidige bezorger.');
-    ensure(event.wholeBus || s.driver!==event.driver,'Deze bezorger is al gekozen.');
-    s.driver=event.driver;message=(event.wholeBus?'Bus A (ronde 1 en 2)':'Rit')+' toegewezen aan '+event.driverName+'.';
+    ensure(event.wholeBus || assignedDriverId(r)!==event.driver,'Deze bezorger is al gekozen.');
+    if(isPlanningDriverId(event.driver)){
+      // Only a linked account UUID belongs in the foreign key and can operate the run.
+      s.driver=null;
+      s.planningDriver=event.driver;
+    }else{
+      s.driver=event.driver;
+      delete s.planningDriver;
+    }
+    message=(event.wholeBus?'Bus A (ronde 1 en 2)':'Rit')+' toegewezen aan '+event.driverName+'.';
   } else {
     ensure(actor===s.driver && actor,'Deze rit is niet aan jou toegewezen.');
     if(kind==='undo') {

@@ -1,4 +1,4 @@
-import { depotReturn } from './ritmodel.mjs';
+import { assignedDriverId, depotReturn, isPlanningDriverId } from './ritmodel.mjs';
 import type { AssignmentOverview, Driver, Run, Stats } from './types';
 
 export function busAPair(runs:Run[]) {
@@ -13,13 +13,38 @@ export function assignmentGroups(runs:Run[]):Run[][] {
   return runs.flatMap(run => pair.includes(run) ? (run === pair[0] ? [pair] : []) : [[run]]);
 }
 
+export function driverChoices(accounts: Driver[], roster: unknown): Driver[] {
+  const choices = [...accounts];
+  const names = new Set(accounts.map(person => person.full_name.trim().toLocaleLowerCase('nl')));
+  const ids = new Set(accounts.map(person => person.id));
+  if (Array.isArray(roster)) {
+    for (const person of roster) {
+      if (!person || !isPlanningDriverId(person.id) || typeof person.full_name !== 'string') continue;
+      const name = person.full_name.trim();
+      const key = name.toLocaleLowerCase('nl');
+      if (!name || ids.has(person.id) || names.has(key)) continue;
+      choices.push({id: person.id, full_name: name});
+      ids.add(person.id);
+      names.add(key);
+    }
+  }
+  return choices.sort((a, b) => a.full_name.localeCompare(b.full_name, 'nl'));
+}
+
+export function assignedDriverName(run: Run, drivers: Driver[]) {
+  const id = assignedDriverId(run);
+  if (!id) return '';
+  return drivers.find(driver => driver.id === id)?.full_name
+    || run.events.findLast(event => event.kind === 'assign' && event.driver === id)?.driverName
+    || run.events.findLast(event => event.kind === 'start')?.name || '';
+}
+
 export function assignmentOverview(runs:Run[], drivers:Driver[]):AssignmentOverview {
   const assignments = assignmentGroups(runs).map(group => {
     const run = group[0];
-    const driver = group.every(round => round.state.driver === run.state.driver) ? run.state.driver : "";
-    const driverName = drivers.find(person => person.id === driver)?.full_name
-      || run.events.findLast(event => event.kind === "assign" && event.driver === driver)?.driverName
-      || (driver ? run.events.findLast(event => event.kind === "start")?.name : "") || "";
+    const id = assignedDriverId(run);
+    const driver = group.every(round => assignedDriverId(round) === id) ? id : "";
+    const driverName = driver ? assignedDriverName(run, drivers) : "";
     return {
       rounds: group.map(({bus, rev}) => ({bus, rev})),
       driver, driverName, started: group.some(round => Boolean(round.state.start)),
@@ -41,8 +66,8 @@ export function pairedPlan(runs:Run[]):Run[] {
   }
   const a=first||empty(1),b=second||empty(2);
   // A single assignment from before bus planning also covers the other round.
-  const inherit=(run:Run,other:Run)=>run.state.driver || !other.state.driver ? run :
-    {...run,state:{...run.state,driver:other.state.driver}};
+  const inherit=(run:Run,other:Run)=>assignedDriverId(run) || !assignedDriverId(other) ? run :
+    {...run,state:{...run.state,driver:other.state.driver,planningDriver:other.state.planningDriver}};
   const rounds=[inherit(a,b),inherit(b,a)];
   return runs.flatMap(r=>r===sample?rounds:pair.includes(r)?[]:[r]);
 }
