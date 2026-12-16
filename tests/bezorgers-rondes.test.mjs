@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {busAPair,pairedPlan,previousRound,scheduledRound} from '../app/bezorgers/rondes.ts';
+import {apply,depotReturn,minute,observations,runStatus} from '../app/bezorgers/ritmodel.mjs';
+
+const day='2026-12-17', start=Date.parse(day+'T07:05Z');
+function round(bus,place='ziek',driver='') {
+  const stops=place?[{id:'winkel',place,serviceMinutes:5}]:[];
+  return {id:day+'-'+bus,day,bus,title:bus,rev:0,plannedStart:start,initial:stops,
+    state:{driver,stops,start:0},events:[],afterPrevious:bus.includes('-2'),undo:null};
+}
+function action(run,kind,minutes,stop) {
+  return apply(run,{id:kind+minutes,actor:'sam',name:'Sam',at:start+minutes*minute,kind,stop});
+}
+
+test('een eerder toegewezen Bus A krijgt de tweede ronde ook als die later in Dagstart wordt gevuld',()=>{
+  const first=round('bus-A-1',null,'sam'),other=round('bus-B-2','hey','bea');
+  const reserved=pairedPlan([other,first]);
+  assert.deepEqual(reserved.map(r=>r.bus),['bus-B-2','bus-A-1','bus-A-2']);
+  assert.deepEqual(busAPair(reserved).map(r=>[r.state.driver,r.state.stops.length]),[['sam',0],['sam',0]]);
+  assert.equal(runStatus(reserved[2]),'Wacht op stops');
+  assert.throws(()=>action(reserved[2],'start',0),/geen stops/);
+  const filled=pairedPlan([first,other,round('bus-A-2','daal')]);
+  assert.deepEqual(filled.filter(r=>r.state.driver==='sam').map(r=>r.state.stops.length),[0,1]);
+  assert.equal(filled.find(r=>r.bus==='bus-B-2').state.driver,'bea');
+  assert.equal(previousRound(filled,filled[1]),undefined);
+});
+
+test('zaterdag en extra rondes blijven onderscheiden',()=>{
+  const extra=round('bus-A-3-extra-123','lent','jo');
+  const paired=pairedPlan([round('bus-A-1-saturday','hey','sam'),extra]);
+  assert.deepEqual(busAPair(paired).map(r=>r.bus),['bus-A-1-saturday','bus-A-2-saturday']);
+  assert.equal(extra.state.driver,'jo');
+});
+
+test('vertrek, terugkomst en vervolgronde in Malden hebben eigen tijden en de laatste rit telt mee voor reistijd',()=>{
+  let first=round('bus-A-1','ziek','sam');
+  first=action(first,'start',0);
+  assert.throws(()=>action(first,'return',1),/alle stops/);
+  first=action(first,'arrive',12,'winkel');
+  first=action(first,'leave',17,'winkel');
+  const second=round('bus-A-2','daal','sam');
+  assert.equal(runStatus(first),'Terug naar Malden');
+  const back=depotReturn(first,{},start+17*minute);
+  assert.equal(back.eta,start+27*minute);
+  assert.equal(scheduledRound(second,first,{},start+17*minute).plannedStart,back.eta);
+  first=action(first,'return',29);
+  assert.equal(runStatus(first),'Afgerond');
+  assert.equal(previousRound([first,second],second),first);
+  assert.equal(scheduledRound(second,first,{},start+30*minute).plannedStart,start+29*minute);
+  assert.equal(observations([first])['ziek>basis'].minutes,12);
+  assert.throws(()=>action(first,'return',30),/afgesloten/);
+});

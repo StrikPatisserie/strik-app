@@ -6,6 +6,7 @@ import { createAdminClient } from "@/app/lib/supabase/admin";
 import type { Json,UserProfile } from "@/app/lib/supabase/types";
 import { currentPlan,fromRound } from "@/app/bezorgers/planning";
 import { apply,dateOf,drivingRevision,observations } from "@/app/bezorgers/ritmodel.mjs";
+import { busAPair,pairedPlan,previousRound } from "@/app/bezorgers/rondes";
 import type { DeliveryDatabase } from "@/app/bezorgers/database";
 import type { Action,Driver,Run,Snapshot } from "@/app/bezorgers/types";
 
@@ -22,21 +23,20 @@ function allowed(profile:UserProfile|null):profile is UserProfile {
 }
 async function routes(day:string,planner:boolean,userId:string) {
   const admin=createAdminClient<DeliveryDatabase>();
-  let query=admin.from('bezorg_ritten').select('rit').eq('dag',day);
-  if(!planner)query=query.eq('bezorger',userId);
-  const {data,error}=await query;
+  const {data,error}=await admin.from('bezorg_ritten').select('rit').eq('dag',day);
   if(error)throw error;
   const saved=(data||[]).map(row=>row.rit as unknown as Run);
-  if(!planner && !saved.length)return [];
-  // A started round keeps the order actually driven. Until departure, saved Dagstart edits carry through.
-  if(!planner && saved.every(r=>r.state.start))return saved;
+  if(!planner && !saved.some(r=>r.state.driver===userId))return [];
   const draft=await getLogisticsRouteDraftForDate(day,true);
   const original=draft?.routes || [];
-  const result=original.flatMap(round=>{
-    const existing=saved.find(r=>r.bus===round.id);
-    return (existing || planner) ? [currentPlan(fromRound(day,round),existing)]:[];
-  });
-  return result.concat(saved.filter(r=>r.state.start && !original.some(round=>round.id===r.bus)));
+  const result=original.map(round=>currentPlan(fromRound(day,round),saved.find(r=>r.bus===round.id)));
+  // A started round keeps the stops actually driven. Keep empty reserved Bus A rounds too.
+  for(const old of saved){
+    if(result.some(r=>r.bus===old.bus))continue;
+    if(old.state.start || (!old.initial.length && /^bus-A-[12](?:-saturday)?$/.test(old.bus)))result.push(old);
+  }
+  const combined=pairedPlan(result);
+  return planner?combined:combined.filter(r=>r.state.driver===userId);
 }
 async function balances() {
   const db=createAdminClient<DeliveryDatabase>(),rows=[];
@@ -86,16 +86,27 @@ export async function POST(request:Request){
   const input=await request.json().catch(()=>null);
   const e:Action|undefined=input?.event;
   if(!day || !e || !uuid.test(String(e.id)) || typeof input.bus!=='string' || !Number.isInteger(input.rev) ||
-    !['assign','note','start','arrive','leave','missed','add','first','crates','undo'].includes(e.kind))return fail('De handeling is onvolledig.',400);
+    !['assign','note','start','arrive','leave','missed','add','first','crates','undo','return'].includes(e.kind))return fail('De handeling is onvolledig.',400);
   const office=e.kind==='assign'||e.kind==='note';
   if(office && !canAccessLogistiek(profile))return fail('Alleen Logistiek kan dit wijzigen.',403);
   if(!Number.isSafeInteger(e.at)||e.at>Date.now()+120000||(!office && dateOf(e.at)!==day))return fail('Controleer de ritdatum en de tijd op je telefoon.',422);
   const db=createAdminClient<DeliveryDatabase>();
   try{
     for(let i=0;i<3;i++){
-      const run=(await routes(day,office,profile.id)).find(r=>r.bus===input.bus);
+      const available=await routes(day,office,profile.id);
+      const run=available.find(r=>r.bus===input.bus);
       if(!run || (!office && run.state.driver!==profile.id))return fail('Deze rit is niet aan jou toegewezen of bestaat niet meer.',403);
-      if(run.events.some(old=>old.id===e.id && old.actor===profile.id))return json({ok:true});
+      const pair=busAPair(available);
+      const group=e.kind==='assign' && pair.length===2 && pair.includes(run)?pair:undefined;
+      if(group?.every(r=>r.events.some(old=>old.id===e.id && old.actor===profile.id)))return json({ok:true});
+      if(!group && run.events.some(old=>old.id===e.id && old.actor===profile.id))return json({ok:true});
+      if(group && (group.some(r=>r.state.start) || (input.roundVersions && group.some(r=>input.roundVersions[r.bus]!==r.rev))))
+        return fail('De rondes zijn gewijzigd of al gestart. Bekijk de actuele planning.',409);
+      const prev=previousRound(available,run);
+      if(e.kind==='start' && prev && (!prev.state.returnedAt || prev.state.returnedAt>e.at))
+        return fail('Meld eerst de terugkomst van ronde 1 in Malden.',422);
+      if(e.kind==='undo' && run.state.returnedAt && pair[0]===run && pair[1]?.state.start)
+        return fail('Ronde 2 is al gestart.',422);
       const stop=run.state.stops.find(s=>s.id===e.stop);
       if(e.kind==='crates' && (!stop || input.destination!==stop.place))return fail('Het adres is veranderd. Open de stop opnieuw.',409);
       if(input.rev!==run.rev && e.kind!=='crates' && (office || input.driveRev!==drivingRevision(run)))return fail('De rit is gewijzigd. Bekijk de actuele rit.',409);
@@ -107,8 +118,15 @@ export async function POST(request:Request){
         driverName=data.full_name;
       }
       const action={id:e.id,kind:e.kind,at:office?Date.now():e.at,actor:profile.id,name:profile.full_name||'Bezorger',received:Date.now(),
-        driver:e.driver,driverName,stop:e.stop,target:e.target,place:e.place,title:e.title,address:e.address,
+        driver:e.driver,driverName,wholeBus:Boolean(group),stop:e.stop,target:e.target,place:e.place,title:e.title,address:e.address,
         note:typeof e.note==='string'?e.note.slice(0,200):'',popup:e.popup===true,delivered:e.delivered,returned:e.returned};
+      if(group){
+        const rounds=group.map(r=>apply(r,action));
+        const {error}=await db.rpc('bezorg_bus_toewijzen',{p_dag:day,p_rondes:rounds as unknown as Json});
+        if(!error)return json({ok:true});
+        if(error.code==='40001')return fail('De rondes zijn gewijzigd. Bekijk de actuele planning.',409);
+        throw error;
+      }
       let next:Run;
       try{next=apply(run,action);}catch(error){return fail(error instanceof Error?error.message:'Controleer de invoer.',422);}
       const values={versie:next.rev,rit:next as unknown as Json,bezorger:next.state.driver||null};

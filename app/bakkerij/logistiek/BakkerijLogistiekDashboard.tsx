@@ -9797,9 +9797,9 @@ function learningSignalsFor(
   return signals.length ? signals : ["nog geen signaal"];
 }
 
-export default function BakkerijLogistiekDashboard() {
+export default function BakkerijLogistiekDashboard({initialDate}:{initialDate?:string} = {}) {
   const [activeTab, setActiveTab] = useState<DashboardTab>("routes");
-  const [dateState, setDateState] = useState<DateState>(createDateState);
+  const [dateState, setDateState] = useState<DateState>(()=>{const state=createDateState();return initialDate?{...state,selectedDate:initialDate}:state;});
   const [fileSnapshot, setFileSnapshot] = useState<FileSnapshot | null>(null);
   const [importedBatch, setImportedBatch] = useState<LogisticsBatch | null>(null);
   const [businessData, setBusinessData] = useState<{date: string; receipts: LogisticsReceipt[]; valueExclusions: BusinessValueExclusion[]; pickupNotes: string[]; warnings: string[]; available: boolean}>({date:"",receipts:[],valueExclusions:[],pickupNotes:[],warnings:[],available:false});

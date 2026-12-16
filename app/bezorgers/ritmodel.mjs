@@ -1,5 +1,5 @@
 export const shops = {
-  basis: {name:'Bakkerij', address:'Vertrekpunt'},
+  basis: {name:'Bakkerij Malden', address:'Ambachtsweg 4, 6581 AX Malden'},
   hey: {name:'Heyendaal', address:'Heyendaalseweg 217, Nijmegen'},
   daal: {name:'Daalseweg', address:'Daalseweg 254, Nijmegen'},
   ziek: {name:'Ziekerstraat', address:'Ziekerstraat 124, Nijmegen'},
@@ -26,7 +26,10 @@ export function atHour(day, hour=8, mins=0) {
 export function duration(ms) { return ms<minute?'minder dan 1 min':Math.round(ms/minute)+' min'; }
 function ensure(ok,message) {if(!ok) throw new Error(message);}
 export function runStatus(r) {
-  return r.state.stops.every(s=>s.done)?'Afgerond':r.state.start?'Onderweg':r.state.driver?'Klaar voor vertrek':'Nog toewijzen';
+  if(r.state.returnedAt)return 'Afgerond';
+  if(!r.state.stops.length)return 'Wacht op stops';
+  if(r.state.start && r.state.stops.every(s=>s.done))return 'Terug naar Malden';
+  return r.state.start?'Onderweg':r.state.driver?'Klaar voor vertrek':'Nog toewijzen';
 }
 export function observations(runs) {
   const values={};
@@ -42,6 +45,7 @@ export function observations(runs) {
       if(!s.done)break;
       from=s.place;departed=s.done;
     }
+    if(r.state.returnedAt && departed)track(from+'>basis',r.state.returnedAt-departed,1,120);
   }
   return Object.fromEntries(Object.entries(values).map(([key,v])=>{
     v.sort((a,b)=>a-b);
@@ -65,6 +69,11 @@ export function schedule(run,stats={},now=Date.now()) {
     previousId=s.id;from=s.place;dep=s.done || Math.max((eta||expected)+dwell*minute,run.state.start?now:0);
     return row;
   });
+}
+export function depotReturn(run,stats={},now=Date.now()) {
+  const stop={id:'__depot',place:'basis',arr:run.state.returnedAt,serviceMinutes:0};
+  const rows=schedule({...run,state:{...run.state,stops:[...run.state.stops,stop]}},stats,now);
+  return rows[rows.length-1];
 }
 export function apply(run, event) {
   ensure(!run.events.some(e=>e.id===event.id),'Deze handeling is al verwerkt.');
@@ -101,18 +110,24 @@ export function apply(run, event) {
     message=(stop.noticeId?'Melding bij aankomst opgeslagen voor ':'Bezorgnotitie bijgewerkt voor ')+label+'.';
   } else if(kind==='assign') {
     ensure(!s.start,'Een gestarte rit blijft bij de huidige bezorger.');
-    ensure(s.driver!==event.driver,'Deze bezorger is al gekozen.');
-    s.driver=event.driver;message='Rit toegewezen aan '+event.driverName+'.';
+    ensure(event.wholeBus || s.driver!==event.driver,'Deze bezorger is al gekozen.');
+    s.driver=event.driver;message=(event.wholeBus?'Bus A (ronde 1 en 2)':'Rit')+' toegewezen aan '+event.driverName+'.';
   } else {
     ensure(actor===s.driver && actor,'Deze rit is niet aan jou toegewezen.');
     if(kind==='undo') {
       ensure(r.undo && r.undo.actor===actor && r.undo.id===event.target,'Je kunt alleen je laatste handeling herstellen.');
       r.state=r.undo.state;message='Hersteld: '+r.undo.message;
     } else if(kind==='start') {
-      ensure(!s.start,'De rit is al gestart.');s.start=at;message='Vertrokken bij de bakkerij.';
+      ensure(!s.start,'De rit is al gestart.');
+      ensure(s.stops.length,'Er staan nog geen stops in deze ronde.');
+      s.start=at;message='Vertrokken uit Malden.';
     } else {
       ensure(s.start,'Start eerst de rit.');
-      if(kind==='add') {
+      ensure(!s.returnedAt,'Deze ronde is al afgesloten in Malden.');
+      if(kind==='return') {
+        ensure(!first,'Rond eerst alle stops af.');
+        s.returnedAt=at;message='Terug bij de bakkerij in Malden.';
+      } else if(kind==='add') {
         const custom=event.place==='anders'?{name:String(event.title||'').trim().slice(0,70),address:String(event.address||'').trim().slice(0,160),note:String(event.note||'').trim().slice(0,180)}:null;
         ensure(custom?custom.name&&custom.address:event.place!=='basis' && Object.hasOwn(shops,event.place),'Kies een winkel of vul naam en adres in.');
         ensure(s.stops.length<50,'Deze rit heeft al 50 stops.');

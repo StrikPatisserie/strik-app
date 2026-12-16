@@ -1,5 +1,6 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from 'react';
+import {busAPair} from './rondes';
 import {apply,drivingRevision} from './ritmodel.mjs';
 import type {Action,Run,Snapshot} from './types';
 
@@ -57,7 +58,8 @@ export function useRitten(day:string,office:boolean,actor:string,name:string){
    try{return apply(run,{...p.event,actor,name}) as Run;}catch{return run;}
  },original));
  async function act(run:Run,event:Action){
-   const entry={day,bus:run.bus,rev:run.rev,driveRev:drivingRevision(run),event,destination:run.state.stops.find(s=>s.id===event.stop)?.place};
+   const roundVersions=event.kind==='assign'?Object.fromEntries(busAPair(runs).map(r=>[r.bus,r.rev])):undefined;
+   const entry={day,roundVersions,bus:run.bus,rev:run.rev,driveRev:drivingRevision(run),event,destination:run.state.stops.find(s=>s.id===event.stop)?.place};
    if(office){
      if(saving)return false;setSaving(true);
      try{await request(path,entry);const fresh=await request(path);if(alive.current){setData(fresh);setError('');}return true;}

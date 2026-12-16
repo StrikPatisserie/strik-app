@@ -1,6 +1,9 @@
 import type {Database,Json} from "../lib/supabase/types";
 
-export type DeliveryDatabase={public: Omit<Database["public"],"Tables"|"Views"> & {
+export type DeliveryDatabase={public: Omit<Database["public"],"Tables"|"Views"|"Functions"> & {
+  Functions:Database["public"]["Functions"] & {
+    bezorg_bus_toewijzen:{Args:{p_dag:string;p_rondes:Json};Returns:undefined};
+  };
   Tables:Database["public"]["Tables"] & {
       bezorg_ritten: {
         Row: { dag:string; ronde:string; bezorger:string|null; versie:number; rit:Json };

@@ -13,7 +13,7 @@ export function fromRound(day:string, round:LogisticsRouteDraftRound): Run {
       serviceMinutes:stop.serviceMinutes, custom:{name:stop.label,address,note:stop.detail===address?'':stop.detail}};
   });
   return {id:day+'-'+round.id, bus:round.id, title:[round.title,round.vehicle].filter(Boolean).join(' · '),
-    day,roadSeconds:round.road?.seconds,plannedStart:atHour(day,match?Number(match[1]):8,match?Number(match[2]):0),initial,
+    day,afterPrevious:!match,roadSeconds:round.road?.seconds,plannedStart:atHour(day,match?Number(match[1]):8,match?Number(match[2]):0),initial,
     state:{driver:'',start:0,stops:structuredClone(initial)},events:[],rev:0,undo:null};
 }
 
@@ -25,5 +25,5 @@ export function currentPlan(planned:Run, saved?:Run):Run {
     const old=previous.get(stop.id);
     return old?.place===stop.place ? {...stop,note:old.note,noticeId:old.noticeId}:stop;
   });
-  return {...saved,title:planned.title,roadSeconds:planned.roadSeconds,plannedStart:planned.plannedStart,initial:planned.initial,state:{...saved.state,stops}};
+  return {...saved,title:planned.title,afterPrevious:planned.afterPrevious,roadSeconds:planned.roadSeconds,plannedStart:planned.plannedStart,initial:planned.initial,state:{...saved.state,stops}};
 }
