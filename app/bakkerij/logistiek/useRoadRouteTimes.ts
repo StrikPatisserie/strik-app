@@ -23,48 +23,78 @@ export function useRoadRouteTimes<T extends Round>(routes: T[], enabled: boolean
     if (!enabled) return;
     const controller = new AbortController();
     const current = snapshot.current;
+    let timer: ReturnType<typeof setTimeout>;
+    let wake: (() => void) | undefined;
+    const pause = (ms: number) => new Promise<void>(resolve => {
+      wake = resolve;
+      timer = setTimeout(resolve, ms);
+    });
+
     async function calculate() {
-      let unresolved = 0;
-      try {
-        for (const route of current) {
-          if (!route.stops.length || route.stops.length > 40) continue;
-          const key = roadRouteKey(route);
-          if (cache.current.has(key)) continue;
-          const locations = route.stops.map(stop => ({
-            id: stop.id,
-            address: roadStopAddress(stop),
-            location: stop.location,
-          }));
-          if (locations.every(stop => roadLegMinutes(route.road, DEPOT_ID, stop.id, undefined, stop.location) !== null)) continue;
-          setMessage("Rijtijden berekenen…");
-          // Rounds run sequentially to share the provider's request limit.
-          const response = await fetch("/api/bakkerij-logistiek/route-times", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ stops: locations }), signal: controller.signal,
-          });
-          const data = await response.json();
-          if (!response.ok) throw Error("Rijtijden tijdelijk niet beschikbaar · schattingen zichtbaar");
-          if (controller.signal.aborted) return;
-          const road = cleanRoad(data.road);
-          unresolved += Array.isArray(data.unresolved) ? data.unresolved.length : 0;
-          if (road) {
-            if (cache.current.size >= 40) cache.current.clear();
-            cache.current.set(key, road);
-            setCalculated(Object.fromEntries(cache.current));
+      const missing = new Map<string,string>();
+      async function calculateRound(route: T) {
+        const key = roadRouteKey(route);
+        const cached = cache.current.get(key);
+        const saved = cached || route.road;
+        const locations = route.stops.map(stop => ({
+          id: stop.id, address: roadStopAddress(stop), location: stop.location,
+        }));
+        // A saved matrix also needs the legs between stops and the trip home.
+        const points = [{id: DEPOT_ID, location: undefined}, ...locations];
+        if (saved && points.every((from, i) => {
+          const to = points[(i + 1) % points.length];
+          return roadLegMinutes(saved, from.id, to.id, from.location || cached?.locations[from.id],
+            to.location || cached?.locations[to.id]) !== null;
+        })) return true;
+
+        setMessage("Rijtijden berekenen…");
+        const response = await fetch("/api/bakkerij-logistiek/route-times", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ stops: locations }), signal: controller.signal,
+        });
+        if (!response.ok) return false;
+        const data = await response.json();
+        if (controller.signal.aborted) return true;
+        const unresolved = new Set<string>(data.unresolved || []);
+        for (const stop of route.stops) {
+          if (unresolved.has(stop.id)) missing.set(stop.id, stop.label);
+          else missing.delete(stop.id);
+        }
+        const road = cleanRoad(data.road);
+        if (road) {
+          if (cache.current.size >= 40 && !cache.current.has(key)) cache.current.clear();
+          cache.current.set(key, road);
+          setCalculated(Object.fromEntries(cache.current));
+        }
+        return !data.retry;
+      }
+
+      const largeRound = current.some(route => route.stops.length > 40);
+      let pending = current.filter(route => route.stops.length > 0 && route.stops.length <= 40);
+      for (let attempt = 0; attempt < 2 && pending.length; attempt++) {
+        const failed: T[] = [];
+        for (const route of pending) {
+          try {
+            if (!await calculateRound(route)) failed.push(route);
+          } catch {
+            failed.push(route);
           }
-          await new Promise<void>(resolve => {
-            const timer = setTimeout(resolve, 1100);
-            controller.signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
-          });
+          if (controller.signal.aborted) return;
+          if (route !== pending[pending.length - 1]) await pause(1100);
           if (controller.signal.aborted) return;
         }
-        if (!controller.signal.aborted) setMessage(unresolved ? "Enkele adressen controleren · schattingen zichtbaar" : "");
-      } catch {
-        if (!controller.signal.aborted) setMessage("Rijtijden tijdelijk niet beschikbaar · schattingen zichtbaar");
+        pending = failed;
+        if (pending.length && !attempt) await pause(3000);
+        if (controller.signal.aborted) return;
       }
+      const labels = [...new Set(missing.values())];
+      const message = labels.length
+        ? `Afleveradres controleren · ${labels.slice(0, 2).join(", ")}${labels.length > 2 ? ` (+${labels.length-2})` : ""}`
+        : pending.length || largeRound ? "Rijtijden deels geschat" : "";
+      setMessage(message);
     }
     void calculate();
-    return () => controller.abort();
+    return () => { controller.abort(); clearTimeout(timer); wake?.(); };
   }, [signature, enabled]);
 
   const enriched = useMemo(() => routes.map(route => {

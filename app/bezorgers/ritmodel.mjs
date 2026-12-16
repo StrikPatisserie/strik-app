@@ -64,8 +64,8 @@ export function schedule(run,stats={},now=Date.now()) {
     const expected=dep+leg*minute;
     const eta=s.arr || (s.done?null:Math.max(expected,run.state.start?now:0));
     const dwell=typical(stats,'stop:'+s.place,s.serviceMinutes??5);
-    const row={...s,eta,travel:s.arr&&dep&&run.state.start?s.arr-dep:null,service:s.done&&s.arr?s.done-s.arr:null,
-      late:Boolean(s.limit&&eta&&eta>s.limit),source:stats[from+'>'+s.place]?.n>=3?'Gemeten ritten':'Schatting'};
+    const row={...s,eta,plannedTravel:leg,travel:s.arr&&dep&&run.state.start?s.arr-dep:null,service:s.done&&s.arr?s.done-s.arr:null,
+      late:Boolean(s.limit&&eta&&eta>s.limit),source:stats[from+'>'+s.place]?.n>=3?'Gemeten ritten':Number.isFinite(seconds)?'Wegroute':'Schatting'};
     previousId=s.id;from=s.place;dep=s.done || Math.max((eta||expected)+dwell*minute,run.state.start?now:0);
     return row;
   });
@@ -101,6 +101,10 @@ export function apply(run, event) {
     ensure(stopInfo(stop).address,'Vul in Dagstart eerst het afleveradres in.');
     event={...event,locationKey:stop.place,locationName:stopInfo(stop).name,address:stopInfo(stop).address};
     message='Kratten bij '+label+' · '+delivered.reduce((a,b)=>a+b,0)+' geleverd, '+returned.reduce((a,b)=>a+b,0)+' retour.';
+  } else if(kind==='note' && event.scope==='round') {
+    ensure(!s.returnedAt,'Deze ronde is al afgesloten.');
+    r.roundNote=String(event.note||'').trim().slice(0,200);
+    message=r.roundNote?'Ritopmerking opgeslagen.':'Ritopmerking verwijderd.';
   } else if(kind==='note') {
     ensure(stop && !stop.done,'Kies een openstaande stop.');
     const note=String(event.note||'').trim().slice(0,200);

@@ -5,13 +5,13 @@ export type Stop = {
 };
 export type Action = {
   id: string; kind: 'assign'|'note'|'start'|'arrive'|'leave'|'missed'|'add'|'first'|'crates'|'undo'|'return';
-  at: number; stop?: string; driver?: string; note?: string; popup?: boolean; place?: string;
+  at: number; stop?: string; driver?: string; note?: string; popup?: boolean; scope?: "round"; place?: string;
   title?: string; address?: string; target?: string; delivered?: Counts; returned?: Counts;
 };
 export type Event = Action & {name:string; actor:string; message:string; received:number};
 export type State = {driver:string; start:number; returnedAt?:number; stops:Stop[]};
 export type Run = {
-  id:string; bus:string; title:string; day:string; afterPrevious?:boolean; roadSeconds?:Record<string,number>; plannedStart:number; initial:Stop[];
+  id:string; bus:string; title:string; day:string; afterPrevious?:boolean; roundNote?:string; roadSeconds?:Record<string,number>; plannedStart:number; initial:Stop[];
   state:State; events:Event[]; rev:number; undo:null|{actor:string;id:string;state:State;message:string}
 };
 export type Driver = {id:string; full_name:string};

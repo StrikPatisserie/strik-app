@@ -160,3 +160,38 @@ test('a late route response is discarded after switching to another route',async
   assert.deepEqual(updates,['Rijtijden berekenen…']);
  }finally{global.fetch=original;}
 });
+
+test('bij een storing voor één adres blijven de overige rijtijden beschikbaar',async()=>{
+ const api=timesApi({resolveAddress:async address=>{
+   if(address==='Tijdelijke zoekfout')throw Error('timeout');
+   return loc(address);
+ }});
+ const response=await api.POST(timesRequest([{id:'ok',address:'Straat 1 Nijmegen'},{id:'later',address:'Tijdelijke zoekfout'}]));
+ const data=await response.json();
+ assert.equal(response.status,200);assert.equal(data.retry,true);
+ assert.deepEqual(data.unresolved,['later']);assert.equal(data.road.seconds[road.roadPair('__depot','ok')],600);
+});
+test('een postbus is geen bestemming voor een berekende autorit',async()=>{
+ const s=service();assert.equal(await s.resolveAddress('postbus 9011, 6500 GM NIJMEGEN'),null);
+});
+test('een tijdelijk mislukte ronde blokkeert de volgende ronde niet en krijgt een tweede poging',async()=>{
+ const effects=[],updates=[],calls=[];
+ const react={useEffect:fn=>effects.push(fn),useMemo:fn=>fn(),useRef:value=>({current:value}),useState:value=>[value,update=>updates.push(update)]};
+ const original=global.fetch;
+ const timer=global.setTimeout;
+ global.setTimeout=(fn,_ms)=>timer(fn,0);
+ global.fetch=async(_,options)=>{
+   const id=JSON.parse(options.body).stops[0].id;
+   calls.push(id);
+   return calls.length===1?new Response('',{status:503}):Response.json({road:matrix(['__depot',id]),unresolved:[]});
+ };
+ try{
+   const hook=load('app/bakkerij/logistiek/useRoadRouteTimes.ts',{'./roadRouting':road,react});
+   hook.useRoadRouteTimes(['a','b'].map(id=>({id,stops:[{id,label:id,detail:'Straat 1 Nijmegen'}]})),true);
+   effects[0]();const cleanup=effects[1]();
+   try{
+     for(let i=0;i<100 && updates.at(-1)!=='';i++)await new Promise(r=>timer(r,2));
+     assert.deepEqual(calls,['a','b','a']);assert.equal(updates.at(-1),'');
+   }finally{cleanup();}
+ }finally{global.fetch=original;global.setTimeout=timer;}
+});

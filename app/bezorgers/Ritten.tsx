@@ -1,9 +1,11 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 import {useEffect,useRef,useState} from 'react';
+import {useRouter} from 'next/navigation';
 import {busAPair,previousRound,scheduledRound} from './rondes';
 import {dateOf,depotReturn,duration,runStatus,schedule,shops,stopInfo,timeOf} from './ritmodel.mjs';
 import type {Action,Counts,Driver,Run,Stop} from './types';
+import DriverNoteEditor from './DriverNoteEditor';
 import KratForm from './KratForm';
 import RitMeter from './RitMeter';
 import {useRitten} from './useRitten';
@@ -13,9 +15,6 @@ type Props={day:string;office:boolean;planner:boolean;actor:string;name:string;p
 type Fields=Omit<Partial<Action>,'kind'>;
 type Submit=(kind:Action['kind'],fields?:Fields)=>Promise<boolean>;
 function Planning({run,drivers,submit,busy,group}:{run:Run;drivers:Driver[];submit:Submit;busy:boolean;group:Run[]}){
- const open=run.state.stops.filter(s=>!s.done);
- const [selected,setSelected]=useState(open[0]?.id||'');
- const stop=open.find(s=>s.id===selected)||open[0];
  const linked=group.length===2;
  const assigned=drivers.find(d=>d.id===run.state.driver)?.full_name || run.events.findLast(e=>e.kind==='start')?.name;
  return <><section className={styles.card}><h2>{linked?'Bezorger voor Bus A':run.title}</h2>
@@ -26,12 +25,9 @@ function Planning({run,drivers,submit,busy,group}:{run:Run;drivers:Driver[];subm
      <label>Bezorger<select aria-label="Bezorger" name="driver" required defaultValue={run.state.driver}><option value="">Kies een bezorger</option>{drivers.map(d=><option key={d.id} value={d.id}>{d.full_name||'Bezorger'}</option>)}</select></label>
      <button className={styles.primary} disabled={busy}>{linked?'Beide rondes toewijzen':'Rit toewijzen'}</button>
    </form>}</section>
-   {stop&&<details className={styles.card}><summary>Opmerking voor de bezorger</summary>
-   <label>Stop<select value={stop.id} onChange={e=>setSelected(e.target.value)}>{open.map((s,i)=><option key={s.id} value={s.id}>{i+1} · {stopInfo(s).name}</option>)}</select></label>
-   <form key={stop.id+'-'+(stop.noticeId||'')+'-'+(stop.note||'')} className={styles.form} onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void submit('note',{stop:stop.id,note:String(f.get('note')),popup:f.has('popup')});}}>
-    <label>Opmerking<input name="note" maxLength={200} defaultValue={stop.note??stop.custom?.note??''}/></label>
-    <label className={styles.check}><input name="popup" type="checkbox" defaultChecked={Boolean(stop.noticeId)}/>Toon als melding bij aankomst</label><button disabled={busy}>Opmerking opslaan</button>
-   </form></details>}</>;
+   {!run.state.returnedAt&&<details className={styles.card}><summary>Opmerking voor de bezorger</summary>
+     <DriverNoteEditor run={run} busy={busy} onSave={fields=>submit('note',fields)} />
+   </details>}</>;
 }
 
 export default function Ritten({day,office,planner,actor,name,previewRound}:Props){
@@ -47,7 +43,10 @@ export default function Ritten({day,office,planner,actor,name,previewRound}:Prop
  const group=groups.find(items=>selected && items.includes(selected))||groups[0]||[];
  const active=selected || (dispatch?group[0]:group.find(r=>!r.state.returnedAt && r.state.stops.length)||group.findLast(r=>r.state.returnedAt)) || group[0];
  const prev=active&&previousRound(runs,active);
- const now=day===dateOf()?Date.now():active?.plannedStart||0;
+ const router=useRouter();
+ const [clock,setClock]=useState(Date.now);
+ useEffect(()=>{const timer=setInterval(()=>setClock(Date.now()),15000);return ()=>clearInterval(timer);},[]);
+ const now=day===dateOf(clock)?clock:active?.plannedStart||0;
  const run=active&&scheduledRound(active,prev,data?.stats||{},now);
  const locked=Boolean(prev && !prev.state.returnedAt && !run?.state.start);
  const assignedName=data?.drivers.find(d=>d.id===run?.state.driver)?.full_name || run?.events.findLast(e=>e.kind==='start')?.name || '';
@@ -68,7 +67,7 @@ export default function Ritten({day,office,planner,actor,name,previewRound}:Prop
  function acknowledge(){if(notice&&!preview)localStorage.setItem(notice,'1');setConfirmed(notice);popup.current?.close();}
  const submit:Submit=async(kind,fields={})=>{
    if(!run || preview)return false;
-   const ok=await act(run,{kind,id:crypto.randomUUID(),at:Date.now(),stop:first?.id,...fields});
+   const ok=await act(run,{kind,stop:kind==='note'?undefined:first?.id,...fields});
    if(ok && kind==='return' && group[0]?.bus===run.bus && group[1]?.state.stops.length)selectRound(group[1].bus);
    if(ok){setOther('');setExtra(false);setFeedback(kind==='crates'?'Kratten geregistreerd op dit toestel.':office?'Opgeslagen.':'');}
    return ok;
@@ -83,7 +82,7 @@ export default function Ritten({day,office,planner,actor,name,previewRound}:Prop
   <p className={styles.kicker}>{displayDay}{!office?' · '+name:preview&&assignedName?' · '+assignedName:''}</p>
   <h1>{dispatch?'Bezorgritten':'Mijn route vandaag'}</h1>
   {planner&&!preview&&<div className={styles.links}>{office?<><a href={'/bakkerij/logistiek/dagstart?date='+day}>Dagstart</a><a href="/bakkerij/logistiek/kratten"><img src="/krat.svg" alt="" width="20" height="20"/>Kratten per adres</a></>:<a href="/bakkerij/logistiek/bezorgritten">Ritten toewijzen en volgen</a>}</div>}
-  {dispatch&&<label>Ritdatum<input type="date" value={day} onChange={e=>{if(e.target.value)location.assign('?dag='+e.target.value);}}/></label>}
+  {dispatch&&<label>Ritdatum<input type="date" value={day} onChange={e=>{if(e.target.value)router.push('?dag='+e.target.value);}}/></label>}
   {pending.length>0&&<p role="status" className={styles.status}>{pending.length} {pending.length===1?'registratie wacht':'registraties wachten'} op synchronisatie.</p>}
   {error&&<div role="alert" className={styles.status}>{error} <button onClick={()=>void sync()}>Opnieuw proberen</button>
   {blocked&&pending.length>0&&<button onClick={()=>{if(confirm('De eerste nog niet verwerkte registratie laten vervallen en de actuele rit ophalen?'))discard();}}>Registratie laten vervallen</button>}</div>}
@@ -102,6 +101,7 @@ export default function Ritten({day,office,planner,actor,name,previewRound}:Prop
   </div>}
   {dispatch?<Planning key={run.bus} run={run} group={group} drivers={data?.drivers||[]} submit={submit} busy={saving}/>:<>
   <RitMeter title={run.title} done={run.state.stops.length-open.length} total={run.state.stops.length} status={first?.arr?'Op locatie':runStatus(run)}/>
+  {run.roundNote&&<p className={styles.note}><strong>Opmerking voor deze ronde</strong><br/>{run.roundNote}</p>}
   {run.state.returnedAt?<section className={styles.card}><p className={styles.kicker}>Ronde afgerond</p><h2>Terug in Malden</h2><p>{shops.basis.address} · {timeOf(run.state.returnedAt)}</p>
     {group[0]?.bus===run.bus && group[1]&&<button onClick={()=>selectRound(group[1].bus)}>Bekijk ronde 2</button>}
   </section>:!run.state.stops.length?<section className={styles.card}><h2>Nog geen stops</h2><p>De adressen verschijnen zodra de planning deze ronde in Dagstart opslaat.</p></section>:
@@ -109,7 +109,8 @@ export default function Ritten({day,office,planner,actor,name,previewRound}:Prop
   <h2>{!run.state.start||!first?shops.basis.name:info.name}</h2>
   <p>{!run.state.start||!first?shops.basis.address:info.address}</p>
   {!run.state.start&&first&&<p>Eerste stop · {info.name}</p>}
-  {first&&(first.note??info.note)&&<p className={styles.note}>{first.note??info.note}</p>}
+  {first && info.note && info.note !== first.note && <p>{info.note}</p>}
+  {first?.note && <p className={styles.note}>{first.note}</p>}
   {locked&&<p>Ronde 2 begint na de terugkomst van ronde 1 in Malden.</p>}
   <button className={styles.primary} disabled={preview||blocked||locked} onClick={()=>void submit(!run.state.start?'start':!first?'return':first.arr?'leave':'arrive')}>{!run.state.start?'Vertrek uit Malden':!first?'Ik ben terug in Malden':first.arr?'Klaar en vertrekken':'Ik ben aangekomen'}</button>
   {run.state.start>0&&<div className={styles.links}>{first&&info.address&&crateButton(first)}{(!first||info.address)&&<a target="_blank" rel="noopener noreferrer" href={'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(first?info.address:shops.basis.address)}>Navigeren ↗</a>}</div>}</section>}
@@ -124,9 +125,9 @@ export default function Ritten({day,office,planner,actor,name,previewRound}:Prop
   </details>}</>}
   <details className={styles.card} open={dispatch||undefined}><summary>{dispatch?'Stops en tijden':'Mijn stops'}</summary>
   <article className={styles.depot}><strong>Vertrek · Bakkerij Malden</strong><p>{shops.basis.address}</p><p>{run.state.start?'Vertrokken '+timeOf(run.state.start):prev?'Na terugkomst van ronde 1':'Gepland '+timeOf(run.plannedStart)}</p></article>
-  {schedule(run,data?.stats||{},now).map((s:Stop & {eta:number;travel:number|null;service:number|null},i:number)=><article className={styles.balance} key={s.id}>
+  {schedule(run,data?.stats||{},now).map((s:Stop & {eta:number;travel:number|null;plannedTravel:number;source:string;service:number|null},i:number)=><article className={styles.balance} key={s.id}>
    <strong>{s.done?'✓':i+1+'.'} {stopInfo(s).name}</strong><p>{stopInfo(s).address}</p>
-   <p>{s.done?'Vertrokken '+timeOf(s.done):s.arr?'Aangekomen '+timeOf(s.arr):'Verwacht '+timeOf(s.eta)}{s.done&&s.arr?' · aankomst '+timeOf(s.arr):''}{s.travel!=null?' · reistijd '+duration(s.travel):''}</p>
+   <p>{s.done?'Vertrokken '+timeOf(s.done):s.arr?'Aangekomen '+timeOf(s.arr):'Verwacht '+timeOf(s.eta)}{s.done&&s.arr?' · aankomst '+timeOf(s.arr):''}{s.travel!=null?' · reistijd '+duration(s.travel):' · '+s.plannedTravel+' min rijden'+(s.source==='Schatting'?' (schatting)':'')}</p>
    {s.changed&&<span className={styles.tag}>{s.changed}</span>}{s.note&&<p>{s.noticeId?'Melding bij aankomst · ':''}{s.note}</p>}
    {!dispatch && stopInfo(s).address&&crateButton(s)}</article>)}
   {!run.state.stops.length&&<p>Nog geen afleveradressen opgeslagen in Dagstart.</p>}

@@ -1,0 +1,10 @@
+.editor, .editor form, .editor label {display:grid; gap:.4rem; min-width:0}
+.editor {padding:.75rem; background:#fffefa; color:#293d31; border:1px solid #c3d3bc; border-radius:.6rem; font-size:.88rem}
+.editor label {font-weight:650}
+.editor select, .editor textarea {box-sizing:border-box; width:100%; min-width:0; max-width:100%; border:1px solid #aebdae; border-radius:.4rem; padding:.45rem; color:inherit; background:white; font:inherit}
+.editor textarea {resize:vertical}
+.editor label.check {display:flex; align-items:center; gap:.55rem; font-weight:500}
+.editor .check input {width:1.15rem; min-height:1.15rem}
+.editor button {justify-self:start; min-height:36px; border-radius:.5rem; padding:.4rem .8rem; background:#294836; color:white; font-weight:650; cursor:pointer}
+.editor :disabled {opacity:.6}
+.editor [role=status] {color:#35563b}

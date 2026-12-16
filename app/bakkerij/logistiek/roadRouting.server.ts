@@ -33,6 +33,7 @@ export async function lookupAddress(id: string): Promise<AddressLocation> {
 }
 export async function resolveAddress(query: string) {
     // Never resolve a company name or a generic town to a guessed address.
+    if (/\bpostbus\b/i.test(query)) return null;
     const postcode = query.match(/\b\d{4}\s?[a-z]{2}\b/i)?.[0].replace(/\s/g, "").toUpperCase();
     const street = query.replace(/\b\d{4}\s?[a-z]{2}\b/gi, " ");
     const house = street.match(/\b\d{1,5}[a-z]?\b/i)?.[0];

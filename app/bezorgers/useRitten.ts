@@ -14,7 +14,7 @@ async function request(url:string,entry?:Pending){
   return data;
 }
 
-export function useRitten(day:string,office:boolean,actor:string,name:string){
+export function useRitten(day:string,office:boolean,actor="",name=""){
  const out='strik-bezorg:v1:'+actor+':uitgaand',key='strik-bezorg:v1:'+actor+':'+day, path='/api/bezorgritten?dag='+day+(office?'&view=planning':'');
  const [data,setData]=useState<Snapshot|null>(null),[pending,setPending]=useState<Pending[]>([]),[error,setError]=useState(''),[blocked,setBlocked]=useState(false),[saving,setSaving]=useState(false);
  const busy=useRef(false),alive=useRef(true);
@@ -57,7 +57,8 @@ export function useRitten(day:string,office:boolean,actor:string,name:string){
    if(day!==p.day||run.bus!==p.bus||run.events.some(e=>e.id===p.event.id))return run;
    try{return apply(run,{...p.event,actor,name}) as Run;}catch{return run;}
  },original));
- async function act(run:Run,event:Action){
+ async function act(run:Run,fields:Omit<Action,'id'|'at'>){
+   const event:Action={...fields,id:crypto.randomUUID(),at:Date.now()};
    const roundVersions=event.kind==='assign'?Object.fromEntries(busAPair(runs).map(r=>[r.bus,r.rev])):undefined;
    const entry={day,roundVersions,bus:run.bus,rev:run.rev,driveRev:drivingRevision(run),event,destination:run.state.stops.find(s=>s.id===event.stop)?.place};
    if(office){

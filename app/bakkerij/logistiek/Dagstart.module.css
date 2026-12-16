@@ -19,7 +19,6 @@
 .requestContent { padding-top: 5px; }
 .dayOverview {
   min-width: 0;
-  overflow: hidden;
   border: 1px solid #c3cdbd;
   border-radius: 14px;
   background: #fffefa;
@@ -84,6 +83,8 @@
   border-top: 1px solid #dfe4d9;
   background: #f4f6ef;
 }
+.metricGrid { border-radius: 0 0 13px 13px; overflow: hidden; }
+.noteToggle { color: #35563b; min-height: 28px; font-size: 12px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .metricCell { min-width: 0; padding: 8px 12px; border-left: 1px solid #dfe4d9; }
 .metricCell:first-child { border-left: 0; }
 .metricCell[data-banket] { grid-column: 1 / -1; border-top: 1px solid #dfe4d9; border-left: 0; }

@@ -26,16 +26,24 @@ export async function POST(request: Request) {
     if (!depot) throw Error("Het vertrekadres kon niet worden herkend.");
     const locations: Record<string, AddressLocation> = { [DEPOT_ID]: depot };
     const unresolved: string[] = [];
+    let retry = false;
     // Resolve complete addresses only. A missing address keeps its labelled estimate.
     for (let offset = 0; offset < stops.length; offset += 4) {
       await Promise.all(stops.slice(offset, offset + 4).map(async (stop: { id: string; address: string; location?: AddressLocation }) => {
-        const location = stop.location || await resolveAddress(stop.address);
+        let location = stop.location;
+        if (!location) {
+          try {
+            location = await resolveAddress(stop.address) || undefined;
+          } catch {
+            retry = true;
+          }
+        }
         if (location) locations[stop.id] = location;
         else unresolved.push(stop.id);
       }));
     }
     const road = Object.keys(locations).length > 1 ? await roadMatrix(locations) : undefined;
-    return Response.json({ road, unresolved }, { headers: roadHeaders });
+    return Response.json({ road, unresolved, retry }, { headers: roadHeaders });
   } catch (error) {
     return Response.json({ message: error instanceof Error ? error.message : "Rijtijden zijn tijdelijk niet beschikbaar." }, { status: 503, headers: roadHeaders });
   }

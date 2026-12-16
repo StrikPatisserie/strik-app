@@ -16,6 +16,7 @@ import { routePrintPaginationScript } from "./routePrintPagination";
 import { photoPrintEditorScript } from "./photoPrintEditor";
 import { photoPrintStudioStyles } from "./photoPrintStudioStyles";
 import { isInternalShopCustomer, normalizeReceiptDelivery } from "./receiptDelivery";
+const DagstartDriverNotes = dynamic(() => import("../../bezorgers/DagstartDriverNotes"));
 const BusinessDeliveries = dynamic(() => import("./BusinessDeliveries"));
 const OliebollenDistribution = dynamic(() => import("./OliebollenDistribution"));
 import styles from "./Dagstart.module.css";
@@ -7102,7 +7103,11 @@ function buildRouteTiming(route: RouteRound, departureMinute: number): RouteTimi
     const nextPoint = routePointForStop(stop);
     const roadMinutes=roadLegMinutes(route.road,previousStop?.id||DEPOT_ID,stop.id,previousStop?.location,stop.location);
     const estimate=estimatedTravelMinutes(currentPoint,nextPoint);
-    const travelMinutes = roadMinutes ?? (stop.location&&stop.location.id!==previousStop?.location?.id?Math.max(4,estimate):estimate);
+    const address = roadStopAddress(stop).trim().toLowerCase();
+    const sameAddress = previousStop && (stop.location && previousStop.location
+      ? stop.location.id === previousStop.location.id
+      : /\d/.test(address) && address === roadStopAddress(previousStop).trim().toLowerCase());
+    const travelMinutes = roadMinutes ?? (sameAddress ? 0 : Math.max(4, estimate));
     // Delivery windows remain visible, but never insert waiting into route times.
     const arrivalMinute = currentMinute + travelMinutes;
     const currentShopVisitKey = shopVisitKey(stop);
@@ -10004,9 +10009,6 @@ export default function BakkerijLogistiekDashboard({initialDate}:{initialDate?:s
     () => buildStats(operationalPlan, productionTotals),
     [operationalPlan, productionTotals]
   );
-  const routeHistoryDays = useMemo(() => buildRouteHistoryModel(routeLearning?.history || [], operationalPlan.date,
-    logisticsReceiptSummaries.filter(isRouteDelivery).map(receipt => routeLearningKeyForReceipt(receipt)), loadProfile).days,
-    [routeLearning, operationalPlan.date, logisticsReceiptSummaries, loadProfile]);
   const automaticRouteRounds = useMemo(
     () =>
       buildRouteRounds(
@@ -11998,7 +12000,6 @@ export default function BakkerijLogistiekDashboard({initialDate}:{initialDate?:s
             routePrintBlockedReason={getRoutePrintBlockedReason(batchLoadState, isImporting, loadedBatchDate === selectedPlan.date)}
             routeRounds={routeRounds}
             roadTimingMessage={roadTimingMessage}
-            routeHistoryDays={routeHistoryDays}
             routeSaveMessage={routeSaveMessage}
             routeSaveState={routeSaveState}
             routesEdited={routesEdited}
@@ -12884,7 +12885,6 @@ function RoutesPanel({
   routePrintBlockedReason,
   routeRounds,
   roadTimingMessage,
-  routeHistoryDays,
   routeSaveMessage,
   routeSaveState,
   routesEdited,
@@ -12909,12 +12909,12 @@ function RoutesPanel({
   routePrintBlockedReason: string;
   routeRounds: RouteRound[];
   roadTimingMessage: string;
-  routeHistoryDays: number;
   routeSaveMessage: string;
   routeSaveState: RouteSaveState;
   routesEdited: boolean;
   selectedPlan: DayPlan;
 }>) {
+  const [noteRound, setNoteRound] = useState("");
   const [addingRouteId,setAddingRouteId]=useState("");
   const [dragging, setDragging] = useState<RouteDragState | null>(null);
   const [dropIndicator, setDropIndicator] =
@@ -13079,13 +13079,6 @@ function RoutesPanel({
           </span>
         )}
       </div>
-
-      {routeHistoryDays >= 3 && dayOfWeekForDate(selectedPlan.date) >= 1 && (
-        <details className="text-xs text-[#536c53]">
-          <summary className="w-fit cursor-pointer">Routegeheugen · {routeHistoryDays} eerdere {isSaturdayDate(selectedPlan.date) ? "zaterdagen" : "vergelijkbare dagen"}</summary>
-          <p className="mt-1 max-w-2xl">Het ochtendvoorstel vergelijkt afzonderlijke dagen, met voorrang voor dezelfde weekdag. Zaterdag gebruikt alleen eerdere zaterdagen en heeft 06:30 als vertrekdoel. De bonnen, hoeveelheden en levertijden van deze dag bepalen wat past. Jullie opgeslagen indeling blijft staan; definitief opslaan leert de volgende dagen bij.</p>
-        </details>
-      )}
 
       {acquisitionCampaign && isAcquisitionCampaignDate(selectedPlan.date, acquisitionCampaign) && (
         <section className="overflow-hidden rounded-xl border border-[#edc7a8] bg-[#fffaf2]">
@@ -13289,6 +13282,14 @@ function RoutesPanel({
                         </button>
                       )}
                     </div>
+                    {route.stops.length > 0 && <div className="mt-1">
+                      <button type="button" className={styles.noteToggle}
+                        aria-expanded={noteRound === route.id} aria-label={`Opmerking voor bezorger · ${group.vehicle} · ${route.title}`}
+                        onClick={() => setNoteRound(noteRound === route.id ? "" : route.id)}>
+                        Opmerking voor bezorger
+                      </button>
+                      {noteRound === route.id && <DagstartDriverNotes key={selectedPlan.date + route.id} day={selectedPlan.date} bus={route.id} />}
+                    </div>}
                     <ol className="mt-2 grid min-h-12 gap-1">
                       {route.stops.length === 0 && (
                         <li className="relative border border-dashed border-white/90 bg-white/70 px-2 py-2 text-xs font-black tracking-normal text-[#8b8278]">

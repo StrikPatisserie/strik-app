@@ -51,3 +51,19 @@ test('vertrek, terugkomst en vervolgronde in Malden hebben eigen tijden en de la
   assert.equal(observations([first])['ziek>basis'].minutes,12);
   assert.throws(()=>action(first,'return',30),/afgesloten/);
 });
+
+test('een rondemelding en een stopmelding zijn afzonderlijk te wijzigen en te wissen',()=>{
+  let run=round('bus-C-1','ziek','sam');
+  const note=(id,fields)=>{run=apply(run,{id,kind:'note',at:start,actor:'planning',name:'Planning',...fields});};
+  note('round-1',{scope:'round',note:'Neem de koelbox mee.'});
+  note('stop-1',{stop:'winkel',note:'Bel bij de zijdeur.',popup:true});
+  assert.equal(run.roundNote,'Neem de koelbox mee.');
+  assert.equal(run.state.stops[0].note,'Bel bij de zijdeur.');
+  assert.equal(run.state.stops[0].noticeId,'stop-1');
+  run=action(run,'start',1);
+  note('round-2',{scope:'round',note:''});
+  assert.equal(run.roundNote,'');
+  assert.equal(run.state.stops[0].note,'Bel bij de zijdeur.');
+  note('stop-2',{stop:'winkel',note:''});
+  assert.equal(run.state.stops[0].noticeId,null);
+});

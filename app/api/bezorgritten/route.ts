@@ -108,7 +108,7 @@ export async function POST(request:Request){
       if(e.kind==='undo' && run.state.returnedAt && pair[0]===run && pair[1]?.state.start)
         return fail('Ronde 2 is al gestart.',422);
       const stop=run.state.stops.find(s=>s.id===e.stop);
-      if(e.kind==='crates' && (!stop || input.destination!==stop.place))return fail('Het adres is veranderd. Open de stop opnieuw.',409);
+      if((e.kind==='crates' || (e.kind==='note' && e.scope!=='round')) && (!stop || input.destination!==stop.place))return fail('Het adres is veranderd. Open de stop opnieuw.',409);
       if(input.rev!==run.rev && e.kind!=='crates' && (office || input.driveRev!==drivingRevision(run)))return fail('De rit is gewijzigd. Bekijk de actuele rit.',409);
       let driverName='';
       if(e.kind==='assign'){
@@ -119,7 +119,7 @@ export async function POST(request:Request){
       }
       const action={id:e.id,kind:e.kind,at:office?Date.now():e.at,actor:profile.id,name:profile.full_name||'Bezorger',received:Date.now(),
         driver:e.driver,driverName,wholeBus:Boolean(group),stop:e.stop,target:e.target,place:e.place,title:e.title,address:e.address,
-        note:typeof e.note==='string'?e.note.slice(0,200):'',popup:e.popup===true,delivered:e.delivered,returned:e.returned};
+        note:typeof e.note==='string'?e.note.slice(0,200):'',scope:e.kind==='note' && e.scope==='round'?'round':undefined,popup:e.popup===true,delivered:e.delivered,returned:e.returned};
       if(group){
         const rounds=group.map(r=>apply(r,action));
         const {error}=await db.rpc('bezorg_bus_toewijzen',{p_dag:day,p_rondes:rounds as unknown as Json});
