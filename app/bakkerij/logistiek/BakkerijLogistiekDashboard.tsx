@@ -5007,6 +5007,10 @@ function createBusRoutePrintHtml(input: {
       const routeSectionsHtml = pageRoutes
         .map((route) => {
           const routeTiming = routeTimings.get(route.id);
+          const previous = printableRoutes[pageIndex - 1];
+          const departure = previous && /^na (?:ronde \d+|vorige ronde)$/i.test(route.departure)
+            ? `na ${previous.title.toLowerCase()}`
+            : route.departure;
           const rowsHtml = route.stops
             .map((stop, index) => {
               const detailParts = routePrintTimeParts(stop);
@@ -5060,7 +5064,7 @@ function createBusRoutePrintHtml(input: {
               <div class="route-title">
                 <div>
                   <h2>${escapeHtml(route.title)}</h2>
-                  <p>${escapeHtml(route.departure)} · ${escapeHtml(route.badge)} · ${route.stops.length} stops${
+                  <p>${escapeHtml(departure)} · ${escapeHtml(route.badge)} · ${route.stops.length} stops${
                     routeTiming
                       ? ` · richtlijn ${formatClockMinute(
                           routeTiming.departureMinute
@@ -9056,64 +9060,39 @@ function routeRoundsForPersistence(routeRounds: RouteRound[]) {
   return routeRounds.filter(shouldShowRouteRound);
 }
 
-function busIdFromRouteVehicle(vehicle: string): BusId | "" {
-  const match = vehicle.match(/\bbus\s+([ab])\b/i);
-
-  return match ? (match[1].toUpperCase() as BusId) : "";
+function numberIntermediateRounds(routes: RouteRound[], vehicle: string) {
+  let number = 0;
+  return routes.map(route => {
+    if (route.vehicle !== vehicle || !isUserAddedRouteRound(route) || !/^Tussenronde(?: \d+)?$/.test(route.title)) return route;
+    const title = `Tussenronde ${++number}`;
+    return route.title === title ? route : { ...route, title };
+  });
 }
 
-function routeToneForRoundNumber(roundNumber: number, fallbackTone: string) {
-  if (roundNumber <= 1) return fallbackTone;
-  if (roundNumber >= 3) return "border-[#b8ddea] bg-[#eefaff]";
-
-  return "border-[#efc7b8] bg-[#fff3ed]";
-}
-
-function addRouteRoundForVehicle(
+function addRouteRoundAfter(
   routeRounds: RouteRound[],
-  vehicle: string,
+  afterRouteId: string,
   loadProfile: DayLoadProfile
 ) {
-  const busId = busIdFromRouteVehicle(vehicle);
-  const primaryRoute =
-    routeRounds.find(
-      (route) => route.vehicle === vehicle && isPrimaryRouteRound(route)
-    ) || routeRounds.find((route) => route.vehicle === vehicle);
-  if (!busId || !primaryRoute) return routeRounds;
+  const index = routeRounds.findIndex(route => route.id === afterRouteId);
+  if (index < 0) return routeRounds;
+  const anchor = routeRounds[index];
+  const laterRound = routeRounds.slice(index + 1).some(route => route.vehicle === anchor.vehicle && shouldShowRouteRound(route));
+  const busRounds = routeRounds.filter(route => route.vehicle === anchor.vehicle && shouldShowRouteRound(route));
+  const nextNumber = Math.max(1, ...busRounds.map(routeRoundNumber)) + 1;
+  const bus = /^Bus ([A-Z])\b/i.exec(anchor.vehicle)?.[1].toUpperCase();
+  const idPrefix = bus ? `bus-${bus}` : "route";
+  const added = refreshRouteRoundAfterManualMove({
+    ...anchor,
+    id: `${idPrefix}-extra-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+    title: laterRound ? "Tussenronde" : `Ronde ${nextNumber}`,
+    departure: "na vorige ronde",
+    stops: [],
+    road: undefined,
+  }, loadProfile);
 
-  const visibleRouteNumbers = routeRounds
-    .filter((route) => route.vehicle === vehicle && shouldShowRouteRound(route))
-    .map(routeRoundNumber);
-  const nextRoundNumber = Math.max(1, ...visibleRouteNumbers) + 1;
-  const hiddenSameNumberRoute = routeRounds.find(
-    (route) =>
-      route.vehicle === vehicle &&
-      routeRoundNumber(route) === nextRoundNumber &&
-      !shouldShowRouteRound(route)
-  );
-  const routeId = `bus-${busId}-${nextRoundNumber}-extra-${Date.now()}`;
-  const routeToAdd = {
-    ...refreshRouteRoundAfterManualMove(
-      {
-        ...(hiddenSameNumberRoute || primaryRoute),
-        id: routeId,
-        title: `Ronde ${nextRoundNumber}`,
-        vehicle,
-        departure: `na ronde ${nextRoundNumber - 1}`,
-        tone: routeToneForRoundNumber(nextRoundNumber, primaryRoute.tone),
-        stops: [],
-        reason: "",
-        load: routeLoadLineForStops([]),
-      },
-      loadProfile
-    ),
-    reason: "Handmatig toegevoegde ronde; sleep stops hierheen.",
-  };
-
-  return [
-    ...routeRounds.filter((route) => route !== hiddenSameNumberRoute),
-    routeToAdd,
-  ];
+  const routes = [...routeRounds.slice(0, index + 1), added, ...routeRounds.slice(index + 1)];
+  return laterRound ? numberIntermediateRounds(routes, anchor.vehicle) : routes;
 }
 
 function deleteRouteRoundFromRounds(
@@ -9128,20 +9107,21 @@ function deleteRouteRoundFromRounds(
     (route) =>
       route.vehicle === routeToDelete.vehicle && isPrimaryRouteRound(route)
   );
-  if (!primaryRoute || primaryRoute.id === routeToDelete.id) return routeRounds;
+  const destination = primaryRoute || routeRounds.find(route => route.vehicle === routeToDelete.vehicle);
+  if (!destination || destination.id === routeToDelete.id) return routeRounds;
 
   const nextRoutes = routeRounds
     .filter((route) => route.id !== routeToDelete.id)
     .map((route) => ({
       ...route,
       stops:
-        route.id === primaryRoute.id
+        route.id === destination.id
           ? [...route.stops, ...routeToDelete.stops]
           : [...route.stops],
     }))
     .map((route) => refreshRouteRoundAfterManualMove(route, loadProfile));
 
-  return compactEmptyRouteRounds(nextRoutes);
+  return numberIntermediateRounds(compactEmptyRouteRounds(nextRoutes), routeToDelete.vehicle);
 }
 
 function cloneRouteRounds(routeRounds: RouteRound[]): RouteRound[] {
@@ -10539,9 +10519,9 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
     void saveRouteDraft(nextRoutes, false);
   }
 
-  function addRouteRound(vehicle: string) {
+  function addRouteRound(afterRouteId: string) {
     const currentRoutes = routeRounds;
-    const nextRoutes = addRouteRoundForVehicle(currentRoutes, vehicle, loadProfile);
+    const nextRoutes = addRouteRoundAfter(currentRoutes, afterRouteId, loadProfile);
     if (nextRoutes === currentRoutes) return;
 
     setManualRouteRounds(nextRoutes);
@@ -12796,7 +12776,7 @@ function RoutesPanel({
   deletedRouteStopLabel: string;
   onAcquisitionAdd: (suggestion: AcquisitionSuggestion) => Promise<void>;
   onPlannedDepartureChange: (bus: BusId, value: string) => void;
-  onRouteAdd: (vehicle: string) => void;
+  onRouteAdd: (afterRouteId: string) => void;
   onRouteDelete: (routeId: string) => void;
   onRouteStopAdd: (routeId: string, label: string, detail: string, smart?:SmartStopInsertion) => boolean|void;
   onRouteStopDelete: (routeId: string, stopId: string) => void;
@@ -13045,7 +13025,6 @@ function RoutesPanel({
           ).length;
           const deliveryRoundCount = group.routes.filter(route => route.stops.length > 0 && !isPackagingOnlyRound(route)).length;
           const packagingRoundCount = group.routes.filter(isPackagingOnlyRound).length;
-          const isSchoolRoute = group.vehicle === specialSchoolDeliveryVehicle;
           const busId = busIdFromVehicleName(group.vehicle);
           const departureOverride = busId ? plannedBusDepartures[busId] : "";
           const routeTimings = routeTimingsByVehicle.get(group.vehicle)!;
@@ -13068,30 +13047,17 @@ function RoutesPanel({
                   </p>
                   <BusDriverPicker vehicle={group.vehicle} routes={group.routes} disabled={Boolean(routePrintBlockedReason)} />
                 </div>
-                <div className={styles.busActions}>
-                  {!isSchoolRoute && (
-                    <button
-                      type="button"
-                      aria-label={`Ronde toevoegen aan ${group.vehicle}`}
-                      title="Ronde toevoegen"
-                      onClick={() => onRouteAdd(group.vehicle)}
-                      className={styles.busAction}
-                    >
-                      +
-                    </button>
-                  )}
-                  <RoutePrintButton
-                    disabled={Boolean(routePrintBlockedReason) || printableRouteCount === 0}
-                    label={`Route printen voor ${group.vehicle}`}
-                    onClick={() =>
-                      openBusRouteSheet(
-                        selectedPlan,
-                        group,
-                        departureOverride
-                      )
-                    }
-                  />
-                </div>
+                <RoutePrintButton
+                  disabled={Boolean(routePrintBlockedReason) || printableRouteCount === 0}
+                  label={`Route printen voor ${group.vehicle}`}
+                  onClick={() =>
+                    openBusRouteSheet(
+                      selectedPlan,
+                      group,
+                      departureOverride
+                    )
+                  }
+                />
               </header>
               <div className="grid gap-2 p-2">
                 {group.routes.map((route) => {
@@ -13317,6 +13283,16 @@ function RoutesPanel({
                         +
                       </span>
                       Adres toevoegen
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.addRound}
+                      aria-label={`Ronde toevoegen na ${route.title} · ${group.vehicle}`}
+                      title={`Ronde toevoegen na ${route.title}`}
+                      disabled={Boolean(routePrintBlockedReason)}
+                      onClick={() => onRouteAdd(route.id)}
+                    >
+                      <span aria-hidden="true">+</span>
                     </button>
                     </section>
                   );

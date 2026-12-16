@@ -237,7 +237,6 @@
 }
 .driverDialog p, .driverDialog [role="alert"] { margin-top: 8px; font-size: 13px; }
 .driverDialog [role="alert"] { color: #983d2c; }
-.busActions { display: flex; align-items: center; gap: 4px; }
 .busAction {
   display: grid;
   place-items: center;
@@ -257,6 +256,30 @@
   background: color-mix(in srgb, var(--bus-accent) 10%, white);
   border-color: color-mix(in srgb, var(--bus-accent) 48%, white);
 }
+.addRound {
+  display: grid;
+  place-items: center;
+  margin: 3px auto -4px;
+  min-width: 44px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.addRound span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid #879d88;
+  border-radius: 50%;
+  color: #273e31;
+  background: #fffefa;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1;
+}
+.addRound:hover:enabled span { background: #273e31; color: #fffefa; }
+.addRound:focus-visible { outline: 2px solid #456248; border-radius: 8px; }
+.addRound:disabled { opacity: .48; cursor: not-allowed; }
 .busMarker {
   color: #27372c;
   border-color: color-mix(in srgb, var(--bus-accent) 72%, #aeb8a9);
@@ -378,6 +401,7 @@
 @media (pointer: coarse) {
   .metricDetails summary, .batchWarning summary { min-height: 44px; min-width: 44px; }
   .busAction { width: 44px; height: 44px; }
+  .addRound { min-height: 44px; }
   .driverTrigger, .driverDialog button { min-height: 44px; }
   .dayButton, .calendarButton, .routeAction, .viewTab, .undoButton { min-height: 44px; }
   .calendarButton, .routeAction { width: 44px; }

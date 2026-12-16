@@ -69,7 +69,8 @@ export function pairedPlan(runs:Run[]):Run[] {
   const inherit=(run:Run,other:Run)=>assignedDriverId(run) || !assignedDriverId(other) ? run :
     {...run,state:{...run.state,driver:other.state.driver,planningDriver:other.state.planningDriver}};
   const rounds=[inherit(a,b),inherit(b,a)];
-  return runs.flatMap(r=>r===sample?rounds:pair.includes(r)?[]:[r]);
+  if(first && second)return runs.map(r=>r===first?rounds[0]:r===second?rounds[1]:r);
+  return runs.flatMap(r=>r===sample?rounds:[r]);
 }
 
 export function previousRound(runs:Run[],run:Run) {

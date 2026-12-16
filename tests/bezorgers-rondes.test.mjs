@@ -106,3 +106,10 @@ test('de namenlijst combineert bezorgersaccounts met plannamen en accepteert all
   assert.deepEqual(driverChoices([account],[named,named,{...named,id:'real-account-id',full_name:'Onbekend'},{...named,id:'plannaam:a',full_name:'naam a'}]),[account,named]);
   assert.deepEqual(driverChoices([],null),[]);
 });
+
+test('een tussenronde van Bus A houdt de geplande plek bij het koppelen van de vaste rondes',()=>{
+ const first=round('bus-A-1','hey','ton'), extra=round('bus-A-extra-123','lent','jaap'), second=round('bus-A-2','daal');
+ const ordered=pairedPlan([first,extra,second]);
+ assert.deepEqual(ordered.map(r=>r.bus), [first.bus,extra.bus,second.bus]);
+ assert.deepEqual(ordered.map(r=>r.state.driver), ['ton','jaap','ton']);
+});

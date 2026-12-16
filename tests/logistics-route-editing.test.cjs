@@ -10,7 +10,7 @@ function load(file, imports = {}, expose = '') {
  return exports;
 }
 const {createRouteSaveQueue}=load('app/bakkerij/logistiek/routeSaveQueue.ts');
-const dashboard=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',{'./roadRouting':load('app/bakkerij/logistiek/roadRouting.ts'),'./routeHistory':load('app/bakkerij/logistiek/routeHistory.ts')},'exports.plan=buildRouteRounds;exports.move=moveRouteStopInRounds;exports.reconcile=reconcileRouteDraftRounds;exports.serialize=serializeRouteRounds;exports.shops=shopRouteMeta;exports.group=groupShopStops;exports.packaging=shopEmballageStop;');
+const dashboard=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',{'./roadRouting':load('app/bakkerij/logistiek/roadRouting.ts'),'./routeHistory':load('app/bakkerij/logistiek/routeHistory.ts')},'exports.add=addRouteRoundAfter;exports.remove=deleteRouteRoundFromRounds;exports.plan=buildRouteRounds;exports.move=moveRouteStopInRounds;exports.reconcile=reconcileRouteDraftRounds;exports.serialize=serializeRouteRounds;exports.shops=shopRouteMeta;exports.group=groupShopStops;exports.packaging=shopEmballageStop;');
 const plain=value=>JSON.parse(JSON.stringify(value));
 const gate=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',{},'exports.future=futurePlanGateMessage;').future;
 test('future delivery routes remain visible before daily receipts arrive, only for their own date',()=>{
@@ -247,4 +247,30 @@ test('final saves retain validated order-volume context for future comparable mo
  assert.deepEqual(plain(h.observations[0].load),volume);
  await h.post({date:'2026-11-26',routes:automatic,learn:true,load:{...volume,largeReceipts:-1}});
  assert.equal(h.observations[1].load,undefined);
+});
+
+test('the plus inserts an empty round directly after the chosen round of the same vehicle', () => {
+ const first = round('bus-B-1', [arend]);
+ const second = {...round('bus-B-2', [lent]), title:'Ronde 2'};
+ const c = {...round('bus-C-special', [{...arend, id:'praktijk', sourceId:'receipt:praktijk'}]), vehicle:'Bus C', title:'Vlaaienroute'};
+ const original = [first, c, second];
+ const added = dashboard.add(original, first.id, profile);
+ const middle = added[1];
+ assert.deepEqual(plain(added.map(r => r.title)), ['Ronde 1','Tussenronde 1','Vlaaienroute','Ronde 2']);
+ assert.deepEqual(plain(middle.stops), []);
+ assert.equal(middle.vehicle, 'Bus B');
+ assert.equal(added[0], first);
+ assert.equal(added[3], second);
+ const repeated = dashboard.add(added, first.id, profile);
+ assert.deepEqual(plain(repeated.filter(r => r.vehicle === 'Bus B').map(r => r.title)), ['Ronde 1','Tussenronde 1','Tussenronde 2','Ronde 2']);
+ assert.equal(repeated[2].id, middle.id);
+ const restored = dashboard.reconcile({routes:dashboard.serialize(repeated)}, original, profile);
+ assert.deepEqual(plain(restored.map(r=>r.id)), plain(repeated.map(r=>r.id)));
+ const removed = dashboard.remove(restored, repeated[1].id, profile);
+ assert.deepEqual(plain(removed.map(r=>r.title)), plain(added.map(r=>r.title)));
+ assert.equal(dashboard.add(added, second.id, profile).at(-1).title, 'Ronde 3');
+ const extraBus = dashboard.add(original, c.id, profile);
+ assert.equal(extraBus[2].vehicle, 'Bus C');
+ assert.equal(extraBus[2].title, 'Ronde 2');
+ assert.equal(dashboard.remove(extraBus, extraBus[2].id, profile).length, original.length);
 });
