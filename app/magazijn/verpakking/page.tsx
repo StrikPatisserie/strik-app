@@ -1,6 +1,5 @@
-import hotspotData from "../../../public/magazijn/verpakking/strik-magazijn-hotspots.json";
-import MagazijnVerpakkingClient from "./MagazijnVerpakkingClient";
+import {redirect} from "next/navigation";
 
 export default function MagazijnVerpakkingPage() {
-  return <MagazijnVerpakkingClient data={hotspotData} />;
+  redirect("/bakkerij/logistiek/dagstart?havelaar=1");
 }

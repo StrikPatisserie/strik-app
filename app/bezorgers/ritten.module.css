@@ -14,9 +14,9 @@
   flex: none;
   width: 44px;
   min-height: 44px;
-  padding: 6px;
+  padding: 1px;
   border-radius: 50%;
-  background: #edf2e8;
+  background: #fffefa;
 }
 .page .crateButton:hover { background: #dce8d7; }
 .stopHeading, .overviewHeader { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
@@ -36,3 +36,5 @@
 .overview input { width: 100%; padding: .65rem .8rem; font-size: 1rem; border: 1px solid #aebdae; border-radius: .6rem; }
 .crateHistory { border-top: 1px solid #c3d3bc; }
 .crateHistory summary { padding: .8rem 0; cursor: pointer; font-weight: 700; }
+
+.crateButton img { mix-blend-mode: multiply; border-radius: 50%; }

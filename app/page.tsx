@@ -37,7 +37,7 @@ const baseSections = [
   {
     href: "/bakkerij/logistiek",
     title: "Logistiek",
-    subtitle: "Dagstart en Havelaar",
+    subtitle: "Dagstart",
     icon: strikIcons.logistiek,
   },
   {

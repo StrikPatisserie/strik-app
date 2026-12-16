@@ -55,7 +55,7 @@ export default function Ritten({day,planner,actor,name,previewRound}:Props){
    const label = 'Kratten melden bij ' + stopInfo(stop).name;
    return <button type="button" className={styles.crateButton} aria-label={label} title={label} aria-haspopup="dialog"
      onClick={() => {setCrate(stop.id); setFeedback('');}}>
-     <img src={strikIcons.kratten} alt="" width="29" height="29" />
+     <img src={strikIcons.kratten} alt="" width="40" height="40" />
    </button>;
  }
  return <main className={styles.page}>

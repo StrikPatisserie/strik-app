@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
 
 export default function HavelaarPage() {
-  redirect("/magazijn/verpakking");
+  redirect("/bakkerij/logistiek/dagstart?havelaar=1");
 }
