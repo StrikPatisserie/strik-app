@@ -1775,7 +1775,11 @@ function imageMatchesReceipt(
   }
 
   const fileBase = imageFileBaseMatchText(image);
-  if (fileBase.length >= 10 && haystack.includes(fileBase)) {
+  // Bake-it sometimes puts a filename's leading date in the quantity column.
+  const fileName = normalizeMatchText(image.fileName);
+  if (fileBase.length >= 10 && (haystack.includes(fileBase) || receipt.lines.some(
+    line => normalizeMatchText(`${line.quantity} ${line.description}`) === fileName
+  ))) {
     return true;
   }
 
@@ -2573,13 +2577,14 @@ function addPhotoProductPlan(input: {
     ? "square"
     : "round";
   const cakeSizePlan = roundPhotoSizePlanForCakeText(description);
+  const squareSizeCm = isPetitGateauLine(input.line) ? 3.78 : 3.5;
   const plan: PhotoProductPlan =
     shape === "square"
       ? {
           product,
           shape,
-          sizeCm: 3.5,
-          minimumSizeCm: 3.5,
+          sizeCm: squareSizeCm,
+          minimumSizeCm: squareSizeCm,
           copies,
           needsCheck: Boolean(input.needsCheck),
         }
@@ -2897,6 +2902,8 @@ function pushMarzipanPrintCopies(input: {
     input.image.customerName || input.receipt?.customer || "Klant controleren";
   const receiptNumber = input.receipt?.receiptNumber || input.receipt?.id || "";
   const imageImportedAt = imageImportedAtForPrint(input.image);
+  // Existing square print registrations use 3.5 for both pastry types.
+  const historySize = input.plan.shape === "square" ? 3.5 : input.plan.sizeCm;
 
   for (let copy = 1; copy <= copyTotal; copy += 1) {
     const legacyPrintKey = marzipanPhotoPrintKeyFor({
@@ -2929,9 +2936,19 @@ function pushMarzipanPrintCopies(input: {
       confidence: input.image.confidence,
       needsCheck: input.needsCheck || input.plan.needsCheck,
       legacyPrintKey,
-      printKey: `${marzipanPhotoPrintVersionForImage(input.image)}:photo-v2:${JSON.stringify([input.image.id, receiptNumber, input.plan.product, input.plan.shape, input.plan.sizeCm, copy])}`,
+      printKey: `${marzipanPhotoPrintVersionForImage(input.image)}:photo-v2:${JSON.stringify([input.image.id, receiptNumber, input.plan.product, input.plan.shape, historySize, copy])}`,
     });
   }
+}
+
+function photoPlanFromOrderLine(image: WebshopImageSummary) {
+  if (image.productQuantity == null || !image.productSummary) return;
+  const plans: PhotoProductPlan[] = [];
+  addPhotoProductPlan({
+    plans, seen: new Set(),
+    line: { description: image.productSummary, quantity: String(image.productQuantity) },
+  });
+  return plans[0];
 }
 
 function addMarzipanPrintItemsForReceipt(input: {
@@ -2948,7 +2965,7 @@ function addMarzipanPrintItemsForReceipt(input: {
       ? strictProductPlans
       : inferredPhotoProductPlansForReceipt(input.receipt);
 
-  if (input.images.length === 1 && input.images[0].productQuantity === undefined && productPlans.length > 1) {
+  if (input.images.length === 1 && input.images[0].productQuantity == null && productPlans.length > 1) {
     productPlans.forEach((plan, planIndex) => {
       pushMarzipanPrintCopies({
         items: input.items,
@@ -2964,13 +2981,10 @@ function addMarzipanPrintItemsForReceipt(input: {
   }
 
   input.images.forEach((image, imageIndex) => {
-    const sourcePlans: PhotoProductPlan[] = [];
-    if (image.productQuantity !== undefined && image.productSummary) {
-      addPhotoProductPlan({ plans: sourcePlans, seen: new Set<ReceiptLine>(), line: { description: image.productSummary, quantity: String(image.productQuantity) } });
-    }
-    const plan = sourcePlans[0] || productPlans[Math.min(imageIndex, productPlans.length - 1)] || fallbackPhotoProductPlan();
-    const copyTotal = image.productQuantity !== undefined
-      ? sourcePlans[0]?.copies ?? image.productQuantity
+    const sourcePlan = photoPlanFromOrderLine(image);
+    const plan = sourcePlan || productPlans[Math.min(imageIndex, productPlans.length - 1)] || fallbackPhotoProductPlan();
+    const copyTotal = image.productQuantity != null
+      ? sourcePlan?.copies ?? image.productQuantity
       : productPlans.length === 1 ? distributedCopyCount(plan.copies, imageIndex, input.images.length) : plan.copies;
 
     pushMarzipanPrintCopies({
@@ -2980,7 +2994,7 @@ function addMarzipanPrintItemsForReceipt(input: {
       receipt: input.receipt,
       copyTotal,
       planIndex: imageIndex,
-      needsCheck: input.inferredMatch || (image.productQuantity !== undefined && !sourcePlans.length),
+      needsCheck: input.inferredMatch || (image.productQuantity != null && !sourcePlan),
     });
   });
 }
@@ -3055,11 +3069,12 @@ function buildMarzipanPrintItems(
   );
 
   unclaimedImages.forEach((image, imageIndex) => {
+    const plan = photoPlanFromOrderLine(image) || fallbackPhotoProductPlan();
     pushMarzipanPrintCopies({
       items,
       image,
-      plan: fallbackPhotoProductPlan(),
-      copyTotal: 1,
+      plan,
+      copyTotal: plan.copies,
       planIndex: imageIndex,
     });
   });
@@ -3614,7 +3629,8 @@ function marzipanPrintSizeLabel(
   item: MarzipanPrintItem,
   printSizeCm = item.sizeCm
 ) {
-  if (item.shape === "square") return "ca. 3,8 cm vierkant";
+  if (isProCollegeLogoPrintItem(item)) return "3,5 × 1,4 cm";
+  if (item.shape === "square") return `${formatPrintCm(printSizeCm)} × ${formatPrintCm(printSizeCm)} cm`;
   if (item.photoUrl.includes("douglas-60716")) {
     return `${formatPrintCm(printSizeCm)} cm rechthoekig`;
   }
@@ -3737,18 +3753,17 @@ function createMarzipanPhotoPrintHtml(input: {
   const squareHtml = squareGroups
     .map((group) => {
       const proCollegeLogoGroup = isProCollegeLogoPrintItem(group.labelItem);
+      const petitFour = !proCollegeLogoGroup && group.labelItem.sizeCm === 3.5;
+      const wholeLogo = petitFour && /\blogo\b/i.test(group.labelItem.product);
       const includesProCollegeReserve = group.items.some(
         isSpecialProCollegeLogoPrintItem
       );
       return `
-        <section class="square-group ${proCollegeLogoGroup ? "rectangular-logo-group" : ""}">
+        <section class="square-group ${proCollegeLogoGroup ? "rectangular-logo-group" : petitFour ? "petit-four-group" : ""} ${wholeLogo ? "whole-image" : ""}" style="--square-size:${formatCssCm(group.labelItem.sizeCm)}">
           <div class="square-group-label">
             <strong>${escapeHtml(group.labelItem.customerLastName)}</strong>
-            ${
-              includesProCollegeReserve
-                ? `<span>${group.items.length} stuks · inclusief ${specialProCollegeLogoReserveCopies} reserve</span>`
-                : ""
-            }
+            <span>${escapeHtml(group.labelItem.product)} · ${group.items.length} stuks · ${escapeHtml(marzipanPrintSizeLabel(group.labelItem))}${includesProCollegeReserve ? ` · inclusief ${specialProCollegeLogoReserveCopies} reserve` : ""}</span>
+            ${petitFour ? `<label class="square-fit-control"><input type="checkbox" ${wholeLogo ? "checked" : ""} onchange="this.closest('.square-group').classList.toggle('whole-image', this.checked); marzipanPrintChanged()"> Hele afbeelding tonen</label>` : ""}
           </div>
           <div class="square-grid">
             ${group.items.map((item) => printItemHtmlFor(item)).join("")}
@@ -3768,11 +3783,8 @@ function createMarzipanPhotoPrintHtml(input: {
     input.items.some(isProCollegeLogoPrintItem)
       ? "Pro College-logo max. 3,5 cm breed"
       : "",
-    input.items.some(
-      (item) => item.shape === "square" && !isProCollegeLogoPrintItem(item)
-    )
-      ? "petit four/gateau ca. 3,8 cm"
-      : "",
+    ...new Set(squareGroups.filter(group => !isProCollegeLogoPrintItem(group.labelItem))
+      .map(group => marzipanPrintSizeLabel(group.labelItem))),
     roundItems.length > 0
       ? `taart ${[...new Set(roundItems.map(item => item.sizeCm))].sort((a, b) => a - b).map(formatPrintCm).join(" / ")} cm rond`
       : "",
@@ -3789,9 +3801,6 @@ function createMarzipanPhotoPrintHtml(input: {
     <style>
       @page { margin: 10mm 5mm 8mm; size: A4 portrait; }
       * { box-sizing: border-box; }
-      :root {
-        --petit-four-size: 37.8mm;
-      }
       body {
         background: #fff;
         color: #000;
@@ -3896,9 +3905,9 @@ function createMarzipanPhotoPrintHtml(input: {
       .square-grid {
         display: grid;
         gap: 0;
-        grid-template-columns: repeat(5, var(--petit-four-size));
+        grid-template-columns: repeat(5, var(--square-size));
         justify-content: start;
-        width: 189mm;
+        width: max-content;
       }
       .rectangular-logo-group .square-grid {
         grid-template-columns: repeat(5, 35mm);
@@ -3927,7 +3936,7 @@ function createMarzipanPhotoPrintHtml(input: {
       }
       .square {
         margin-bottom: 0;
-        width: var(--petit-four-size);
+        width: var(--square-size);
       }
       .photo-frame {
         background: #fff;
@@ -3944,9 +3953,9 @@ function createMarzipanPhotoPrintHtml(input: {
         box-shadow:
           inset -0.25mm 0 0 #ddd,
           inset 0 -0.25mm 0 #ddd;
-        height: var(--petit-four-size);
+        height: var(--square-size);
         padding: 0;
-        width: var(--petit-four-size);
+        width: var(--square-size);
       }
       .rectangular-logo-group .square,
       .rectangular-logo-group .square .photo-frame {
@@ -3976,6 +3985,17 @@ function createMarzipanPhotoPrintHtml(input: {
       }
       .square .photo-frame img {
         object-fit: contain;
+      }
+      .petit-four-group:not(.whole-image) .photo-frame img {
+        object-fit: cover;
+      }
+      .petit-four-group .photo-frame::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        outline: 0.15mm solid #bbb;
+        outline-offset: -0.15mm;
+        pointer-events: none;
       }
       .round:not(.keep-rectangular) .photo-frame img {
         position: absolute;
@@ -4052,7 +4072,7 @@ function createMarzipanPhotoPrintHtml(input: {
           padding: 0;
           width: 200mm;
         }
-        .screen-actions, .photo-fit-control { display: none; }
+        .screen-actions, .photo-fit-control, .square-fit-control { display: none; }
         main {
           max-width: none;
           margin: 0;
@@ -4073,25 +4093,6 @@ function createMarzipanPhotoPrintHtml(input: {
         .round-grid.diagonal.new-print-page {
           break-before: page !important;
           page-break-before: always !important;
-        }
-        .square-grid {
-          gap: 0 !important;
-          grid-template-columns: repeat(5, 37.8mm) !important;
-          width: 189mm !important;
-        }
-        .square,
-        .square .photo-frame {
-          height: 37.8mm !important;
-          width: 37.8mm !important;
-        }
-        .rectangular-logo-group .square-grid {
-          grid-template-columns: repeat(5, 35mm) !important;
-          width: 175mm !important;
-        }
-        .rectangular-logo-group .square,
-        .rectangular-logo-group .square .photo-frame {
-          height: 14mm !important;
-          width: 35mm !important;
         }
       }
       ${photoPrintStudioStyles}

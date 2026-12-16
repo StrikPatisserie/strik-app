@@ -8,17 +8,18 @@ const { renderToStaticMarkup } = require('react-dom/server');
 
 function load(file, imports = {}, globals = {}, expose = '') {
   const exports = {};
+  const unusedDashboardImports = ["../../lib/businessRouteReceipts", "../../lib/businessReceiptValue"];
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
-  vm.runInNewContext(code + '\n' + expose, { exports, require: name => name === './photoPrintStudioStyles' ? load('app/bakkerij/logistiek/photoPrintStudioStyles.ts') : name === './PetitFourPrintDesigner' ? { PetitFourPrintDesigner: () => null } : name === './photoPrintEditor' ? load('app/bakkerij/logistiek/photoPrintEditor.ts') : name === '../../lib/photoBackgroundColor' ? load('app/lib/photoBackgroundColor.ts') : name.endsWith('.module.css') ? {default:{}} : name === 'next/dynamic' ? {default:()=>()=>null} : name === './useRoadRouteTimes' ? {} : ['./roadRouting','./routeSaveQueue','./sinterklaasAcquisitionCampaign','./routeHistory'].includes(name) ? load('app/bakkerij/logistiek/'+name.slice(2)+'.ts') : imports[name] || (name === 'server-only' ? {} : require(name)), URL, Date, console, ...globals });
+  vm.runInNewContext(code + '\n' + expose, { exports, require: name => unusedDashboardImports.includes(name) ? {} : name === './photoPrintStudioStyles' ? load('app/bakkerij/logistiek/photoPrintStudioStyles.ts') : name === './PetitFourPrintDesigner' ? { PetitFourPrintDesigner: () => null } : name === './photoPrintEditor' ? load('app/bakkerij/logistiek/photoPrintEditor.ts') : name === '../../lib/photoBackgroundColor' ? load('app/lib/photoBackgroundColor.ts') : name.endsWith('.module.css') ? {default:{}} : name === 'next/dynamic' ? {default:()=>()=>null} : name === './useRoadRouteTimes' ? {} : ['./roadRouting','./routeSaveQueue','./sinterklaasAcquisitionCampaign','./routeHistory'].includes(name) ? load('app/bakkerij/logistiek/'+name.slice(2)+'.ts') : imports[name] || (name === 'server-only' ? {} : require(name)), URL, Date, console, ...globals });
   return exports;
 }
 const tracking = load('app/bakkerij/logistiek/photoPrintTracking.ts');
 const photoIdentity = load('app/bakkerij/logistiek/webshopPhotoIdentity.ts');
 const copies = (n, extra = {}) => Array.from({ length: n }, (_, i) => ({
   id: `item-${i}`, imageId: 'logo-a', printKey: `logo-a:${i + 1}`, photoUrl: 'https://example.com/logo.jpg',
-  customerName: 'Voorbeeldklant', product: 'Petit fours met logo', receiptNumber: '62000', shape: 'square', sizeCm: 3.78,
+  customerName: 'Voorbeeldklant', product: 'Petit fours met logo', receiptNumber: '62000', shape: 'square', sizeCm: 3.5,
   copyNumber: i + 1, copyTotal: n, ...extra,
 }));
 const job = (id, keys, mode = 'print', date = '2026-10-22') => ({ id, date, printedAt: '2026-10-21T18:30:00.000Z', printedKeys: keys, mode });
@@ -92,7 +93,7 @@ test('mixed cake sizes and petit fours retain their own dimensions on a busy pri
   const html = dashboard.sheet({ items, plan: { date: '2026-11-28' } });
   assert.equal((html.match(/--item-size:12cm/g) || []).length, 7);
   assert.equal((html.match(/--item-size:8cm/g) || []).length, 2);
-  assert.equal((html.match(/--item-size:3.78cm/g) || []).length, 25);
+  assert.equal((html.match(/--item-size:3.5cm/g) || []).length, 25);
   assert.equal((html.match(/<img /g) || []).length, items.length);
   assert.match(html, /12 cm rond/);
   assert.match(html, /8 cm rond/);
@@ -139,7 +140,7 @@ test('round crop remains default; optional extension keeps every source corner a
   assert.match(html, /Origineel rond uitsnijden/);
   assert.match(html, /<small class="background-note">Achtergrond aangevuld/);
   assert.match(html, /@page \{ margin: 10mm 5mm 8mm;/);
-  assert.match(html, /\.screen-actions, \.photo-fit-control \{ display: none; \}/);
+  assert.match(html, /\.screen-actions, \.photo-fit-control, \.square-fit-control \{ display: none; \}/);
 });
 
 test('crop, zoom, position and reset synchronize only copies of the same order', () => {
@@ -216,7 +217,7 @@ test('confirming the same sheet twice registers one job, while a failed save can
 
 test('print identities survive image/product reordering in a new batch', () => {
   const image = { id: 'same-photo', customerName: 'Voorbeeldklant', photoUrl: 'https://example.com/image.jpg' };
-  const plan = { product: 'Petit four', shape: 'square', sizeCm: 3.78, minimumSizeCm: 3.78 };
+  const plan = { product: 'Petit four', shape: 'square', sizeCm: 3.5, minimumSizeCm: 3.5 };
   const a = [], b = [];
   dashboard.pushCopies({ items: a, image, plan, receipt: { receiptNumber: '62000' }, copyTotal: 100, planIndex: 0 });
   dashboard.pushCopies({ items: b, image, plan, receipt: { receiptNumber: '62000' }, copyTotal: 120, planIndex: 2 });
@@ -359,6 +360,47 @@ test('existing browser print history migrates and a sheet confirms its captured 
 
 const photo = (id, extra = {}) => ({ id, messageId:'mail', orderNumber:'79000', deliveryDate:'2026-10-24', customerName:'Voorbeeldklant', photoUrl:`https://shop.invalid/${id}.jpg`, sourceUrl:'', fileName:`${id}.jpg`, productSummary:'Cremetaart Confetti 10-12p', productQuantity:1, receivedAt:'', importedAt:'', notes:[], confidence:'hoog', ...extra });
 const photoReceipt = () => ({ id:'receipt', receiptNumber:'79000', customer:'Voorbeeldklant', lines:[{description:'Cremetaart Confetti 10-12p met foto',quantity:'1'},{description:'Cremetaart Confetti 10-12p met foto',quantity:'1'}], tags:[], note:'', customerNote:'', internalNote:'' });
+test('a dated logo split across receipt columns prints once per ordered petit four', () => {
+  const logo = photo('cwz', {
+    customerName: 'CWZ', orderNumber: '', matchSource: 'manual', productQuantity: undefined,
+    productSummary: 'Vooruit ontvangen klantlogo of klantfoto', subject: 'Handmatige mailfoto',
+    fileName: '15122026 Logo VGZ en CWZ (Strik gebak).jpg',
+  });
+  const unrelated = { ...photoReceipt(), id: '102', receiptNumber: '102', customer: 'Lent',
+    lines: [{ quantity: '20', description: 'Petit Four (6st)' }] };
+  const receipt = { ...photoReceipt(), id: '64032', receiptNumber: '64032', customer: 'CWZ',
+    lines: [
+      { quantity: '12', articleNumber: '65302', description: 'Petit Four met logo' },
+      { quantity: '15122026', description: 'Logo VGZ en CWZ (Strik gebak).jpg' },
+      { quantity: '1', articleNumber: '310401', description: 'Op rekening' },
+    ] };
+  const items = dashboard.buildItems([unrelated, receipt], [logo]);
+  assert.equal(items.length, 12);
+  assert(items.every(item => item.receiptNumber === '64032' && item.shape === 'square' && item.sizeCm === 3.5));
+  const groups = tracking.buildPhotoPrintGroups(items, new Set());
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].newItemCount, 12);
+  const html = dashboard.sheet({ items, plan: { date: '2026-12-16' } });
+  assert.match(html, /12 stuks · 3,5 × 3,5 cm/);
+  assert.match(html, /--square-size:3.5cm/);
+  assert.match(html, /Hele afbeelding tonen/);
+  assert.equal((html.match(/<img /g) || []).length, 12);
+  assert.doesNotMatch(html, /<div class="photo-fit-control"|taart 12 cm rond/);
+});
+
+test('a webshop petit-four photo carries its order quantity even before the receipt arrives', () => {
+  const items = dashboard.buildItems([], [photo('petit-four', {productSummary: 'Petit Four met foto', productQuantity: 18})]);
+  assert.equal(items.length, 18);
+  assert(items.every(item => item.shape === 'square' && item.sizeCm === 3.5));
+});
+
+test('petit gateau photos retain their calibrated size and previous print history', () => {
+  const items = dashboard.buildItems([photoReceipt()], [photo('gateau', {productSummary: 'Petit Gâteau met foto'})]);
+  assert.equal(items[0].sizeCm, 3.78);
+  assert.deepEqual(JSON.parse(items[0].printKey.split(':photo-v2:')[1]).slice(-3), ['square', 3.5, 1]);
+  assert.match(dashboard.sheet({items, plan: {date: '2026-12-16'}}), /--square-size:3.78cm/);
+});
+
 test('two identical cake rows produce one copy of each different photo, including legacy photo records',()=>{
  for(const photos of [[photo('one',{sourceLineId:'line-1'}),photo('two',{sourceLineId:'line-2'})],[photo('one',{productQuantity:undefined}),photo('two',{productQuantity:undefined})]]){
   const items=dashboard.buildItems([photoReceipt()],photos);assert.equal(items.length,2);assert.equal(items.filter(item=>item.imageId==='one').length,1);assert.equal(items.filter(item=>item.imageId==='two').length,1);
