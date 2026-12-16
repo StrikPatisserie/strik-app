@@ -18,13 +18,14 @@ const planning = load('app/productie/planning.ts');
 const materials = load('app/productie/materialPlanning.ts', { './planning': planning });
 const expansion = load('app/productie/recipePlanning.ts', { './planning': planning, './materialPlanning': materials });
 const cakeFormats = load('app/productie/cakeFormats.ts');
-const cakeImports = { '../../../productie/cakeFormats': cakeFormats };
+const stollen = load('app/productie/christmasStollen.ts');
+const cakeImports = { '../../../productie/christmasStollen': stollen, '../../../productie/cakeFormats': cakeFormats };
 const salesArticles = load('app/preview/productie/kerstvoorraad/salesArticles.ts', cakeImports);
 const christmasCakes = load('app/preview/productie/kerstvoorraad/christmasCakes.ts');
 const forecast = load('app/preview/productie/kerstvoorraad/forecast.ts', { ...cakeImports, '../../../productie/recipePlanning': expansion, './salesArticles': salesArticles, './christmasCakes': christmasCakes });
 const examples = load('app/preview/productie/kerstvoorraad/examples.ts', { './forecast': forecast });
 const receiptDelivery = load('app/bakkerij/logistiek/receiptDelivery.ts');
-const inventory = load('app/productie/inventory.ts', { './planning': planning, '../bakkerij/logistiek/receiptDelivery': receiptDelivery });
+const inventory = load('app/productie/inventory.ts', { './christmasStollen': stollen, './planning': planning, '../bakkerij/logistiek/receiptDelivery': receiptDelivery });
 const variants = load('app/preview/productie/kerstvoorraad/variants.ts');
 const petitProducts = load('app/preview/productie/kerstvoorraad/petitProducts.ts');
 const assortment = load('app/preview/productie/kerstvoorraad/assortment.ts', { './forecast': forecast, './variants': variants, './petitProducts': petitProducts, './christmasCakes': christmasCakes });
@@ -1998,4 +1999,40 @@ test('bakery planning receives only product totals and the matrix timestamp', as
   ]};
   const source = await liveForecastSource('production',{orders}).christmasProductionSource();
   assert.deepEqual(JSON.parse(JSON.stringify(source.orderStand)),{printed:orders.printed,items:[{code:'10831',name:'Tiramisu Dessert (4st)',total:14}]});
+});
+
+test('Christmas bakery counts each stol size from its receipt lines, orders and own dated count', () => {
+  const products = assortment.normalizeStockCategories([
+    {...product('large'), cashCode:'155830', salesVariant:'groot (±800gr)'},
+    {...product('small'), cashCode:'155830', salesVariant:'klein (±375gr)'},
+    {...product('ring'), name:'Kerstkrans', cashCode:'90304'},
+    {...product('bar'), name:'Kerststaaf', cashCode:'90303'},
+  ]);
+  assert(products.every(p => p.group === 'kerst' && p.department === 'bak' && assortment.isChristmasBakery(p)));
+  for (const [i, query] of [[0,'kerst stollen'],[2,'kerst kransen'],[3,'kerst staven']]) {
+    assert(planning.matchesProductionSearch(query, products[i].searchNames));
+  }
+  const [large, small] = forecast.mappedProductsFor2026(products,{},10);
+  const line = (articleNumber, description, quantity, note) => ({articleNumber,description,quantity:String(quantity),note});
+  const batch = { date:'2026-12-16',status:'definitief',importedAt:'2026-12-15T20:00:00Z',receipts:[{id:'one',lines:[
+    line('155830','Luxe Kerst stol groot (±800gr) met logo',12,'Subcode 95'),
+    line('155830','Luxe Kerst stol klein (±375gr)',7,'Subcode 95'),
+    line('155830.950','Luxe Kerst stol',3),
+  ]}] };
+  const day = inventory.dispatchDay(batch);
+  assert.equal(day.lines.length,1);
+  const receipts = campaignReceipts([day,day]);
+  for (const [p,qty,stock,needed] of [[large,15,20,65],[small,7,30,63]]) {
+    const count = {date:day.date,quantity:stock,productKey:bakery.countProductKey(p)};
+    const result = bakery.bakeryBalance(p,100,day.date,null,count, through => campaign.remainingNeed(p,100,receipts,planning.addDays(through,1)));
+    assert.equal(result.need.issued,qty);
+    assert.equal(result.toMake,needed);
+  }
+  const {quantities} = planningOrders([large,small],{items:[{code:'155830.950',name:'Luxe Kerst stol',total:6},{code:'155830.951',name:'Luxe Kerst stol klein (±375gr)',total:4}]});
+  assert.equal(quantities.get(large.id).amount,6);
+  assert.equal(quantities.get(small.id).amount,4);
+  assert.equal(quantities.get(small.id).complete,true);
+  const legacy = {...day, lines:[{article:'155830',description:'Luxe Kerst stol klein (±375gr)',quantity:22,subcodes:{'95':22}}]};
+  assert.equal(campaign.remainingNeed(small,100,campaignReceipts([legacy]),'2026-12-17').issued,null);
+  assert.equal(stollen.stolSubcode('Luxe Kerst stol groot (±800gr)','951'),undefined);
 });

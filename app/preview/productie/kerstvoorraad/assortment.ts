@@ -38,8 +38,24 @@ function categoryOverride(name: string, articleNumber = ""): StockCategory | nul
   return null;
 }
 
+const christmasBakeryNames: Record<string, string> = {
+  "90303": "kerststaven kerst staven amandelstaven banketstaven",
+  "90304": "kerstkransen kerst kransen amandelkransen banketkransen",
+  "155830": "kerststollen kerst stollen",
+  "90218": "roomboter amandelstaven",
+  "40840": "kerst koekkransjes",
+  "40841": "kersttulbanden",
+  "40843": "kerst schuimkransjes",
+};
+
+export function isChristmasBakery(product: SalesProduct) {
+  return Object.hasOwn(christmasBakeryNames, product.cashCode);
+}
+
 export function normalizeStockCategories(products: SalesProduct[]): SalesProduct[] {
-  return products.map(product => ({ ...product, group: christmasCakeVariant(product) ? "kerst" : categoryOverride(product.name, product.cashCode) || product.group }));
+  return products.map(product => isChristmasBakery(product)
+    ? { ...product, group: "kerst", department: "bak", searchNames: [...new Set([...(product.searchNames || []), christmasBakeryNames[product.cashCode]])] }
+    : ({ ...product, group: christmasCakeVariant(product) ? "kerst" : categoryOverride(product.name, product.cashCode) || product.group }));
 }
 
 export function stockCategory(name: string, article?: CatalogArticle): StockCategory | null {

@@ -3,6 +3,8 @@ import type { MatrixArticle } from "../../../management/kerstmatrix/matrix";
 import type { SalesProduct } from "./forecast";
 import { forecastCakeSizes, salesArticleCodes, usableSalesArticle } from "./salesArticles";
 
+import { STOL_ARTICLE, stolSubcode } from "../../../productie/christmasStollen";
+
 export type OrderedArticle = Pick<MatrixArticle, "code" | "name" | "total">;
 export type OrderQuantity = { amount: number; complete: boolean };
 export type OrderStand = { printed: string; items: OrderedArticle[] };
@@ -19,6 +21,10 @@ function matrixSize(article: OrderedArticle, parent: string, suffix: string) {
 }
 
 function matchVariant(product: SalesProduct, article: OrderedArticle, parent: string, size?: string) {
+  if (parent === STOL_ARTICLE) {
+    const subcode = stolSubcode(article.name, article.code.split(".")[1]);
+    return subcode && product.dispatchSubcode ? product.dispatchSubcode === subcode : null;
+  }
   if (product.wholeCakeArticle) return true;
   if (cakeArticle(parent)) {
     const sizes = product.combinedFlan ? ["10-12", "14", "cut14"]

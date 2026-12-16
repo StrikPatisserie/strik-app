@@ -13,7 +13,7 @@ import { exampleChoices, exampleRecipes } from "./examples";
 import { normalizePetitProducts } from "./petitProducts";
 import { alsoInChristmasAssortment, cheesecakeSalesInPieces, christmasCakeVariant, hiddenStockProduct } from "./christmasCakes";
 import { compareStockProducts } from "./productOrder";
-import { combineKruidcakes, combinePetitFours, combineWholeCakes, includeInStockOverview, normalizeStockCategories, salesVolume, stockCategories } from "./assortment";
+import { combineKruidcakes, combinePetitFours, combineWholeCakes, includeInStockOverview, isChristmasBakery, normalizeStockCategories, salesVolume, stockCategories } from "./assortment";
 import { CHRISTMAS_ROBIJN_START } from "../../../productie/inventory";
 import { campaignWindow, dispatchPaceAlert, exampleCampaignReceipts, isChristmasRobijn, robijnDispatch, remainingNeed, todayInAmsterdam, validCampaignDays, type CampaignReceipts, type CampaignWindow, type RemainingNeed } from "./campaignNeed";
 import { exampleProduction, productInventory, type ProductionReading, type StockRow, type StockOverview } from "./productionOverview";
@@ -126,6 +126,7 @@ function ProductDetails({ row, source, receipts, today, recipes, growth, shared,
   const currentProduct = { ...productFor2026(row.product, { ...draft, adjustment }) };
   if (currentProduct.cashCode === row.currentProduct.cashCode && currentProduct.name === row.currentProduct.name) {
     currentProduct.articleAmbiguous = row.currentProduct.articleAmbiguous;
+    currentProduct.dispatchSubcode = row.currentProduct.dispatchSubcode;
     currentProduct.dispatchUnitsPerPack = row.currentProduct.dispatchUnitsPerPack;
   }
   const selected = recipes.find(recipe => recipe.id === draft.recipeId);
@@ -537,7 +538,7 @@ export default function ChristmasStockPreview({
     const balance = row.bakery.balance;
     const band = salesVolume(row.product);
     return (status === "hidden" ? hiddenStockProduct(row.product, row.choice) : !hiddenStockProduct(row.product, row.choice) && includeInStockOverview(row.product, growth))
-      && (group === "all" || row.product.group === group || group === "kerst" && alsoInChristmasAssortment(row.currentProduct))
+      && (group === "all" || row.product.group === group || (group === "kerstbakkerij" || group === "bak") && isChristmasBakery(row.currentProduct) || group === "kerst" && alsoInChristmasAssortment(row.currentProduct))
       && (department === "all" || row.product.department === department)
       && (volume === "all" || band === volume || group === "kerst" && !!christmasCakeVariant(row.product))
       && (status === "all" || status === "hidden" || (status === "recipe" && (!!row.recipeIssue || !row.choice.checked) || status === "stock" && balance === null || status === "week52" && row.week52 === null || status === "ahead" && !!row.paceAlert || status === "orders" && orders.signals.has(row.product.id)))
@@ -622,7 +623,7 @@ export default function ChristmasStockPreview({
       <section className={s.board} aria-label="Kerstvoorraad overzicht">
         <div className={s.toolbar}>
           {shared && <button className={s.secondary} type="button" disabled={saving || preparingDecorationPrint || !!error} onClick={() => void downloadDecorations()}><Icon name="chocolate" size={16} />{preparingDecorationPrint ? "PDF maken…" : "Decoratielijst (PDF)"}</button>}
-          <div className={s.segment} aria-label="Productcategorie">{[{ id: "all", name: "Alles" }, ...stockCategories].map(filter => <button type="button" key={filter.id} aria-pressed={group === filter.id} onClick={() => changeFilter(() => { setGroup(filter.id); setVolume("all"); if (filter.id === "kerst") { setDepartment("all"); setStatus("all"); setQuery(""); } })}>{filter.name}</button>)}</div>
+          <div className={s.segment} aria-label="Productcategorie">{[{ id: "all", name: "Alles" }, stockCategories[0], { id: "kerstbakkerij", name: "Kerstbakkerij" }, ...stockCategories.slice(1)].map(filter => <button type="button" key={filter.id} aria-pressed={group === filter.id} onClick={() => changeFilter(() => { setGroup(filter.id); setVolume("all"); if (filter.id === "kerst" || filter.id === "kerstbakkerij") { setDepartment("all"); setStatus("all"); setQuery(""); } })}>{filter.name}</button>)}</div>
           <label className={s.search}><Icon name="search" size={18} /><input aria-label="Zoek product of artikelnummer" placeholder="Zoek product of nummer…" value={query} onChange={event => changeFilter(() => { setQuery(event.target.value); setVolume("all"); })} /></label>
           <details className={s.filterOptions}><summary>Meer filters</summary><div>
           <select aria-label="Afdeling" value={department} onChange={event => changeFilter(() => setDepartment(event.target.value))}><option value="all">Alle afdelingen</option><option value="patisserie">Patisserie</option><option value="bak">Bak</option><option value="chocolade">Chocolade</option></select>

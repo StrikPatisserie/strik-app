@@ -5,6 +5,8 @@ import type { SalesProduct } from "./forecast";
 import { salesArticleCodes, usableSalesArticle } from "./salesArticles";
 import { ASSORTED_ARTICLE, ASSORTED_PASTRIES, assortedShares } from "./assortedPastries";
 
+import { STOL_ARTICLE } from "../../../productie/christmasStollen";
+
 export const CAMPAIGN_START = "2026-11-16";
 export const CAMPAIGN_END = "2026-12-31";
 export const CHRISTMAS_WEEK_START = "2026-12-21";
@@ -83,7 +85,7 @@ export function summedDispatchWindow(days: DispatchDay[], through: string, missi
   const cakeVariants = new Map<string, Map<string, string | undefined>>();
   for (const day of days) for (const line of day.lines) {
     const key = articleKey(line.article);
-    const dotted = key.match(/^((?:20|25|30)\d{3})\.([A-Z0-9]{1,8})$/);
+    const dotted = key.match(/^((?:20|25|30)\d{3}|155830)\.([A-Z0-9]{1,8})$/);
     const article = dotted?.[1] ?? key;
     quantities.set(article, (quantities.get(article) ?? 0) + line.quantity);
     const breakdown = line.subcodes ?? (dotted ? { [dotted[2]]: line.quantity } : undefined);
@@ -100,7 +102,9 @@ export function summedDispatchWindow(days: DispatchDay[], through: string, missi
         cakeVariants.set(article, variants);
       }
     }
-    if (!breakdown || Math.abs(classified - line.quantity) > 0.000001) unsplitArticles.add(article);
+    // A legacy archive can have a balanced total under the truncated code 95.
+    if (!breakdown || article === STOL_ARTICLE && Object.keys(breakdown).some(code => code !== "950" && code !== "951")
+      || Math.abs(classified - line.quantity) > 0.000001) unsplitArticles.add(article);
   }
   const assortedQuantities = new Map<string, number>();
   const assorted = quantities.get(ASSORTED_ARTICLE) ?? 0;
@@ -126,12 +130,16 @@ export function remainingNeed(product: SalesProduct, forecast: number | null, re
   if (today <= CAMPAIGN_START) return { remaining: forecast, issued: 0, through: null, note: "Start 16 nov" };
   if (window.problem) return unknown(window.problem);
   if (product.members && product.articleAmbiguous !== false && !product.dispatchSizes) return unknown(product.combinedFlan ? "Vlaaiformaat op bon controleren" : "Varianten op bon koppelen");
-  if (product.articleAmbiguous && !product.dispatchSizes && !product.dispatchUnitsPerPack) return unknown(product.combinedFlan ? "Vlaaiformaat op bon controleren" : "Artikel/formaat koppelen");
+  if (product.articleAmbiguous && !product.dispatchSizes && !product.dispatchUnitsPerPack && !product.dispatchSubcode) return unknown(product.combinedFlan ? "Vlaaiformaat op bon controleren" : "Artikel/formaat koppelen");
   if (product.unitUnconfirmed) return unknown("Eenheid op bon controleren");
   const codes = salesArticleCodes(product);
   if (!codes.length || codes.some(code => !usableSalesArticle(code))) return unknown("Bonartikel koppelen");
   const parent = articleKey(product.cashCode);
   let articles = [...new Set(codes.map(articleKey))];
+  if (product.dispatchSubcode) {
+    if (window.unsplitArticles?.has(parent)) return unknown("Stolmaat op een bon controleren");
+    articles = [parent + "." + product.dispatchSubcode];
+  }
   if (product.dispatchSizes) {
     if (window.unsplitArticles?.has(parent)) return unknown("Subcode ontbreekt op een bon");
     articles = [];

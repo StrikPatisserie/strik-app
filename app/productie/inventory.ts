@@ -1,6 +1,7 @@
 import {addDays,mondayOf,weekNumber,productionUnit,type Item,type PreviewState} from "./planning";
 import type {LogisticsBatch, LogisticsReceiptLine} from "../bakkerij/logistiek/logisticsTypes";
 import { internalShopName } from "../bakkerij/logistiek/receiptDelivery";
+import { STOL_ARTICLE, stolSubcode } from "./christmasStollen";
 export const CHRISTMAS_ROBIJN_START = "2026-12-09";
 export type DispatchDay={date:string;importedAt:string;lines:{article:string;description:string;quantity:number;subcodes?:Record<string,number>;subcodeSizes?:Record<string,string>;christmasByStore?:Record<string,number>}[];unknownLines:number};
 export type InventoryCount={id:string;itemId:string;unit:string;date:string;quantity:number;who:string;actorId:string;at:string;stockUse?:{taskId:string;countedQuantity:number;quantity:number}};
@@ -67,7 +68,7 @@ export function dispatchDay(batch:LogisticsBatch, sizeFor?: (article:string, des
   for(const line of dispatchReceiptLines(receipt.lines)){
    const key = articleKey(line.catalogArticleNumber || line.articleNumber || "");
    // Keep size-specific cake lines together even if no catalog lookup was saved.
-   const article = key.match(/^((?:20|25|30)\d{3})\.[A-Z0-9]{1,8}$/)?.[1] ?? key;
+   const article = key.match(/^((?:20|25|30)\d{3}|155830)\.[A-Z0-9]{1,8}$/)?.[1] ?? key;
    const raw=line.quantity.trim().replace(/\s/g,"");
    // Parser quantities use a decimal comma; do not guess at ambiguous 1.000.
    const value=/^-?\d+(?:[.,]\d+)?$/.test(raw)&&!/^\d{1,3}(?:\.\d{3})+$/.test(raw)?Number(raw.replace(",",".")):NaN;
@@ -83,8 +84,10 @@ export function dispatchDay(batch:LogisticsBatch, sizeFor?: (article:string, des
    // Bake-it prints article.subcode. The PDF importer keeps the suffix in the note.
    const printed = line.articleNumber?.trim().toUpperCase().match(/^([A-Z0-9]+)\.([A-Z0-9]{1,8})$/);
    const noted = line.note?.match(/\bsubcode\s*[:#-]?\s*([A-Z0-9]{1,8})\b/i)?.[1].toUpperCase();
-   const subcode = printed && noted && printed[2] !== noted ? undefined : printed?.[2] ?? noted;
-   const parent = printed?.[1] ?? line.articleNumber?.trim().toUpperCase();
+   const suffix = printed?.[2] ?? noted;
+   const conflict = printed && noted && printed[2] !== noted && !(article === STOL_ARTICLE && noted === "95" && printed[2].startsWith(noted));
+   const subcode = conflict ? undefined : article === STOL_ARTICLE ? stolSubcode(line.description, suffix) : suffix;
+   const parent = printed?.[1] ?? line.articleNumber?.trim().toUpperCase() ?? (article === STOL_ARTICLE ? article : undefined);
    if (subcode && parent === article && (!previous || previous.subcodes)) {
      total.subcodes ??= {};
      total.subcodes[subcode] = round((total.subcodes[subcode] ?? 0) + value);

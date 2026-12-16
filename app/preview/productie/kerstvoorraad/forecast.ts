@@ -5,6 +5,8 @@ import { forecastCakeSizes, salesArticleCodes, usableSalesArticle } from "./sale
 import { cakeSizesOverlap } from "../../../productie/cakeFormats";
 import { christmasCakeVariant, hiddenStockProduct } from "./christmasCakes";
 
+import { STOL_ARTICLE, stolSubcode } from "../../../productie/christmasStollen";
+
 export type SalesProduct = {
   id: string; name: string; group: StockCategory; department: "patisserie" | "bak" | "chocolade";
   cashCode: string; bakeCode: string; cash: number | null; bake: number | null;
@@ -18,6 +20,7 @@ export type SalesProduct = {
   searchNames?: string[];
   articleAmbiguous?: boolean;
   dispatchSizes?: string[];
+  dispatchSubcode?: string;
   /** Glasses of this flavour issued per mixed retail pack in 2026. */
   dispatchUnitsPerPack?: number;
   members?: SalesProduct[];
@@ -142,6 +145,11 @@ export function mappedProductsFor2026(products: SalesProduct[], choices: Record<
     const ambiguous = articles[index].some(code => (counts.get(code) || 0) > 1);
     const family = byArticle.get(product.cashCode) ?? [];
     const siblings = family.filter(i => i !== index && !hiddenStockProduct(mapped[i], choices[mapped[i].id]));
+    if (product.cashCode === STOL_ARTICLE) {
+      const target = stolSubcode(product.salesVariant || "");
+      const overlap = siblings.some(i => stolSubcode(mapped[i].salesVariant || "") === target);
+      return { ...product, articleAmbiguous: true, dispatchSubcode: target && !overlap ? target : undefined };
+    }
     if (sizes[index].length && (product.articleAmbiguous || family.length > 1)) {
       const overlaps = siblings.some(i => sizes[i].some(other => sizes[index].some(size =>
         cakeSizesOverlap(size, other))));
