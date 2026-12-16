@@ -195,3 +195,39 @@ test('een tijdelijk mislukte ronde blokkeert de volgende ronde niet en krijgt ee
    }finally{cleanup();}
  }finally{global.fetch=original;global.setTimeout=timer;}
 });
+
+test('Maartenskliniek campus resolves without choosing a BAG building suffix', async () => {
+ const campus = road.maartenskliniekLocation;
+ const server = service();
+ assert.deepEqual(await server.resolveAddress('Hengstdal 3, 6574NA UBBERGEN'), campus);
+ assert.deepEqual(await server.findAddresses(campus.label), [{id: campus.id, label: campus.label}]);
+ assert.deepEqual(await server.lookupAddress(campus.id), campus);
+});
+
+test('saved department stops retain their sequence, time and notes with the shared campus point', () => {
+ const old = 'Postbus 9011, Nijmegen';
+ const department = {id:'smk', sourceId:'receipt:60090', label:'Corner', detail:'09:00 · '+old+' · meld je bij Corner', learningTarget:old, serviceMinutes:7};
+ const other = {id:'other', sourceId:'manual:other', label:'Radboud', detail:'na de Maartenskliniek'};
+ const round = {stops:[department, other], road:matrix(['__depot','smk','other'])};
+ const updated = road.correctClinicRound(round);
+ const campus = road.maartenskliniekLocation;
+ assert.deepEqual(updated.stops[0], {...department, detail:'09:00 · '+campus.label+' · meld je bij Corner', learningTarget:campus.label, location:campus});
+ assert.equal(updated.stops[1], other);
+ assert.equal(updated.road, undefined);
+ assert.deepEqual(road.correctClinicRound(updated), updated);
+});
+
+test('an active driver sees the new destination while completed stops and driver notes stay intact', async () => {
+ const model = await import('../app/bezorgers/ritmodel.mjs');
+ const planner = load('app/bezorgers/planning.ts', {'../bakkerij/logistiek/roadRouting':road, './ritmodel.mjs':model});
+ const stop = {id:'corner', place:'oud', custom:{name:'Sint Maartenskliniek Corner', address:'Postbus 9011', note:'09:00 · Postbus 9011'}, note:'Bel de afdeling'};
+ const done = {...stop, id:'vorige', done:123};
+ const run = {state:{start:42, stops:[done, stop]}, initial:[done, stop], events:[], rev:3};
+ const corrected = planner.correctPendingClinicStops(run);
+ assert.equal(corrected.state.stops[0], done);
+ assert.equal(corrected.state.stops[1].note, 'Bel de afdeling');
+ assert.equal(corrected.state.stops[1].custom.address, road.maartenskliniekAddress);
+ assert.equal(corrected.state.stops[1].place, model.addressKey(road.maartenskliniekAddress));
+ assert.equal(corrected.state.stops[1].custom.note, '09:00 · '+road.maartenskliniekAddress);
+ assert.equal(planner.correctPendingClinicStops(corrected), corrected);
+});

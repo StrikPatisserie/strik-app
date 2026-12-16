@@ -4,7 +4,7 @@ import { canAccessLogistiek } from "@/app/lib/auth/access";
 import { getLogisticsRouteDraftForDate } from "@/app/lib/bakeryLogisticsStorage";
 import { createAdminClient } from "@/app/lib/supabase/admin";
 import type { Json,UserProfile } from "@/app/lib/supabase/types";
-import { currentPlan,fromRound } from "@/app/bezorgers/planning";
+import { correctPendingClinicStops,currentPlan,fromRound } from "@/app/bezorgers/planning";
 import { apply,dateOf,drivingRevision,observations } from "@/app/bezorgers/ritmodel.mjs";
 import { assignmentOverview,busAPair,driverChoices,pairedPlan,previousRound } from "@/app/bezorgers/rondes";
 import type { DeliveryDatabase } from "@/app/bezorgers/database";
@@ -25,7 +25,7 @@ async function routes(day:string,planner:boolean,userId:string) {
   const admin=createAdminClient<DeliveryDatabase>();
   const {data,error}=await admin.from('bezorg_ritten').select('rit').eq('dag',day);
   if(error)throw error;
-  const saved=(data||[]).map(row=>row.rit as unknown as Run);
+  const saved=(data||[]).map(row=>correctPendingClinicStops(row.rit as unknown as Run));
   if(!planner && !saved.some(r=>r.state.driver===userId))return [];
   const draft=await getLogisticsRouteDraftForDate(day,true);
   const original=draft?.routes || [];

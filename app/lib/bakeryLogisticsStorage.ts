@@ -1,5 +1,5 @@
 import { compactRouteHistory } from "@/app/bakkerij/logistiek/routeHistory";
-import {cleanLocation,cleanRoad} from "@/app/bakkerij/logistiek/roadRouting";
+import {cleanLocation,cleanRoad,correctClinicRound,isMaartenskliniekCustomer,maartenskliniekCustomerNumbers,maartenskliniekAddress} from "@/app/bakkerij/logistiek/roadRouting";
 import "server-only";
 import { webshopPhotoDuplicateKey } from "@/app/bakkerij/logistiek/webshopPhotoIdentity";
 
@@ -175,10 +175,10 @@ const DEFAULT_LOGISTICS_FIXED_CUSTOMERS: LogisticsFixedCustomer[] = [
   },
   {
     id: "fixed:60090-60696-61116",
-    customerNumbers: ["60090", "60696", "61116"],
+    customerNumbers: maartenskliniekCustomerNumbers,
     customerName: "Sint Maartenskliniek",
     deliveryWindow: "08:30 - 09:30",
-    address: "Hengstdal 3",
+    address: maartenskliniekAddress,
     routeNote: "Wordt meestal direct na Ziekerstraat of Daalseweg bezorgd",
     updatedAt: DEFAULT_LOGISTICS_FIXED_CUSTOMER_UPDATED_AT,
   },
@@ -748,7 +748,9 @@ function normalizeLogisticsFixedCustomer(
   const customerNumbers = cleanFixedCustomerNumbers(raw.customerNumbers);
   const customerName = cleanFixedCustomerText(raw.customerName, 200);
   const deliveryWindow = cleanFixedCustomerText(raw.deliveryWindow, 180);
-  const address = cleanFixedCustomerText(raw.address, 240);
+  const address = isMaartenskliniekCustomer(customerName, customerNumbers)
+    ? maartenskliniekAddress
+    : cleanFixedCustomerText(raw.address, 240);
   const routeNote = cleanFixedCustomerText(raw.routeNote, 800);
   const updatedAt = cleanFixedCustomerText(raw.updatedAt, 80) || new Date().toISOString();
   const id =
@@ -2050,9 +2052,8 @@ export async function getRecentLogisticsDayFeedback(
 export async function getLogisticsRouteDraftForDate(date: string, strict = false) {
   const state = await readLogisticsRouteDraftsState(strict);
 
-  return (
-    sortRouteDrafts(state.drafts).find((draft) => draft.date === date) || null
-  );
+  const draft = sortRouteDrafts(state.drafts).find(item => item.date === date);
+  return draft ? { ...draft, routes: draft.routes.map(correctClinicRound) } : null;
 }
 
 export async function getLogisticsRouteLearning(beforeDate = new Date().toISOString().slice(0, 10)) {

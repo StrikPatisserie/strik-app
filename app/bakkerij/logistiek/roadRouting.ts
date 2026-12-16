@@ -1,3 +1,5 @@
+import type { LogisticsRouteDraftRound } from "./logisticsTypes";
+
 export type AddressLocation = {
     id: string;
     label: string;
@@ -30,6 +32,38 @@ export function roadStopAddress(stop: { learningTarget?: string; detail: string 
     return stop.learningTarget?.trim() || stop.detail.split(" · ").map(part => part.trim())
         .find(part => part && !/^vast:/i.test(part) && !/\b\d{1,2}:\d{2}\b/.test(part)) || "";
 }
+// Campus point published by the clinic in its directions from Nijmegen.
+// BAG lists Hengstdal 3 only with building suffixes, so PDOK cannot select the campus itself.
+export const maartenskliniekAddress = "Hengstdal 3, 6574 NA Ubbergen";
+export const maartenskliniekLocation: AddressLocation = {
+    id: "sint-maartenskliniek-ubbergen",
+    label: maartenskliniekAddress,
+    lat: 51.8337149,
+    lon: 5.8994353,
+};
+export const maartenskliniekCustomerNumbers = ["60090", "60696", "61116"];
+export function isMaartenskliniekCustomer(name: string, numbers: string[] = []) {
+    return /\bmaartens[\s-]*kliniek\b/i.test(name) ||
+        numbers.some(number => maartenskliniekCustomerNumbers.includes(number));
+}
+
+export function correctClinicRound(round: LogisticsRouteDraftRound): LogisticsRouteDraftRound {
+    const location = maartenskliniekLocation;
+    let staleRoad = false;
+    const stops = round.stops.map(stop => {
+        const receiptNumber = /^(?:receipt|ice):(\d+)$/.exec(stop.sourceId)?.[1];
+        if (!isMaartenskliniekCustomer(stop.label, receiptNumber ? [receiptNumber] : [])) return stop;
+        const oldTarget = stop.learningTarget?.trim() || stop.detail.split(" · ").find(part => /\b(?:postbus|hengstdal)\s+\d|\b\d{4}\s?[a-z]{2}\b|adres controleren/i.test(part));
+        const detail = oldTarget && stop.detail.includes(oldTarget)
+            ? stop.detail.replace(oldTarget, location.label)
+            : [location.label, stop.detail].filter(Boolean).join(" · ");
+        const savedPoint = round.road?.locations[stop.id];
+        if (savedPoint && (savedPoint.lat !== location.lat || savedPoint.lon !== location.lon)) staleRoad = true;
+        return { ...stop, detail, learningTarget: location.label, location };
+    });
+    return { ...round, stops, road: staleRoad ? undefined : round.road };
+}
+
 export function cleanLocation(value: unknown): AddressLocation | undefined {
     if (!value || typeof value !== "object")
         return;

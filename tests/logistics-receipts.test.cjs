@@ -131,6 +131,7 @@ test('already stored receipts can recover an explicit delivery address without u
 
 const dashboard = load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx', {
   '../../lib/businessRouteReceipts': {}, '../../lib/businessReceiptValue': load('app/lib/businessReceiptValue.ts', {'./businessOrderDeliveries': {}}),
+  '../../productie/ProductionIcon': {}, './DagstartNaslag': {},
   './useRoadRouteTimes': {}, './photoPrintEditor': {}, './photoPrintStudioStyles': {},
   'next/dynamic':{default:()=>()=>null}, './roadRouting':load('app/bakkerij/logistiek/roadRouting.ts'), './BusDriverPicker':{}, react: React, 'react/jsx-runtime': require('react/jsx-runtime'),
   './routeSaveQueue': load('app/bakkerij/logistiek/routeSaveQueue.ts'),
@@ -290,4 +291,24 @@ test('legacy shop correction keeps real shop/ice receipts, unrelated internal re
   assert.deepEqual(corrected.tags, ['ijs']);
   assert.equal(corrected.note, 'Apart verpakken');
   assert.equal(corrected.internalNote, 'bezorgen · instructie behouden');
+});
+
+test('all Maartenskliniek departments keep the campus delivery address across new imports and older day corrections', () => {
+  const campus = 'Hengstdal 3, 6574 NA Ubbergen';
+  const base = {...parsedReceipt(), receiptNumber:'12345', id:'12345', fulfillment:'bezorgen', address:'Postbus 9011, Nijmegen', alternativeAddress:'Verouderd adres', deliveryAddress:'Adres controleren'};
+  for (const customer of ['Sint Maartenskliniek Corner', 'Sint Maartenskliniek Nijmegen', 'Catering St. Maartens-kliniek', 'St Maartenskliniek Rondeel']) {
+    const [receipt] = dashboard.defaults([{...base, customer}], []);
+    const stop = dashboard.stop(receipt);
+    assert.equal(stop.learningTarget, campus);
+    assert.equal(stop.label, customer);
+    assert.equal(receipt.address, base.address);
+  }
+  const [alias, other, pickup] = dashboard.defaults([
+    {...base, customer:'Corner', receiptNumber:'60090'},
+    {...base, customer:'Radboud', internalNote:'Na de Maartenskliniek leveren'},
+    {...base, customer:'Sint Maartenskliniek Corner', fulfillment:'afhalen', pickupLocation:'Lent', deliveryAddress:'Lent'},
+  ], []);
+  assert.equal(dashboard.stop(alias).learningTarget, campus);
+  assert.equal(other.alternativeAddress, base.alternativeAddress);
+  assert.equal(dashboard.stop(pickup).learningTarget, 'Lent');
 });

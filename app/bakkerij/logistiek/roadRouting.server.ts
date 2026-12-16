@@ -1,10 +1,14 @@
 import "server-only";
 import { createAdminClient } from "@/app/lib/supabase/admin";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { cleanLocation, roadPair, type AddressLocation, type RoadRoute } from "./roadRouting";
+import { cleanLocation, maartenskliniekLocation, roadPair, type AddressLocation, type RoadRoute } from "./roadRouting";
 const ROOT = "https://api.pdok.nl/bzk/locatieserver/search/v3_1";
 const headers = { "User-Agent": "StrikTeam/1.0 (https://app.strik-patisserie.nl)", Accept: "application/json" };
+function isClinicAddress(query: string) {
+    return /^hengstdal\s+3[\s,]+(?:6574\s?na[\s,]*)?ubbergen$/i.test(query.trim());
+}
 export async function findAddresses(query: string) {
+    if (isClinicAddress(query)) return [{ id: maartenskliniekLocation.id, label: maartenskliniekLocation.label }];
     const url = new URL(`${ROOT}/suggest`);
     url.searchParams.set("q", query);
     url.searchParams.set("fq", "type:adres");
@@ -19,6 +23,7 @@ export async function findAddresses(query: string) {
     }) => doc.id && doc.weergavenaam ? [{ id: doc.id, label: doc.weergavenaam }] : []);
 }
 export async function lookupAddress(id: string): Promise<AddressLocation> {
+    if (id === maartenskliniekLocation.id) return maartenskliniekLocation;
     const url = new URL(`${ROOT}/lookup`);
     url.searchParams.set("id", id);
     const response = await fetch(url, { headers, next: { revalidate: 2592000 }, signal: AbortSignal.timeout(10000) });
@@ -32,6 +37,7 @@ export async function lookupAddress(id: string): Promise<AddressLocation> {
     return location;
 }
 export async function resolveAddress(query: string) {
+    if (isClinicAddress(query)) return maartenskliniekLocation;
     // Never resolve a company name or a generic town to a guessed address.
     if (/\bpostbus\b/i.test(query)) return null;
     const postcode = query.match(/\b\d{4}\s?[a-z]{2}\b/i)?.[0].replace(/\s/g, "").toUpperCase();

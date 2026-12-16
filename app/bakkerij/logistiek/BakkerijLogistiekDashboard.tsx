@@ -4,7 +4,7 @@ import { mergeBusinessRouteReceipts } from "../../lib/businessRouteReceipts";
 import { isBusinessReceiptForValue, type BusinessValueExclusion } from "../../lib/businessReceiptValue";
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import {roadLegMinutes,roadStopAddress,renameRoadPoint,routeFingerprint,DEPOT_ID,NEW_STOP_ID,type AddressLocation,type RoadRoute,type SmartStopInsertion} from "./roadRouting";
+import {isMaartenskliniekCustomer,maartenskliniekLocation,roadLegMinutes,roadStopAddress,renameRoadPoint,routeFingerprint,DEPOT_ID,NEW_STOP_ID,type AddressLocation,type RoadRoute,type SmartStopInsertion} from "./roadRouting";
 import { useRoadRouteTimes } from "./useRoadRouteTimes";
 const AddRouteStopDialog=dynamic(()=>import("./AddRouteStopDialog"));
 import { createRouteSaveQueue } from "./routeSaveQueue";
@@ -1024,6 +1024,9 @@ function fixedCustomerMatchesByText(
   receipt: ReceiptSummary,
   fixedCustomer: FixedCustomerSummary
 ) {
+  if (isMaartenskliniekCustomer(fixedCustomer.customerName, fixedCustomer.customerNumbers)) {
+    return isMaartenskliniekCustomer(receipt.customer, fixedCustomerNumbersForReceipt(receipt));
+  }
   const receiptCustomer = normalizeMatchText(receipt.customer);
   const receiptAddress = normalizeMatchText(
     [receipt.address, receipt.deliveryAddress, receipt.alternativeAddress || ""].join(
@@ -1090,9 +1093,12 @@ function applyFixedCustomerDefaults(
   receipts: ReceiptSummary[],
   fixedCustomers: FixedCustomerSummary[]
 ): ReceiptSummary[] {
-  if (!fixedCustomers.length) return receipts;
-
-  return receipts.map((receipt) => {
+  return receipts.map((source) => {
+    const clinicDelivery = isMaartenskliniekCustomer(source.customer, fixedCustomerNumbersForReceipt(source)) &&
+      receiptFulfillment(source) !== "afhalen";
+    const receipt = clinicDelivery
+      ? { ...source, deliveryAddress: maartenskliniekLocation.label, alternativeAddress: undefined }
+      : source;
     const fixedCustomer = fixedCustomerForReceipt(receipt, fixedCustomers);
     if (!fixedCustomer) return receipt;
 
