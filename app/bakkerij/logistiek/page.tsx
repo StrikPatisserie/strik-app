@@ -2,12 +2,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { StrikPageHeader, StrikShell, strikIcons } from "../../StrikUI";
 
-const menuItems = [
-  { href: "/bakkerij/logistiek/bezorgritten", title: "Bezorgritten", icon: strikIcons.bezorgers },
-  { href: "/bakkerij/logistiek/kratten", title: "Kratten", icon: strikIcons.kratten },
-  { href: "/magazijn/verpakking", title: "Havelaar", icon: strikIcons.logistiek },
-];
-
 export default function BakkerijLogistiekPage() {
   return (
     <StrikShell wide>
@@ -36,20 +30,14 @@ export default function BakkerijLogistiekPage() {
           </span>
         </Link>
 
-        <ul className="grid w-full max-w-[16rem] gap-2 sm:max-w-[14rem]">
-          {menuItems.map(({ href, title, icon }) => (
-            <li key={href}>
-              <Link
-                href={href}
-                className="group flex min-h-12 items-center gap-3 rounded-full bg-[#fffdf8] px-4 py-2 font-bold outline-offset-2 hover:bg-white focus-visible:outline-2 focus-visible:outline-[#49342d]"
-              >
-                <Image src={icon} width={30} height={30} alt="" className="size-7 shrink-0" />
-                <span>{title}</span>
-                <span aria-hidden="true" className="ml-auto text-[#576a53] motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5">→</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <Link
+          href="/magazijn/verpakking"
+          className="group flex min-h-12 w-full max-w-[14rem] items-center gap-3 rounded-full bg-[#fffdf8] px-4 py-2 font-bold outline-offset-2 hover:bg-white focus-visible:outline-2 focus-visible:outline-[#49342d]"
+        >
+          <Image src={strikIcons.logistiek} width={30} height={30} alt="" className="size-7 shrink-0" />
+          Havelaar
+          <span aria-hidden="true" className="ml-auto text-[#576a53] motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5">→</span>
+        </Link>
       </nav>
     </StrikShell>
   );

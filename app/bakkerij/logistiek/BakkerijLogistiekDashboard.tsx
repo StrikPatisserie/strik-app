@@ -17,6 +17,7 @@ import { routePrintPaginationScript } from "./routePrintPagination";
 import { photoPrintEditorScript } from "./photoPrintEditor";
 import { photoPrintStudioStyles } from "./photoPrintStudioStyles";
 import { isInternalShopCustomer, normalizeReceiptDelivery } from "./receiptDelivery";
+const KratOverzicht = dynamic(() => import("../../bezorgers/KratOverzicht"));
 const DagstartDriverNotes = dynamic(() => import("../../bezorgers/DagstartDriverNotes"));
 const BusinessDeliveries = dynamic(() => import("./BusinessDeliveries"));
 const OliebollenDistribution = dynamic(() => import("./OliebollenDistribution"));
@@ -9816,7 +9817,9 @@ function learningSignalsFor(
   return signals.length ? signals : ["nog geen signaal"];
 }
 
-export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:{initialDate?:string; showIceTotals:boolean}) {
+export default function BakkerijLogistiekDashboard({initialDate, initialCratesOpen = false, showIceTotals}:{initialDate?:string; initialCratesOpen?:boolean; showIceTotals:boolean}) {
+  const [cratesOpen, setCratesOpen] = useState(initialCratesOpen);
+  const crateTrigger = useRef<HTMLButtonElement>(null);
   const [activeTab, setActiveTab] = useState<DashboardTab>("routes");
   const [dateState, setDateState] = useState<DateState>(()=>{const state=createDateState();return initialDate?{...state,selectedDate:initialDate}:state;});
   const [fileSnapshot, setFileSnapshot] = useState<FileSnapshot | null>(null);
@@ -11552,9 +11555,13 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
     <StrikShell wide>
       <div className="flex items-center gap-3">
         <StrikPageHeader title="Dagstart" icon={strikIcons.logistiekDagstart} />
-        <a className={styles.crateLink} href="/bakkerij/logistiek/kratten" aria-label="Kratten per adres" title="Kratten per adres">
+        <button ref={crateTrigger} type="button" className={styles.crateLink} onClick={() => setCratesOpen(true)} aria-haspopup="dialog" aria-label="Kratten per adres" title="Kratten per adres">
           <span aria-hidden="true" style={{ mask: `url("${strikIcons.kratten}") center / contain no-repeat` }} />
-        </a>
+        </button>
+        {cratesOpen && <KratOverzicht onClose={() => {
+          setCratesOpen(false);
+          crateTrigger.current?.focus({preventScroll: true});
+        }} />}
       </div>
       {activeBusinessData?.warnings.map(message => <p role="alert" key={message}>{message}</p>)}
       {monthDay >= "12-01" && monthDay < "12-23" && (
@@ -13052,7 +13059,9 @@ function RoutesPanel({
               data-bus={busId || "extra"}
             >
               <header className={styles.busHeader}>
-                <span aria-hidden="true" className={styles.busWheel} />
+                <a className={styles.busWheel}
+                  href={`/bezorgers?dag=${selectedPlan.date}&voorbeeld=${encodeURIComponent(group.routes[0].id)}`}
+                  aria-label={`Bekijk ${group.vehicle} als bezorger`} title="Bekijk als bezorger" />
                 <div className="min-w-0">
                   <h3 className={styles.busTitle}>{routeGroupDisplayTitle(group.vehicle)}</h3>
                   <p className={styles.busRounds}>

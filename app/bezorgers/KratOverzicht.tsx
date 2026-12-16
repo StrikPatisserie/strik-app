@@ -1,35 +1,79 @@
 "use client";
-import {useEffect,useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {crateLabels} from "./ritmodel.mjs";
-import type {Balance,Exchange} from "./types";
+import type {Balance, Exchange} from "./types";
 import styles from "./ritten.module.css";
 
-export default function KratOverzicht(){
-  const [data,setData]=useState<{balances:Balance[];history:Exchange[]}|null>(null),[error,setError]=useState(''),[search,setSearch]=useState('');
-  useEffect(()=>{
-    const abort=new AbortController();
-    async function read(){try{
-      const res=await fetch('/api/bezorgritten?view=kratten',{cache:'no-store',signal:abort.signal});
-      if(!res.ok)throw Error();const next=await res.json();if(!abort.signal.aborted){setData(next);setError('');}
-    }catch{if(!abort.signal.aborted)setError('Het krattenoverzicht kon niet worden opgehaald.');}}
-    void read();const timer=setInterval(()=>{if(!document.hidden)void read();},8000);return ()=>{abort.abort();clearInterval(timer);};
-  },[]);
-  const rows=data?.balances.filter(r=>r.saldo.some(n=>n!==0));
-  const shown=rows?.filter(r=>(r.naam+' '+r.adres).toLowerCase().includes(search.trim().toLowerCase()));
-  return <main className={styles.page}><a href="/bakkerij/logistiek">← Logistiek</a><h1>Kratten per adres</h1>
-    <p>Geleverd min retour, vanaf de eerste registratie.</p>
-    {error&&<p role="alert">{error}</p>}
-    {!data&&!error&&<p>Stand ophalen…</p>}
-    {data&&<><section className={styles.card}>
-      {rows?.length?<><label>Zoek een adres<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Winkel, klant of straat"/></label>
-      {shown?.map(row=><article key={row.plek} className={styles.balance}><h3>{row.naam}</h3><span>{row.adres}</span>
-      <dl>{crateLabels.map((name,i)=><div key={name}><dt>{name}</dt><dd>{row.saldo[i]}</dd></div>)}</dl></article>)}
-      {!shown?.length&&<p>Geen adres gevonden.</p>}
-      {shown?.some(r=>r.saldo.some(n=>n<0))&&<p>Bij een minstand zijn meer exemplaren retour gemeld dan geleverd sinds de start van de registratie.</p>}</>:<p>Geen openstaande kratten of onderstellen geregistreerd.</p>}
-    </section>
-    <details className={styles.card}><summary>Laatste registraties</summary>{data.history.length?data.history.map(e=><article className={styles.balance} key={e.id}>
-      <strong>{e.naam}</strong><p>{new Date(Number(e.tijd)).toLocaleString('nl-NL',{timeZone:'Europe/Amsterdam',dateStyle:'short',timeStyle:'short'})} · {e.bezorger}</p>
-      {crateLabels.map((name,i)=>(e.geleverd[i]>0||e.retour[i]>0)&&<p key={name}>{name} · {e.geleverd[i]} geleverd · {e.retour[i]} retour</p>)}
-    </article>):<p>Nog geen registraties.</p>}</details></>}
-  </main>;
+type Overview = {balances: Balance[]; history: Exchange[]};
+
+export default function KratOverzicht({onClose}: {onClose: () => void}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [data, setData] = useState<Overview | null>(null);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    dialog.current?.showModal();
+    const abort = new AbortController();
+    let loading = false;
+    async function read() {
+      if (loading || document.hidden) return;
+      loading = true;
+      try {
+        const response = await fetch("/api/bezorgritten?view=kratten", {cache: "no-store", signal: abort.signal});
+        if (!response.ok) throw Error();
+        const overview: Overview = await response.json();
+        if (!abort.signal.aborted) {
+          setData(overview);
+          setError("");
+        }
+      } catch {
+        if (!abort.signal.aborted) setError("Het krattenoverzicht kon niet worden opgehaald.");
+      } finally {
+        loading = false;
+      }
+    }
+    void read();
+    const timer = setInterval(read, 8000);
+    document.addEventListener("visibilitychange", read);
+    return () => {
+      abort.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", read);
+    };
+  }, []);
+
+  const balances = data?.balances.filter(row => row.saldo.some(n => n !== 0)) || [];
+  const query = search.trim().toLocaleLowerCase("nl");
+  const matches = balances.filter(row => (row.naam + " " + row.adres).toLocaleLowerCase("nl").includes(query));
+  return <dialog ref={dialog} className={`${styles.dialog} ${styles.overview}`}
+    aria-labelledby="crate-overview-title" onClose={onClose}>
+    <header className={styles.overviewHeader}>
+      <h2 id="crate-overview-title">Kratten per adres</h2>
+      <button type="button" aria-label="Sluiten" onClick={() => dialog.current?.close()}>×</button>
+    </header>
+    {error && <p role="alert">{error}</p>}
+    {!data && !error && <p role="status">Stand ophalen…</p>}
+    {data && <>
+      {balances.length > 0 ? <>
+        <input type="search" aria-label="Zoek een adres" placeholder="Zoek op winkel, klant of straat"
+          value={search} onChange={event => setSearch(event.target.value)} />
+        {matches.map(row => <article key={row.plek} className={styles.balance}>
+          <h3>{row.naam}</h3><span>{row.adres}</span>
+          <dl>{crateLabels.map((label, index) => <div key={label}><dt>{label}</dt><dd>{row.saldo[index]}</dd></div>)}</dl>
+        </article>)}
+        {!matches.length && <p>Geen adres gevonden.</p>}
+        {matches.some(row => row.saldo.some(n => n < 0)) && <p>Een minstand betekent dat er meer is meegenomen dan afgegeven sinds de eerste registratie.</p>}
+      </> : <p>Geen openstaande kratten of onderstellen.</p>}
+      <details className={styles.crateHistory}>
+        <summary>Laatste registraties</summary>
+        {data.history.length ? data.history.map(entry => <article className={styles.balance} key={entry.id}>
+          <strong>{entry.naam}</strong><p>{entry.adres}</p>
+          <p>{new Date(Number(entry.tijd)).toLocaleString("nl-NL", {timeZone: "Europe/Amsterdam", dateStyle: "short", timeStyle: "short"})} · {entry.bezorger}</p>
+          {crateLabels.map((label, index) => (entry.geleverd[index] > 0 || entry.retour[index] > 0) &&
+            <p key={label}>{label} · {entry.geleverd[index]} afgegeven · {entry.retour[index]} meegenomen</p>)}
+        </article>) : <p>Nog geen registraties.</p>}
+      </details>
+    </>}
+  </dialog>;
 }

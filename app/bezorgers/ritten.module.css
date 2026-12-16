@@ -9,3 +9,30 @@
 .preview{justify-content:space-between;flex-wrap:wrap;padding:.65rem .85rem;background:#fff2c7;border-radius:.8rem}
 .depot{border-inline-start:3px solid #96ad90;padding:.25rem .75rem;margin:.75rem 0}
 .depot p,.assigned{font-size:.95rem}
+
+.page .crateButton {
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+  padding: 6px;
+  border-radius: 50%;
+  background: #edf2e8;
+}
+.page .crateButton:hover { background: #dce8d7; }
+.stopHeading, .overviewHeader { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.stopHeading > strong { min-width: 0; }
+.dialog.overview { width: min(34rem, calc(100% - 1.5rem)); overscroll-behavior: contain; }
+.overviewHeader h2 { font-size: 1.4rem; font-weight: 800; }
+.overview h3 { font-weight: 750; }
+.overviewHeader button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #aebdae;
+  border-radius: 50%;
+  cursor: pointer;
+  font-size: 1.4rem;
+}
+.overview input { width: 100%; padding: .65rem .8rem; font-size: 1rem; border: 1px solid #aebdae; border-radius: .6rem; }
+.crateHistory { border-top: 1px solid #c3d3bc; }
+.crateHistory summary { padding: .8rem 0; cursor: pointer; font-weight: 700; }

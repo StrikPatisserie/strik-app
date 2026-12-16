@@ -18,7 +18,7 @@ export const strikIcons = {
   ijsChocolade: "/APP_icons_ijsenchoco.svg",
   info: "/icons_strik_info.svg",
   bezorgers: "/stuur.svg",
-  kratten: "/krat.svg",
+  kratten: "/broodkrat.svg",
   logistiek: "/aoo-logistiek.svg",
   logistiekDagstart: "/APP_icons_strikdagstart.svg",
   management: "/icons_strik_management.svg",

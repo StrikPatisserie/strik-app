@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50" fill="none" stroke="#181818" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Open stapelrand en binnenwanden -->
+  <path d="m3.5 17 27-9.2 16 8.6-27.3 10.1z"/>
+  <path d="m7.4 17.2 23-7.7 12.1 6.6-23.1 8.4zM30.4 9.5v7.1l-13 4.5m13-4.5 4.7 2.5"/>
+  <!-- Lage kunststof bak met verstevigde bodem -->
+  <path d="m3.5 17 .3 3.2 15.4 9.4 27-10 .3-3.2M5.2 21.1l1.5 12.6 12.8 8.1L43.4 33l1.5-12.8M19.2 29.6l.3 12.2M6.5 31.4l12.9 8.1 24.3-8.9"/>
+  <!-- Open handgrepen en ventilatiesleuven -->
+  <path d="m10.2 26 5.2 3.2.2 2-5.2-3.2zM26.5 28l10-3.7-.2 2.1-9.8 3.6z"/>
+  <path d="m8.8 29.6 2 1.2m2.4 1.5 2 1.2m7.6.1 3.3-1.2m3-1.1 3.3-1.2m2.9-1 4.1-1.5"/>
+</svg>

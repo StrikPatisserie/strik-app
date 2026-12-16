@@ -7,6 +7,7 @@
   background: #fffefa;
   color: #264e37;
 }
+.crateLink { cursor: pointer; }
 .crateLink:hover { background: #edf2e9; }
 .crateLink > span { width: 27px; height: 27px; background: currentColor; }
 .dayOverview {
@@ -145,6 +146,8 @@
   border-radius: 50%;
   background: var(--bus-accent) url("/stuur.svg") center / 115% no-repeat;
 }
+.busWheel:hover { box-shadow: 0 0 0 2px #fffefa; }
+.busWheel:focus-visible { outline: 2px solid #fffefa; outline-offset: 3px; }
 .busTitle {
   margin: 0;
   font-size: 16px;
