@@ -11604,6 +11604,10 @@ export default function BakkerijLogistiekDashboard() {
         description="Ochtendregie, pakbonnen, routes en tweede rondes."
       />
 
+      <div className="mb-3 flex flex-wrap gap-3 text-sm font-bold text-[#264e37]">
+        <a className="rounded-xl bg-white px-4 py-3" href={`/bakkerij/logistiek/bezorgritten?dag=${selectedPlan.date}`}>Bezorgritten toewijzen</a>
+        <a className="rounded-xl bg-white px-4 py-3" href="/bakkerij/logistiek/kratten">Kratten per adres</a>
+      </div>
       {activeBusinessData?.warnings.map(message => <p role="alert" key={message}>{message}</p>)}
       {Boolean(activeBusinessData?.pickupNotes.length) && <section aria-label="Afhalen bij de bakkerij" className="my-3 rounded-xl border border-[#c3d3bc] bg-white px-4 py-3">
         <h2 className="font-bold">Afhalen bij de bakkerij</h2>

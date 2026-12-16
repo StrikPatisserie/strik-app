@@ -3,6 +3,7 @@ import type { UserProfile } from "../supabase/types";
 export type SignupDepartment =
   | "winkel"
   | "ijs"
+  | "bezorger"
   | "productie";
 
 export const WINKEL_STORE_IDS = [
@@ -75,6 +76,13 @@ export const SIGNUP_DEPARTMENTS: {
     description: "IJssalons, bestellen, opstart/afsluit en ijsdocumenten.",
     role: "ijs",
     store: "ijs",
+  },
+  {
+    id: "bezorger",
+    label: "Bezorger",
+    description: "Je eigen bezorgrit, stops en kratten.",
+    role: "bezorger",
+    store: "logistiek",
   },
   {
     id: "productie",
@@ -203,6 +211,7 @@ export function getDefaultPathForRole(role: string | null | undefined) {
   if (normalizedRole === "winkel") return "/winkel";
   if (normalizedRole === "ijs" || normalizedRole === "ijssalon") return "/ijs";
   if (normalizedRole === "bakkerij") return "/bakkerij";
+  if (normalizedRole === "bezorger") return "/bezorgers";
   if (normalizedRole === "logistiek") return "/bakkerij/logistiek";
 
   return "/";
@@ -486,6 +495,8 @@ export function canAccessPath(
   pathname: string
 ) {
   if (!profile?.active) return false;
+  if (pathname === "/bezorgers" || pathname.startsWith("/bezorgers/")) return profile.role === "bezorger" || canAccessLogistiek(profile);
+  if (profile.role === "bezorger") return pathname === "/" || pathname === "/profiel" || pathname.startsWith("/profiel/");
   if (pathname==="/persoonlijk" || pathname.startsWith("/persoonlijk/")) return canAccessPersonalNotes(profile);
   if (pathname === "/leveranciers" || pathname.startsWith("/leveranciers/")) return canAccessSuppliers(profile);
   if (pathname === "/" || pathname === "/sint-voor-bedrijven" || pathname === "/kerst-voor-bedrijven") return true;

@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getIsoWeek } from "./management/revenueData";
 import KerstmatrixCard from "./management/kerstmatrix/KerstmatrixCard";
@@ -19,6 +20,7 @@ import {canManageWeeklyOffers} from "./lib/auth/weeklyOffers";
 import WelcomeHighlights from "./WelcomeHighlights";
 
 const baseSections = [
+  { href: "/bezorgers", title: "Bezorgers", subtitle: "Mijn route en kratten", icon: strikIcons.bezorgers },
   { href:"/persoonlijk",title:"Mijn to-do’s",subtitle:"Jouw eigen notities en belangrijke gegevens",icon:strikIcons.personalTodo },
   {
     href: "/winkel",
@@ -105,6 +107,7 @@ export default async function Home() {
     getCurrentProfile(),
     getFeatureVisibilitySettings(),
   ]);
+  if (profile?.active && profile.role === "bezorger") redirect("/bezorgers");
   const visibleSections = filterAllowedItems(
     filterVisibleMainNavigationItems(baseSections, featureVisibility),
     profile

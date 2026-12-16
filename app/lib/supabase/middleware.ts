@@ -189,6 +189,9 @@ export async function updateSession(request: NextRequest) {
       mfaUrl.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
       return withSessionCookies(NextResponse.redirect(mfaUrl));
     }
+    if (isApi && currentProfile?.role === "bezorger" && pathname !== "/api/bezorgritten") {
+      return withSessionCookies(NextResponse.json({message:"Deze gegevens horen niet bij je bezorgrit."},{status:403}));
+    }
     const managementApi =
       pathname === "/api/management-payment-requests" ||
       pathname === "/api/productie/transfer" ||

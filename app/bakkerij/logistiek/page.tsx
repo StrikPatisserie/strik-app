@@ -2,6 +2,8 @@ import DepartmentHub from "../../DepartmentHub";
 import { strikIcons } from "../../StrikUI";
 
 const logistiekItems = [
+  { href: "/bakkerij/logistiek/bezorgritten", title: "Bezorgritten", description: "Ritten toewijzen en volgen.", icon: strikIcons.bezorgers, accent: "green" as const },
+  { href: "/bakkerij/logistiek/kratten", title: "Kratten", description: "Openstaande kratten en onderstellen per adres.", icon: strikIcons.kratten, accent: "yellow" as const },
   {
     href: "/bakkerij/logistiek/dagstart",
     title: "Dagstart",

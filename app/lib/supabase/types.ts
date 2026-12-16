@@ -14,6 +14,7 @@ export type UserRole =
   | "management"
   | "winkel"
   | "bakkerij"
+  | "bezorger"
   | "logistiek"
   | "ijs"
   | "medewerker";
@@ -45,6 +46,7 @@ export const USER_ROLES: { id: UserRole; label: string }[] = [
   { id: "winkel", label: "Winkel" },
   { id: "ijs", label: "IJssalon" },
   { id: "bakkerij", label: "Bakkerij" },
+  { id: "bezorger", label: "Bezorger" },
   { id: "logistiek", label: "Logistiek" },
   { id: "medewerker", label: "Medewerker" },
 ];

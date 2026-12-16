@@ -53,7 +53,7 @@ export default function AppChrome({
 
   return (
     <>
-      <NotificationMonitor />
+      {profile?.role !== "bezorger" && <NotificationMonitor />}
       <WeddingAppointmentMonitor key={profile?.id || "guest"} profile={profile} />
       <LogoutButton profile={profile} />
       <div data-app-frame className="app-frame min-h-dvh">

@@ -15,6 +15,7 @@ const mainNavItems = [
   { href: "/feestdagen", label: "Feestdagen", icon: strikIcons.feestdagen },
   { href: "/winkel", label: "Winkel", icon: strikIcons.winkel },
   { href: "/ijs", label: "IJssalons", icon: strikIcons.ijs },
+  { href: "/bezorgers", label: "Bezorgers", icon: strikIcons.bezorgers },
   { href: "/bakkerij/logistiek", label: "Logistiek", icon: strikIcons.logistiek },
   { href: "/bakkerij/productie", label: "Productie", icon: strikIcons.productie },
   { href: "/management", label: "Management", icon: strikIcons.management },

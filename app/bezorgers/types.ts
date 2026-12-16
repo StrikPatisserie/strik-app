@@ -1,0 +1,21 @@
+export type Counts = [number, number, number, number];
+export type Stop = {
+  id: string; place: string; custom?: { name: string; address: string; note?: string };
+  note?: string; noticeId?: string; changed?: string; serviceMinutes?:number; limit?: number; arr?: number; done?: number;
+};
+export type Action = {
+  id: string; kind: 'assign'|'note'|'start'|'arrive'|'leave'|'missed'|'add'|'first'|'crates'|'undo';
+  at: number; stop?: string; driver?: string; note?: string; popup?: boolean; place?: string;
+  title?: string; address?: string; target?: string; delivered?: Counts; returned?: Counts;
+};
+export type Event = Action & {name:string; actor:string; message:string; received:number};
+export type State = {driver:string; start:number; stops:Stop[]};
+export type Run = {
+  id:string; bus:string; title:string; day:string; roadSeconds?:Record<string,number>; plannedStart:number; initial:Stop[];
+  state:State; events:Event[]; rev:number; undo:null|{actor:string;id:string;state:State;message:string}
+};
+export type Driver = {id:string; full_name:string};
+export type Stats = Record<string,{n:number;minutes:number}>;
+export type Snapshot = {runs:Run[]; drivers:Driver[]; stats:Stats};
+export type Balance = {plek:string;naam:string;adres:string;saldo:Counts};
+export type Exchange = {id:string;tijd:number;bezorger:string;naam:string;adres:string;geleverd:Counts;retour:Counts};

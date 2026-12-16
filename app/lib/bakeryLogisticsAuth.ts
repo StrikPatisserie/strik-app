@@ -25,5 +25,5 @@ export async function canAccessLogisticsRequest(request: Request, bodyKey = "") 
 
   const profile = await getCurrentProfile();
 
-  return Boolean(profile?.active);
+  return Boolean(profile?.active && profile.role !== "bezorger");
 }
