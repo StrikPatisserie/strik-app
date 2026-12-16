@@ -8,7 +8,7 @@ function load(file,imports={},expose='') {
 }
 const dates=load('app/lib/businessOrderDeliveries.ts');
 const values=load('app/lib/businessReceiptValue.ts',{'./businessOrderDeliveries':dates});
-const dashboard=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',{'../../lib/businessReceiptValue':values,'./routeHistory':load('app/bakkerij/logistiek/routeHistory.ts')},'exports.totals=dayPlanWithReceiptTotals;exports.stats=buildStats;');
+const dashboard=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',{'../../lib/businessReceiptValue':values,'./routeHistory':load('app/bakkerij/logistiek/routeHistory.ts')},'exports.totals=dayPlanWithReceiptTotals;exports.stats=buildStats;exports.batchWarning=batchWarningFor;');
 const order=(extra={})=>({id:'works',customerName:'B2Works / FoodWerk – eindejaarstaarten 2026',status:'akkoord',deliveryDate:'2026-12-08',deliveryDateEnd:'2026-12-15',deliveryWindowType:'range',...extra});
 const receipt=(customer,value,extra={})=>({id:customer,receiptNumber:'123',customer,value,tags:[],time:'12:00',address:'',deliveryAddress:'',fulfillment:'bezorgen',route:'',note:'',internalNote:'',customerNote:'',lines:[],...extra});
 
@@ -51,4 +51,18 @@ test('the ice season switch only controls the IJs/tempex metric', () => {
  const closed = dashboard.stats(plan, totals, false);
  assert.equal(open.find(stat => stat.label === 'IJs/tempex').value, '4 / 2');
  assert.deepEqual(closed, open.filter(stat => stat.label !== 'IJs/tempex'));
+});
+
+test('Dagstart only warns when the expected receipts are missing or a read or upload failed', () => {
+ const warning = dashboard.batchWarning;
+ assert.equal(warning('ready', 'definitief', true, ''), '');
+ assert.equal(warning('ready', 'prognose', false, ''), '');
+ assert.equal(warning('ready', 'historie', false, ''), '');
+ for (const state of ['idle', 'loading']) assert.equal(warning(state, undefined, true, ''), '');
+ for (const status of [undefined, 'prognose', 'wacht']) {
+   assert.equal(warning('ready', status, true, ''), 'Definitieve bonnen ontbreken.');
+ }
+ assert.equal(warning('ready', undefined, false, ''), 'Nog geen bonnen ingeladen.');
+ assert.equal(warning('error', 'definitief', true, ''), 'Bonnen ophalen is niet gelukt.');
+ assert.equal(warning('ready', undefined, true, 'PDF is onleesbaar.'), 'PDF is onleesbaar.');
 });

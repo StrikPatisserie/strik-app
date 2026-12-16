@@ -1,3 +1,14 @@
+.crateLink {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #fffefa;
+  color: #264e37;
+}
+.crateLink:hover { background: #edf2e9; }
+.crateLink > span { width: 27px; height: 27px; background: currentColor; }
 .dayOverview {
   min-width: 0;
   border: 1px solid #c3cdbd;
@@ -55,21 +66,33 @@
   font-weight: 500;
   line-height: 1.4;
 }
+.batchWarning { margin-top: 3px; }
+.batchWarning summary, .metricDetails summary { list-style: none; cursor: pointer; }
+.batchWarning summary::-webkit-details-marker, .metricDetails summary::-webkit-details-marker { display: none; }
+.batchWarning summary { display: inline-grid; place-items: center; min-width: 32px; min-height: 32px; border-radius: 50%; }
+.batchWarning summary > span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #49342d; background: #fed500; font-size: 15px; font-weight: 850; }
+.batchWarning .batchStatus { margin: 0 0 0 4px; color: #7d382c; }
+.batchStatus button { min-height: 32px; padding: 3px 5px; font-weight: 700; text-decoration: underline; cursor: pointer; }
 .batchActions { display: grid; justify-items: end; gap: 7px; }
 .batchActions > div { align-items: center; }
 .batchActions button { box-shadow: none; }
 .metricGrid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   border-top: 1px solid #dfe4d9;
   background: #f4f6ef;
 }
-.metricGrid[data-with-ice] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .metricGrid { border-radius: 0 0 13px 13px; overflow: hidden; }
 .noteToggle { color: #35563b; min-height: 28px; font-size: 12px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.metricCell { min-width: 0; padding: 8px 12px; border-left: 1px solid #dfe4d9; }
+.metricCell { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; grid-column: span 2; padding: 2px 6px; border-left: 1px solid #dfe4d9; }
 .metricCell:first-child { border-left: 0; }
-.metricCell[data-banket] { grid-column: 1 / -1; border-top: 1px solid #dfe4d9; border-left: 0; }
+.metricDetails { min-width: 0; }
+.metricDetails summary { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; min-height: 34px; padding: 3px; border-radius: 6px; color: #283c2e; font-size: 14px; line-height: 1.15; font-weight: 750; font-variant-numeric: tabular-nums; }
+.metricDetails summary:hover { background: #e7ede2; }
+.metricDetails summary[data-alert], .earlyCount[data-early] { color: #a53d2b; }
+.earlyCount { color: #71695f; white-space: nowrap; }
+.metricHint { display: block; padding: 0 3px 5px; color: #4c594a; font-size: 11px; line-height: 1.3; }
+.metricDetails summary:focus-visible, .batchWarning summary:focus-visible, .crateLink:focus-visible { outline: 2px solid #1c3342; outline-offset: -2px; }
 .viewTabs {
   display: flex;
   gap: 5px;
@@ -306,15 +329,19 @@
   outline: 2px solid #1c3342;
   outline-offset: 2px;
 }
-@media (min-width: 1100px) {
-  .metricGrid { grid-template-columns: minmax(0, .9fr) minmax(0, .8fr) minmax(260px, 2.35fr); }
-  .metricGrid[data-with-ice] { grid-template-columns: minmax(0, .9fr) minmax(0, .8fr) minmax(0, .75fr) minmax(260px, 2.35fr); }
-  .metricCell[data-banket] { grid-column: auto; border-top: 0; border-left: 1px solid #dfe4d9; }
+@media (max-width: 639px) {
+  .metricGrid:not([data-with-ice]) .metricCell:nth-child(-n+2) { grid-column: span 3; }
+  .metricCell:nth-last-child(-n+3) { border-top: 1px solid #dfe4d9; }
+  .metricCell[data-kind="pastry"] { border-left: 0; }
+}
+@media (min-width: 640px) {
+  .metricGrid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .metricGrid[data-with-ice] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .metricCell { grid-column: auto; }
 }
 @media (max-width: 750px) {
   .dayToolbarLayout > div:first-child { flex-basis: 100%; }
   .batchActions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; width: 100%; }
-  .metricCell { padding: 8px; }
   .routeToolbar > h2 { flex-basis: 100%; }
   .routeToolbar { gap: 6px; }
   .departure { padding: 3px 5px; gap: 4px; }
@@ -322,6 +349,7 @@
   .roadInfo > summary { width: 24px; }
 }
 @media (pointer: coarse) {
+  .metricDetails summary, .batchWarning summary { min-height: 44px; min-width: 44px; }
   .busAction { width: 44px; height: 44px; }
   .driverTrigger, .driverDialog button { min-height: 44px; }
   .dayButton, .calendarButton, .routeAction, .viewTab, .undoButton { min-height: 44px; }

@@ -11,6 +11,7 @@ import { createRouteSaveQueue } from "./routeSaveQueue";
 import { buildRouteHistoryModel, deliveryWindow, routeStopDeliveryTime, isPackagingOnlyRound, type RouteHistoryModel } from "./routeHistory";
 import { sinterklaasAcquisitionEndDate } from "./sinterklaasAcquisitionCampaign";
 import { StrikPageHeader, StrikShell, strikIcons } from "../../StrikUI";
+import ProductionIcon from "../../productie/ProductionIcon";
 import { getRoutePrintBlockedReason, openRoutePrintWindow } from "./routePrintWindow";
 import { routePrintPaginationScript } from "./routePrintPagination";
 import { photoPrintEditorScript } from "./photoPrintEditor";
@@ -91,7 +92,6 @@ type FileSnapshot = {
   name: string;
   size: number;
   status: BatchStatus;
-  uploadedAt: string;
 };
 
 type DateState = {
@@ -122,15 +122,11 @@ type DayPlan = {
 };
 
 type DayStat = {
+  kind: "value" | "receipts" | "ice" | "pastry" | "petitFours" | "cake";
   label: string;
   earlyCount?: number;
-  value?: string;
+  value: string;
   alert?: boolean;
-  metrics?: {
-    label: string;
-    value: string;
-    alert: boolean;
-  }[];
 };
 
 type BakeryProductionTotals = {
@@ -1253,6 +1249,14 @@ function batchLabelFor(status: BatchStatus) {
   return "Nog niet";
 }
 
+function batchWarningFor(loadState: BatchLoadState, status: BatchStatus | undefined, definitiveExpected: boolean, importError: string) {
+  if (importError) return importError;
+  if (loadState === "error") return "Bonnen ophalen is niet gelukt.";
+  if (loadState !== "ready") return "";
+  if (definitiveExpected && status !== "definitief") return "Definitieve bonnen ontbreken.";
+  return !status || status === "wacht" ? "Nog geen bonnen ingeladen." : "";
+}
+
 function buildStats(
   plan: DayPlan,
   productionTotals: BakeryProductionTotals,
@@ -1263,41 +1267,53 @@ function buildStats(
 
   return [
     {
+      kind: "value",
       label: "Bonwaarde",
       value: formatCompactCurrency(plan.bonValue ?? plan.orderValue),
       alert: showPressureSignals && (plan.bonValue ?? plan.orderValue) >= 2500,
     },
     {
+      kind: "receipts",
       label: "Pakbonnen",
       value: String(plan.orderCount),
       earlyCount: plan.earlyOrderCount || 0,
       alert: showPressureSignals && plan.orderCount > 35,
     },
-    ...(showIceTotals ? [{ label: "IJs/tempex", value: `${plan.iceTubs} / ${plan.tempexBoxes}` }] : []),
+    ...(showIceTotals ? [{ kind: "ice" as const, label: "IJs/tempex", value: `${plan.iceTubs} / ${plan.tempexBoxes}` }] : []),
     {
-      label: "Banket",
-      metrics: [
-        {
-          label: "Ges. gebak",
-          value: formatCompactNumber(productionTotals.assortedPastry),
-          alert:
-            showPressureSignals && productionTotals.assortedPastry > 100,
-        },
-        {
-          label: "Petit fours",
-          value: formatCompactNumber(productionTotals.petitFours),
-          alert: showPressureSignals && productionTotals.petitFours > 100,
-        },
-        {
-          label: "Feesttaarten",
-          value: formatCompactNumber(productionTotals.marzipanAndCreamCakes),
-          alert:
-            showPressureSignals &&
-            productionTotals.marzipanAndCreamCakes > 5,
-        },
-      ],
+      kind: "pastry",
+      label: "Gesorteerd gebak",
+      value: formatCompactNumber(productionTotals.assortedPastry),
+      alert: showPressureSignals && productionTotals.assortedPastry > 100,
+    },
+    {
+      kind: "petitFours",
+      label: "Petit fours",
+      value: formatCompactNumber(productionTotals.petitFours),
+      alert: showPressureSignals && productionTotals.petitFours > 100,
+    },
+    {
+      kind: "cake",
+      label: "Feesttaarten",
+      value: formatCompactNumber(productionTotals.marzipanAndCreamCakes),
+      alert: showPressureSignals && productionTotals.marzipanAndCreamCakes > 5,
     },
   ];
+}
+
+function DayTotalIcon({ kind }: { kind: DayStat["kind"] }) {
+  if (kind === "value") return null; // The formatted amount already includes €.
+  if (kind === "ice") return <ProductionIcon name="icecream" size={20} />;
+  if (kind === "pastry" || kind === "cake") return <ProductionIcon name={kind} size={20} />;
+  return (
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+      {kind === "receipts" ? (
+        <path d="M5 3l2 1.5L9.5 3 12 4.5 14.5 3 17 4.5 19 3v18l-2-1.5-2.5 1.5-2.5-1.5L9.5 21 7 19.5 5 21V3Zm3.5 5.5h7m-7 4h7m-7 4h4" />
+      ) : (
+        <><path d="m3 9 9-4 9 4-9 4-9-4Zm0 0v8l9 4 9-4V9m-9 4v8M3 13l9 4 9-4" /><circle cx="12" cy="5" r="2" fill="currentColor" /></>
+      )}
+    </svg>
+  );
 }
 
 function receiptFulfillment(receipt: ReceiptSummary): LogisticsFulfillment {
@@ -9849,7 +9865,7 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
   }, [routeSaveState, routeSaveMessage]);
   const [isImporting, setIsImporting] = useState(false);
   const [isOpeningTomorrow, setIsOpeningTomorrow] = useState(false);
-  const [importMessage, setImportMessage] = useState("");
+  const [importError, setImportError] = useState("");
   const [overrideMessage, setOverrideMessage] = useState("");
   const [photoLinkMessage, setPhotoLinkMessage] = useState("");
   const [advancePhotoOpen, setAdvancePhotoOpen] = useState(false);
@@ -9886,7 +9902,6 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
   const [feedbackMessage, setFeedbackMessage] = useState("");
   const [isSavingFeedback, setIsSavingFeedback] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const manualBatchRefreshRef = useRef(false);
   const dateStateRef = useRef(dateState);
   const tomorrowPrefetchRef = useRef<{
     date: string;
@@ -10137,48 +10152,8 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
       isNextLogisticsDateCalendarTomorrow(dateState) &&
       minuteOfDay(dateState.hour, dateState.minute) >=
         DEFINITIVE_BATCH_START_MINUTE_OF_DAY);
-  const definitiveBatchMissing =
-    definitiveBatchExpected &&
-    selectedBatchStatus !== "definitief" &&
-    batchLoadState !== "loading" &&
-    !isImporting;
-  const showManualBatchUpload = definitiveBatchMissing || isImporting;
-  const compactBatchStatus = useMemo(() => {
-    if (isImporting) return "Mailbatch wordt ingeladen...";
-    if (batchLoadState === "loading") return "Mailbatch controleren...";
-    if (definitiveBatchMissing) {
-      return "Let op: geen definitieve batch ingeladen. Controleer.";
-    }
-    if (selectedBatch) {
-      const label = selectedBatch.status === "definitief"
-        ? "Definitief"
-        : selectedBatch.status === "prognose"
-          ? "Prognose"
-          : "Handmatig";
-      return `${label} ingeladen op ${formatDateTimeLabel(selectedBatch.importedAt)}`;
-    }
-    if (fileSnapshot) {
-      const label = fileSnapshot.status === "definitief" ? "Definitief" : "Prognose";
-      return `${label} handmatig ingeladen om ${fileSnapshot.uploadedAt}`;
-    }
-    if (importMessage && batchLoadState === "error") return importMessage;
-    if (batchLoadState === "error") {
-      return "Mailbatch kon niet worden opgehaald. Controleer.";
-    }
-    if (selectedPlan.date < dateState.today) {
-      return `Dagarchief van ${formatDateLabel(selectedPlan.date)}`;
-    }
-    return "Nog geen mailbatch ingeladen.";
-  }, [
-    batchLoadState,
-    dateState.today,
-    definitiveBatchMissing,
-    fileSnapshot,
-    importMessage,
-    isImporting,
-    selectedBatch,
-    selectedPlan.date,
-  ]);
+  const batchWarning = batchWarningFor(batchLoadState, selectedBatchStatus, definitiveBatchExpected, importError);
+  const showManualBatchUpload = definitiveBatchExpected && selectedBatchStatus !== "definitief";
 
   useEffect(() => {
     dateStateRef.current = dateState;
@@ -10241,7 +10216,7 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
         Boolean(tomorrowPrognoseGate(current)) && !tomorrowPrognoseGate(next);
 
       if (calendarChanged || definitiveWindowStarted || forecastWindowOpened) {
-        setImportMessage("");
+        setImportError("");
         setBatchReloadCounter((value) => value + 1);
       }
     }
@@ -10295,11 +10270,10 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
 
   useEffect(() => {
     let ignoreResult = false;
-    const manualRefresh = manualBatchRefreshRef.current;
 
     async function loadBatch() {
       setBatchLoadState("loading");
-      setImportMessage(manualRefresh ? "bonnen opnieuw ophalen..." : "");
+      setImportError("");
 
       try {
         const response = await fetch(
@@ -10334,9 +10308,7 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
           setRouteLearning(null);
           setFixedCustomers([]);
           setPreparationProducts([]);
-          if (manualRefresh) {
-            setImportMessage(data.message || "Opnieuw ophalen is niet gelukt.");
-          }
+          setImportError(data.message || "Bonnen ophalen is niet gelukt.");
           return;
         }
 
@@ -10380,13 +10352,6 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
         }));
         setLoadedBatchDate(dateState.selectedDate);
         setBatchLoadState("ready");
-        if (manualRefresh) {
-          setImportMessage(
-            data.batch
-              ? `Bijgewerkt om ${getUploadTime()}.`
-              : `Geen mailbatch gevonden voor ${formatDateLabel(dateState.selectedDate)}.`
-          );
-        }
       } catch {
         if (!ignoreResult) {
           setBatchLoadState("error");
@@ -10394,10 +10359,7 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
           setRouteDraft(null);
           setRouteLearning(null);
           setFixedCustomers([]);
-          if (manualRefresh) setImportMessage("Opnieuw ophalen is niet gelukt.");
         }
-      } finally {
-        if (manualRefresh) manualBatchRefreshRef.current = false;
       }
     }
 
@@ -10414,7 +10376,7 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
     if (date !== dateStateRef.current.selectedDate) setBatchLoadState("loading");
     setDateState((current) => ({ ...current, selectedDate: date }));
     setFileSnapshot(null);
-    setImportMessage("");
+    setImportError("");
     setOverrideMessage("");
     setPhotoLinkMessage("");
     setFeedbackMessage("");
@@ -10453,10 +10415,9 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
   }
 
   function refreshBatch() {
-    manualBatchRefreshRef.current = true;
     setBatchLoadState("loading");
     setFileSnapshot(null);
-    setImportMessage("bonnen opnieuw ophalen...");
+    setImportError("");
     setDeletedRouteStopSnapshot(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
     setBatchReloadCounter((current) => current + 1);
@@ -11110,7 +11071,7 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
     if (!files.length) return;
 
     setIsImporting(true);
-    setImportMessage("PDF wordt gelezen...");
+    setImportError("");
 
     try {
       const formData = new FormData();
@@ -11147,13 +11108,9 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
         name: files.length === 1 ? files[0].name : `${files.length} PDF-delen`,
         size: files.reduce((total, file) => total + file.size, 0),
         status: data.batch.status,
-        uploadedAt: getUploadTime(),
       });
-      setImportMessage(
-        `${batchLabelFor(data.batch.status)} · ${data.batch.orderCount} bonnen ingelezen.`
-      );
     } catch (error) {
-      setImportMessage(
+      setImportError(
         error instanceof Error ? error.message : "Batch inlezen is niet gelukt."
       );
     } finally {
@@ -11593,15 +11550,11 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
 
   return (
     <StrikShell wide>
-      <StrikPageHeader
-        title="Dagstart"
-        icon={strikIcons.logistiekDagstart}
-        kicker="Bakkerij logistiek"
-        description="Ochtendregie, pakbonnen, routes en tweede rondes."
-      />
-
-      <div className="mb-3 flex flex-wrap gap-3 text-sm font-bold text-[#264e37]">
-        <a className="rounded-xl bg-white px-4 py-3" href="/bakkerij/logistiek/kratten">Kratten per adres</a>
+      <div className="flex items-center gap-3">
+        <StrikPageHeader title="Dagstart" icon={strikIcons.logistiekDagstart} />
+        <a className={styles.crateLink} href="/bakkerij/logistiek/kratten" aria-label="Kratten per adres" title="Kratten per adres">
+          <span aria-hidden="true" style={{ mask: `url("${strikIcons.kratten}") center / contain no-repeat` }} />
+        </a>
       </div>
       {activeBusinessData?.warnings.map(message => <p role="alert" key={message}>{message}</p>)}
       {monthDay >= "12-01" && monthDay < "12-23" && (
@@ -11679,6 +11632,7 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
                 label="Vandaag"
                 onClick={() => selectDate(dateState.today)}
                 status={todayBatchStatus}
+                importedAt={todayBatch?.importedAt}
               />
               <BatchDayButton
                 active={selectedPlan.date === dateState.tomorrow}
@@ -11689,6 +11643,7 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
                 loading={isOpeningTomorrow}
                 onClick={() => void openTomorrow()}
                 status={tomorrowBatchStatus}
+                importedAt={tomorrowBatch?.importedAt}
               />
               <label
                 aria-label="Leverdatum kiezen"
@@ -11706,30 +11661,22 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
                 />
               </label>
             </div>
-            <div
-              className={`${styles.batchStatus} ${
-                definitiveBatchMissing || batchLoadState === "error"
-                  ? "text-[#a43d28]"
-                  : "text-[#7b746c]"
-              }`}
-            >
-              <span className="flex min-w-0 items-center gap-1.5">
-                {(definitiveBatchMissing || batchLoadState === "error") && (
-                  <WarningIcon />
-                )}
-                <span>{compactBatchStatus}</span>
-              </span>
-              {showManualBatchUpload && (
-                <button
-                  type="button"
-                  disabled={isImporting}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="shrink-0 rounded-full border border-[#c95a46] bg-[#fff1ed] px-2.5 py-1 text-[0.62rem] font-black not-italic leading-none text-[#a43d28] transition hover:bg-[#ffe5de] disabled:cursor-wait disabled:opacity-60"
-                >
-                  {isImporting ? "Uploaden..." : "Handmatig uploaden"}
-                </button>
-              )}
-            </div>
+            {isImporting ? (
+              <span role="status" className={styles.batchStatus}>Bonnen inladen…</span>
+            ) : batchWarning ? (
+              <details key={selectedPlan.date} className={styles.batchWarning}>
+                <summary aria-label={batchWarning} title={batchWarning}><span aria-hidden="true">!</span></summary>
+                <div className={styles.batchStatus}>
+                  <span>{batchWarning}</span>
+                  {showManualBatchUpload && (
+                    <button type="button" onClick={() => fileInputRef.current?.click()}>Handmatig uploaden</button>
+                  )}
+                  {batchLoadState === "error" && (
+                    <button type="button" onClick={refreshBatch}>Opnieuw ophalen</button>
+                  )}
+                </div>
+              </details>
+            ) : null}
           </div>
 
           <div className={styles.batchActions}>
@@ -11829,7 +11776,7 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
                   title="Batch wissen"
                   onClick={() => {
                     setFileSnapshot(null);
-                    setImportMessage("");
+                    setImportError("");
                     if (fileInputRef.current) fileInputRef.current.value = "";
                   }}
                   className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#e8e4de] bg-white text-sm font-black text-[#6b645b] shadow-sm transition hover:bg-[#faf8f5]"
@@ -11863,84 +11810,43 @@ export default function BakkerijLogistiekDashboard({initialDate, showIceTotals}:
         <button type="button" className="ml-2 min-h-11 underline underline-offset-2" onClick={() => setActiveTab("bonnen")}>Bonnen bekijken</button>
       </div>}
       <section aria-label="Dagtotalen" className={styles.metricGrid} data-with-ice={showIceTotals || undefined}>
-        {stats.map((stat) => (
-          <div
-            key={stat.label}
-            className={styles.metricCell}
-            data-banket={Boolean(stat.metrics) || undefined}
-          >
-            {stat.metrics ? (
-              <div className="flex h-full min-w-0 items-center gap-2">
-                <p className="shrink-0 text-[0.58rem] font-bold uppercase tracking-[0.08em] text-[#8b8278]">
-                  {stat.label}
-                </p>
-                <div className="grid min-w-0 flex-1 grid-cols-3 divide-x divide-[#efe7dd]">
-                  {stat.metrics.map((metric) => (
-                    <div
-                      key={metric.label}
-                      className={`min-w-0 px-2 first:pl-0 last:pr-0 ${
-                        metric.alert ? "text-[#b43e2b]" : "text-[#1a1815]"
-                      }`}
-                    >
-                      <p className="truncate text-[0.55rem] font-semibold leading-none tracking-normal opacity-70">
-                        {metric.label}
-                      </p>
-                      <p className="mt-1 flex items-center gap-1 text-xs font-black leading-none tabular-nums">
-                        {metric.alert && <WarningIcon />}
-                        {metric.value}
-                        {metric.label === "Feesttaarten" &&
-                          weddingCakeReferences.map(
-                            ({ receiptId, reference }, weddingCakeIndex) => (
-                              <a
-                                key={receiptId}
-                                href={reference.href}
-                                target="_blank"
-                                rel="noreferrer"
-                                aria-label={`Open definitieve bruidstaart ${
-                                  reference.code || reference.search
-                                }`}
-                                title={`Definitieve bruidstaart ${
-                                  reference.code || reference.search
-                                } openen`}
-                                className="relative ml-0.5 inline-flex h-6 w-7 shrink-0 items-center justify-center rounded-lg border border-[#b9cdb4] bg-[#edf5ea] text-[#315641] shadow-sm transition hover:bg-[#dcebd8]"
-                              >
-                                <span
-                                  aria-hidden="true"
-                                  className="h-4 w-4 bg-current"
-                                  style={{
-                                    WebkitMask: `url("${strikIcons.bruidstaart}") center / contain no-repeat`,
-                                    mask: `url("${strikIcons.bruidstaart}") center / contain no-repeat`,
-                                  }}
-                                />
-                                <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#1f4f35] px-0.5 text-[0.48rem] font-black leading-none text-white">
-                                  {weddingCakeIndex + 1}
-                                </span>
-                              </a>
-                            )
-                          )}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div
-                className={`flex h-full items-center justify-between gap-2 ${
-                  stat.alert ? "text-[#b43e2b]" : "text-[#1a1815]"
-                }`}
-              >
-                <p className="truncate text-[0.58rem] font-bold uppercase tracking-[0.08em] opacity-65">
-                  {stat.label}
-                </p>
-                <p className="flex shrink-0 items-center gap-1 text-sm font-black leading-none tabular-nums">
-                  {stat.alert && <WarningIcon />}
-                  {stat.value}
-                  {stat.earlyCount !== undefined && <><span className="font-normal text-[#8a8178]" aria-hidden="true">/</span><span className={stat.earlyCount > 0 ? "text-[#b43e2b]" : "text-[#8a8178]"} title={`${stat.earlyCount} pakbonnen uiterlijk 10:00`} aria-label={`${stat.earlyCount} pakbonnen uiterlijk 10:00`}>{stat.earlyCount}</span></>}
-                </p>
-              </div>
-            )}
-          </div>
-        ))}
+        {stats.map((stat) => {
+          const hint = stat.earlyCount === undefined
+            ? stat.label
+            : `${stat.label} · ${stat.earlyCount} uiterlijk 10:00`;
+          return (
+            <div key={stat.kind} className={styles.metricCell} data-kind={stat.kind}>
+              <details name="dagstart-dagtotaal" className={styles.metricDetails}>
+                <summary title={hint} data-alert={stat.alert || undefined}>
+                  <span className="sr-only">{stat.label} </span>
+                  <DayTotalIcon kind={stat.kind} />
+                  <strong>{stat.value}</strong>
+                  {stat.earlyCount !== undefined && (
+                    <span className={styles.earlyCount} data-early={stat.earlyCount > 0 || undefined}>
+                      <span aria-hidden="true">/ </span>{stat.earlyCount}<span className="sr-only"> uiterlijk 10:00</span>
+                    </span>
+                  )}
+                  {stat.alert && <><WarningIcon /><span className="sr-only"> · Extra druk</span></>}
+                </summary>
+                <span className={styles.metricHint}>{hint}</span>
+              </details>
+              {stat.kind === "cake" && weddingCakeReferences.map(({ receiptId, reference }, index) => (
+                <a
+                  key={receiptId}
+                  href={reference.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`Open definitieve bruidstaart ${reference.code || reference.search}`}
+                  title={`Definitieve bruidstaart ${reference.code || reference.search} openen`}
+                  className="relative inline-flex h-6 w-7 shrink-0 items-center justify-center rounded-lg border border-[#b9cdb4] bg-[#edf5ea] text-[#315641] hover:bg-[#dcebd8]"
+                >
+                  <span aria-hidden="true" className="h-4 w-4 bg-current" style={{ mask: `url("${strikIcons.bruidstaart}") center / contain no-repeat` }} />
+                  <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#1f4f35] px-0.5 text-[0.48rem] font-black leading-none text-white">{index + 1}</span>
+                </a>
+              ))}
+            </div>
+          );
+        })}
       </section>
 
       </div>
@@ -14923,6 +14829,7 @@ function BatchDayButton({
   loading = false,
   onClick,
   status,
+  importedAt,
 }: Readonly<{
   active: boolean;
   alert?: boolean;
@@ -14932,6 +14839,7 @@ function BatchDayButton({
   loading?: boolean;
   onClick: () => void;
   status?: BatchStatus;
+  importedAt?: string;
 }>) {
   const tone = alert
     ? "border-[#dc8c7b] bg-[#fde5df] text-[#923a2a]"
@@ -14947,7 +14855,7 @@ function BatchDayButton({
       aria-pressed={active}
       disabled={disabled}
       onClick={onClick}
-      title={`${label} · ${formatDateLabel(date)}${status ? ` · ${status}` : ""}`}
+      title={`${label} · ${formatDateLabel(date)}${status ? ` · ${status}` : ""}${importedAt ? ` · ingeladen op ${formatDateTimeLabel(importedAt)}` : ""}`}
       className={`${styles.dayButton} ${tone}`}
     >
       <span className="block text-sm font-black leading-none tracking-normal">
