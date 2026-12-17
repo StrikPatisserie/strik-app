@@ -1,121 +1,49 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 
-const CHECK_INTERVAL_MS = 30 * 60 * 1000;
-const RELOAD_VERSION_KEY = "strik-app-auto-refresh-version";
-const RELOAD_AT_KEY = "strik-app-auto-refresh-at";
-const RELOAD_COOLDOWN_MS = 5 * 60 * 1000;
-
-type AppVersionResponse = {
-  version?: string;
-};
-
-type AutoUpdateRefreshProps = {
-  currentVersion: string;
-};
-
-function canReloadForVersion(version: string) {
-  try {
-    const previousVersion = window.sessionStorage.getItem(RELOAD_VERSION_KEY);
-    const previousAt = Number(
-      window.sessionStorage.getItem(RELOAD_AT_KEY) || "0"
-    );
-
-    return (
-      previousVersion !== version ||
-      !previousAt ||
-      Date.now() - previousAt > RELOAD_COOLDOWN_MS
-    );
-  } catch {
-    return true;
-  }
+export default function AutoUpdateRefresh({ currentVersion }: { currentVersion: string }) {
+  const pathname = usePathname();
+  return pathname === "/" && currentVersion !== "development"
+    ? <HomeUpdate currentVersion={currentVersion} />
+    : null;
 }
 
-function rememberReloadForVersion(version: string) {
-  try {
-    window.sessionStorage.setItem(RELOAD_VERSION_KEY, version);
-    window.sessionStorage.setItem(RELOAD_AT_KEY, String(Date.now()));
-  } catch {
-    // Session storage can be unavailable in strict/private browser modes.
-  }
-}
-
-export default function AutoUpdateRefresh({
-  currentVersion,
-}: AutoUpdateRefreshProps) {
-  const checkingRef = useRef(false);
-  const currentVersionRef = useRef(currentVersion);
+function HomeUpdate({ currentVersion }: { currentVersion: string }) {
+  const [available, setAvailable] = useState(false);
 
   useEffect(() => {
-    currentVersionRef.current = currentVersion;
-  }, [currentVersion]);
-
-  useEffect(() => {
-    if (currentVersion === "development") return;
-
-    async function checkForNewVersion() {
-      if (checkingRef.current) return;
-      // The production planner owns its idle/form/save checks and view restore.
-      // Other production forms must also stay open until the user finishes.
-      if (document.querySelector("[data-production-workspace], [data-letter-editing]")) return;
-
-      checkingRef.current = true;
-
+    const controller = new AbortController();
+    let pending = false;
+    async function check() {
+      if (pending || document.visibilityState !== "visible") return;
+      pending = true;
       try {
-        const response = await fetch(`/api/app-version?ts=${Date.now()}`, {
-          cache: "no-store",
-          headers: { "Cache-Control": "no-cache" },
-        });
-        if (!response.ok) return;
-
-        const data = (await response.json()) as AppVersionResponse;
-        const latestVersion =
-          typeof data.version === "string" ? data.version.trim() : "";
-
-        if (
-          document.querySelector("[data-letter-editing]") ||
-          !latestVersion ||
-          latestVersion === currentVersionRef.current ||
-          !canReloadForVersion(latestVersion)
-        ) {
-          return;
+        const response = await fetch("/api/app-version", { cache: "no-store", signal: controller.signal });
+        if (response.ok) {
+          const { version } = await response.json();
+          if (!controller.signal.aborted) setAvailable(typeof version === "string" && !!version && version !== currentVersion);
         }
-
-        rememberReloadForVersion(latestVersion);
-        window.location.reload();
       } catch {
-        // Updates should be invisible unless there is actually a new deploy.
+        // Check again when the home screen becomes visible or reconnects.
       } finally {
-        checkingRef.current = false;
+        pending = false;
       }
     }
-
-    checkForNewVersion();
-
-    const intervalId = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        checkForNewVersion();
-      }
-    }, CHECK_INTERVAL_MS);
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        checkForNewVersion();
-      }
-    };
-
-    window.addEventListener("focus", checkForNewVersion);
-    window.addEventListener("online", checkForNewVersion);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
+    void check();
+    const timer = window.setInterval(check, 30 * 60 * 1000);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", check);
+    window.addEventListener("focus", check);
     return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", checkForNewVersion);
-      window.removeEventListener("online", checkForNewVersion);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("online", check);
+      window.removeEventListener("focus", check);
     };
   }, [currentVersion]);
 
-  return null;
+  return available ? <button type="button" className="fixed right-4 bottom-24 z-40 rounded-full bg-[#214631] px-4 py-2 font-bold text-white shadow md:bottom-4" onClick={() => window.location.reload()}>App bijwerken</button> : null;
 }

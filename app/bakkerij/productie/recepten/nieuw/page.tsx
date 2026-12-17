@@ -6,5 +6,5 @@ import NewRecipeForm from "@/app/productie/NewRecipeForm";
 export default async function NewProductionRecipePage() {
   const profile = await requireCurrentProfile();
   if (!productionDepartments(profile).length) notFound();
-  return <NewRecipeForm />;
+  return <NewRecipeForm key={profile.id} accountId={profile.id} />;
 }

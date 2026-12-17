@@ -5,7 +5,7 @@ const view={week:'2026-11-02',day:'2026-11-06',board:'patisserie',department:'al
 function harness(){
  let now=100000,reloads=0,tick,editing=false,dialog=false,focused=false,storageFails=false;
  const listeners=new Map(),storage=new Map(),cleanups=[];
- const doc={visibilityState:'visible',querySelector:()=>dialog?{}:null,querySelectorAll:()=>editing?[{getClientRects:()=>[{}]}]:[],activeElement:{matches:()=>focused}};
+ const doc={fullscreenElement:{},visibilityState:'visible',querySelector:()=>dialog?{}:null,querySelectorAll:()=>editing?[{getClientRects:()=>[{}]}]:[],activeElement:{matches:()=>focused}};
  const win={addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name),location:{reload:()=>reloads++}};
  const navigator={onLine:true},options={enabled:true,clientVersion:'old-release',serverVersion:'new-release',blocked:false,view};
  const react={useRef:v=>({current:v}),useEffect:fn=>{const clean=fn();if(clean)cleanups.push(clean);}};
@@ -18,7 +18,7 @@ test('a newer release reloads once after a quiet minute, carrying only week/filt
  const raw=h.storage.get(updates.RELOAD_VIEW_KEY),saved=JSON.parse(raw);assert.deepEqual(saved.view,view);assert.equal(saved.route,'/bakkerij/productie?board=patisserie');for(const key of ['tasks','planner','recipes','productionWork'])assert(!raw.includes(key));h.close();assert.equal(h.listeners.size,0);
 });
 test('dialogs, forms, focus, pending saves, offline/hidden pages and recent activity postpone the update',()=>{
- for(const block of [h=>h.dialog=true,h=>h.editing=true,h=>h.focused=true,h=>h.options.blocked=true,h=>h.navigator.onLine=false,h=>h.doc.visibilityState='hidden',h=>h.storageFails=true]){const h=harness();h.advance(120000);block(h);h.tick();assert.equal(h.reloads,0);h.close();}
+ for(const block of [h=>h.doc.fullscreenElement=null,h=>h.dialog=true,h=>h.editing=true,h=>h.focused=true,h=>h.options.blocked=true,h=>h.navigator.onLine=false,h=>h.doc.visibilityState='hidden',h=>h.storageFails=true]){const h=harness();h.advance(120000);block(h);h.tick();assert.equal(h.reloads,0);h.close();}
  const h=harness();h.advance(120000);h.listeners.get('input')();h.tick();assert.equal(h.reloads,0);h.advance(60000);h.tick();assert.equal(h.reloads,1);h.close();
  const saving=harness();saving.options.blocked=true;saving.advance(120000);saving.tick();saving.options.blocked=false;saving.tick();assert.equal(saving.reloads,1);saving.close();
 });

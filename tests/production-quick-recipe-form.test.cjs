@@ -42,7 +42,10 @@ function find(tree, predicate) {
   return found;
 }
 
-function harness(overrides = {}) {
+function harness(overrides = {}, storage = new Map()) {
+  const draftStorage = load('app/productie/recipeDraftStorage.ts', {}, {
+    window: {sessionStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key)}},
+  });
   const slots = [], effects = [], calls = [];
   let cursor = 0, pending = [], saved = 0, closed = 0;
   const sameDeps = (first, second) => first?.length === second?.length && first.every((value, index) => Object.is(value, second[index]));
@@ -74,6 +77,7 @@ function harness(overrides = {}) {
   const lineOrder = load('app/productie/RecipeLineOrder.tsx', {react, 'react/jsx-runtime':jsx,'./RecipeLineOrder.module.css':{}});
   const component = load('app/productie/QuickRecipeForm.tsx', {
     react, 'react/jsx-runtime': jsx, './workRecipe': workRecipe, './planning': planning,
+    './recipeDraftStorage': draftStorage,
     './RecipeLineOrder':{...lineOrder,__esModule:true},
     './QuickRecipeForm.module.css':{__esModule:true,default:{}},
     './ProductionStepsField': { __esModule: true, default: function ProductionStepsField() {} },
@@ -197,4 +201,33 @@ test('baker form reorders separate duplicate lines and submits distinct labels a
  assert.deepEqual(payload.ingredients.map(l=>[l.quantity,l.label,l.sortOrder,l.sourceIndex]),[[3000,'Water 2',0,1],[1000,'Water 1',1,0]]);
  assert.equal(payload.semiFinishedItems[0].sortOrder,2);
  await h.respond(1,{});await saving;assert.equal(h.saved,1);
+});
+
+test('a failed quick recipe save survives reopening in the same account and keeps the original revision', async () => {
+  const storage = new Map();
+  const h = harness({ accountId: 'baker' }, storage);
+  let tree = h.render();
+  find(tree, node => node.type === h.choice).props.onChange('flour-b');
+  tree = h.render();
+  find(tree, node => node.props?.name === 'instructions').props.onChange({ target: { value: 'Met de hand mengen' } });
+  find(tree, node => node.props?.name === 'quantity-0').props.onChange({ target: { value: '1.25' } });
+  tree = h.render();
+  const first = submit(tree);
+  await h.respond(0, {message: 'Offline'}, 503);
+  await first;
+  assert.equal(storage.size, 1);
+  const other = harness({ accountId: 'other' }, storage);
+  other.render();
+  assert.equal(find(other.render(), node => node.props?.name === 'instructions').props.value, '');
+  const reopened = harness({ accountId: 'baker', getRevision: () => 99 }, storage);
+  reopened.render();
+  tree = reopened.render();
+  assert.equal(find(tree, node => node.props?.name === 'quantity-0').props.value, '1.25');
+  assert.equal(find(tree, node => node.props?.name === 'instructions').props.value, 'Met de hand mengen');
+  assert.equal(find(tree, node => node.type === reopened.choice).props.value, 'flour-b');
+  const second = submit(tree);
+  assert.equal(JSON.parse(reopened.calls[0].options.body).revision, 23);
+  await reopened.respond(0, {});
+  await second;
+  assert.equal(storage.size, 0);
 });

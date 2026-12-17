@@ -1,4 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { clearRecipeDraft, readRecipeDraft, writeRecipeDraft } from "../../productie/recipeDraftStorage";
+import { mergeConcurrentChanges } from "../../productie/concurrentChanges";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import RecipeLabelPanel from "./RecipeLabelPanel";
 import ProductionStepsField from "../../productie/ProductionStepsField";
 import { defaultProductionSteps } from "../../productie/planning";
@@ -114,6 +116,7 @@ type QuickCreateDetails = QuickCreateRequest & {
 
 export default function RecipeDetail({
   recipe,
+  recoveryKey,
   ingredients,
   packagingItems,
   recipes,
@@ -129,13 +132,14 @@ export default function RecipeDetail({
   onOpenRecipe,
 }: Readonly<{
   recipe: Recipe;
+  recoveryKey: string;
   ingredients: Ingredient[];
   packagingItems: PackagingItem[];
   recipes: Recipe[];
   startInEditMode?: boolean;
   financialAccess?: boolean;
   onClose: () => void;
-  onSaveRecipe: (recipe: Recipe) => void;
+  onSaveRecipe: (recipe: Recipe, waitForConfirmation?: boolean) => Promise<{ ok: boolean; message?: string }>;
   onDeleteRecipe: (recipe: Recipe) => void;
   onDuplicateRecipe?: (recipe: Recipe) => void;
   onSaveIngredient: (ingredient: Ingredient) => void;
@@ -163,7 +167,26 @@ export default function RecipeDetail({
   const [importCandidateChoices, setImportCandidateChoices] = useState<
     Record<string, ImportCandidateChoice>
   >({});
-  const [draft, setDraft] = useState(() => createRecipeDraft(recipe));
+  const [storageKey, setStorageKey] = useState(recoveryKey);
+  const base = useRef(recipe);
+  const [initialDraft] = useState(() => createRecipeDraft(recipe));
+  const [draft, setDraft] = useState(initialDraft);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [backupWarning, setBackupWarning] = useState(false);
+  useEffect(() => {
+    if (!financialAccess) return;
+    const backup = readRecipeDraft<{base: Recipe; draft: RecipeDraft}>(storageKey);
+    if (!backup?.draft || backup.base?.id !== base.current.id) return;
+    base.current = backup.base;
+    setDraft(backup.draft);
+    setIsEditing(true);
+    setFeedback("Je receptconcept is teruggezet.");
+  }, [storageKey, financialAccess]);
+
+  useEffect(() => {
+    if (!financialAccess || !isEditing || draft === initialDraft || !storageKey) return;
+    setBackupWarning(!writeRecipeDraft(storageKey, { base: base.current, draft }));
+  }, [draft, financialAccess, isEditing, initialDraft, storageKey]);
   const [cardQuantity, setCardQuantity] = useState(
     () => recipe.standardBatchQuantity || getBatchInfo(recipe)?.quantity || 1
   );
@@ -322,6 +345,9 @@ export default function RecipeDetail({
   }
 
   function startEditing(section: RecipeEditSection = "basis") {
+    setStorageKey(recoveryKey);
+    base.current = recipe;
+    setDraft(createRecipeDraft(recipe));
     setActiveEditSection(section);
     setIsEditing(true);
   }
@@ -434,9 +460,10 @@ export default function RecipeDetail({
     }
   }
 
-  function saveRecipeDraft() {
+  async function saveRecipeDraft() {
+    if (savingDraft) return;
     const updatedRecipe = buildRecipeFromDraft(
-      recipe,
+      base.current,
       draft,
       previewIngredients,
       previewSemiFinished,
@@ -444,11 +471,23 @@ export default function RecipeDetail({
       previewCostPrice
     );
 
-    onSaveRecipe(updatedRecipe);
-    setDraft(createRecipeDraft(updatedRecipe));
-    setCardQuantity(defaultRecipeProductionQuantity(updatedRecipe));
-    setIsEditing(false);
-    showFeedback("Recept opgeslagen.");
+    setSavingDraft(true);
+    try {
+      const current = recipes.find(row => row.id === recipe.id) || recipe;
+      const merged = mergeConcurrentChanges(base.current, updatedRecipe, current);
+      const result = await onSaveRecipe(merged, true);
+      if (!result.ok) throw Error(result.message || "Opslaan is mislukt.");
+      clearRecipeDraft(storageKey);
+      base.current = merged;
+      setDraft(createRecipeDraft(merged));
+      setCardQuantity(defaultRecipeProductionQuantity(merged));
+      setIsEditing(false);
+      showFeedback("Recept opgeslagen.");
+    } catch (reason) {
+      showFeedback(reason instanceof Error ? reason.message : "Opslaan is mislukt.");
+    } finally {
+      setSavingDraft(false);
+    }
   }
 
   function requestDeleteRecipe() {
@@ -1336,6 +1375,7 @@ export default function RecipeDetail({
           <button
             type="button"
             onClick={onClose}
+            disabled={savingDraft}
             className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/70 bg-white/90 text-2xl font-light leading-none text-[#49342d] shadow-sm"
             aria-label="Sluit receptkaart"
           >
@@ -1344,6 +1384,8 @@ export default function RecipeDetail({
         </div>
 
         {isEditing && (
+          <fieldset disabled={savingDraft} aria-busy={savingDraft} className="min-w-0">
+            {backupWarning && <p role="alert">Je browser kan dit concept niet bewaren. Houd dit tabblad open tot het recept is opgeslagen.</p>}
           <Panel className="overflow-hidden rounded-[1.4rem] border-white/65 bg-[#fffaf0]/95 p-0 shadow-[0_14px_38px_rgba(73,52,45,.12)] backdrop-blur">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e6ddd2] px-4 py-3 sm:px-5">
                     <RecipeTypeToggle
@@ -2379,6 +2421,7 @@ export default function RecipeDetail({
                 <button
                   type="button"
                   onClick={() => {
+                    clearRecipeDraft(storageKey);
                     setDraft(createRecipeDraft(recipe));
                     setIsEditing(false);
                     setIsConfirmingDelete(false);
@@ -2433,6 +2476,7 @@ export default function RecipeDetail({
               </div>
             </div>
           </Panel>
+          </fieldset>
         )}
 
         {!isEditing && (

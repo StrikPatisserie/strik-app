@@ -1,6 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { readRecipeDraft, recipeDraftKey } from "../../productie/recipeDraftStorage";
 import { createRecipeSaveQueue } from "../../productie/recipeSynchronization";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -685,10 +686,11 @@ export default function RecepturenApp({
 
     setSyncStatus("Opslaan naar de gedeelde opslag...");
 
-    void saveRecepturenData(completeData).then((result) => {
+    return saveRecepturenData(completeData).then((result) => {
       setSyncStatus(
         result.ok ? successMessage : `Lokaal bijgewerkt. ${result.message}`
       );
+      return result;
     });
   }
 
@@ -844,7 +846,7 @@ export default function RecepturenApp({
     };
   }, [recipeSaveQueue]);
 
-  function saveRecipe(updatedRecipe: Recipe) {
+  async function saveRecipe(updatedRecipe: Recipe, waitForConfirmation = false) {
     const exists = recipeItems.some((recipe) => recipe.id === updatedRecipe.id);
     const nextRecipes = exists
       ? recipeItems.map((recipe) =>
@@ -858,19 +860,23 @@ export default function RecepturenApp({
       packagingItems
     );
 
-    setRecipeItems(recalculatedRecipes);
-    setSelectedRecipe((current) =>
-      current?.id === updatedRecipe.id
-        ? recalculatedRecipes.find((recipe) => recipe.id === updatedRecipe.id) ||
-          updatedRecipe
-        : current
-    );
-    setRecipeEditorStartsOpen(false);
-    persistRecepturenData({
+    function reflectSelection(savedRecipe: Recipe) {
+      setSelectedRecipe(current => current?.id === savedRecipe.id ? savedRecipe : current);
+      setRecipeEditorStartsOpen(false);
+    }
+    if (!waitForConfirmation) {
+      setRecipeItems(recalculatedRecipes);
+      reflectSelection(recalculatedRecipes.find(row => row.id === updatedRecipe.id) || updatedRecipe);
+    }
+    const result = await persistRecepturenData({
       ingredients: ingredientItems,
       recipes: recalculatedRecipes,
       invoiceImports: invoiceItems,
     });
+    if (waitForConfirmation && result.ok) {
+      reflectSelection(result.data.recipes.find(row => row.id === updatedRecipe.id) || updatedRecipe);
+    }
+    return result;
   }
 
   function deleteRecipe(recipeToDelete: Recipe) {
@@ -1219,6 +1225,13 @@ export default function RecepturenApp({
   }
 
   function createRecipe(type: RecipeType) {
+    const backup = readRecipeDraft<{base: Recipe}>(recipeDraftKey(profile?.id, "beheer", scope, "nieuw", type));
+    if (backup?.base?.id) {
+      setRecipeEditorStartsOpen(true);
+      setRecipeNavigationStack([]);
+      setSelectedRecipe(backup.base);
+      return;
+    }
     const blankRecipe = createBlankRecipe(type);
 
     if (scope === "iceChocolate") {
@@ -2351,7 +2364,10 @@ export default function RecepturenApp({
 
         {selectedRecipe && (
           <RecipeDetail
-            key={selectedRecipe.id}
+            key={`${profile?.id}:${selectedRecipe.id}`}
+            recoveryKey={recipeItems.some(row => row.id === selectedRecipe.id)
+              ? recipeDraftKey(profile?.id, "beheer", scope, selectedRecipe.id)
+              : recipeDraftKey(profile?.id, "beheer", scope, "nieuw", selectedRecipe.type)}
             financialAccess={financialAccess}
             recipe={selectedRecipe}
             ingredients={ingredientItems}

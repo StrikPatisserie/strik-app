@@ -10,6 +10,7 @@ import type { NewRecipeInput } from "./newRecipe";
 import SearchableChoice from "./SearchableChoice";
 import ProductionStepsField from "./ProductionStepsField";
 import s from "./NewRecipeForm.module.css";
+import { clearRecipeDraft, readRecipeDraft, recipeDraftKey, writeRecipeDraft } from "./recipeDraftStorage";
 import RecipeLineOrder, { moveRecipeLine } from "./RecipeLineOrder";
 
 type CatalogRow = { id: string; name: string; unit?: string; supplier?: string; articleNumber?: string; allergens: string[] };
@@ -19,7 +20,15 @@ const units = WORK_RECIPE_UNITS as RecipeUnit[];
 const number = (value: string) => Number(value.replace(",", "."));
 const initial = (): NewRecipeInput => ({ name: "", type: "finalProduct", departmentId: "dessert", unit: "stuk", articleNumber: "", productGroup: "", equipment: "", notes: "", allergens: [], yield: 1, instructions: "", workInstructions: "", finishingInstructions: "", productionSteps: ["Produceren"], ingredients: [], semiFinishedItems: [] });
 
-export default function NewRecipeForm() {
+type RecipeBackup = {
+  draft: NewRecipeInput; yieldText: string; lines: Line[]; who: string;
+  allergensText: string; photo?: NewRecipeInput["photo"]; commandId: string | null;
+};
+
+export default function NewRecipeForm({ accountId }: { accountId: string }) {
+  const storageKey = recipeDraftKey(accountId, "nieuw");
+  const [backupWarning, setBackupWarning] = useState(false);
+  const [restored, setRestored] = useState(false);
   const [catalog, setCatalog] = useState<Catalog>();
   const [loadError, setLoadError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -41,6 +50,27 @@ export default function NewRecipeForm() {
   const [saved, setSaved] = useState(false);
   const [dirty, setDirty] = useState(false);
   const errorRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    const backup = readRecipeDraft<RecipeBackup>(storageKey);
+    if (!backup?.draft || !Array.isArray(backup.lines)) return;
+    setDraft(backup.draft);
+    setLines(backup.lines);
+    nextKey.current = Math.max(0, ...backup.lines.map(line => line.key)) + 1;
+    setYieldText(backup.yieldText);
+    setWho(backup.who);
+    setAllergensText(backup.allergensText);
+    setPhoto(backup.photo);
+    commandId.current = backup.commandId;
+    setDirty(true);
+    setRestored(true);
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!dirty || saved) return;
+    const ok = writeRecipeDraft<RecipeBackup>(storageKey, { draft, yieldText, lines, who, allergensText, photo, commandId: commandId.current });
+    setBackupWarning(!ok);
+  }, [storageKey, dirty, saved, draft, yieldText, lines, who, allergensText, photo]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -102,6 +132,7 @@ export default function NewRecipeForm() {
     if (photoError) { setError(photoError); return; }
     submitting.current = true; setBusy(true);
     commandId.current ||= crypto.randomUUID();
+    writeRecipeDraft<RecipeBackup>(storageKey, { draft, yieldText, lines, who, allergensText, photo, commandId: commandId.current });
     try {
       const command: NewRecipeInput = { ...draft, yield: number(yieldText), allergens: allergensText.split(/[,;\n]/).map(value => value.trim()).filter(Boolean), photo,
         ingredients: lines.flatMap((line, sortOrder) => line.kind === "ingredient" ? [{ ingredientId: line.linkedId, quantity: number(line.quantity), unit: line.unit, label: line.label, sortOrder }] : []),
@@ -110,15 +141,18 @@ export default function NewRecipeForm() {
       const response = await fetch("/api/productie/recepten", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ command, who, commandId: commandId.current }) });
       const result = await response.json();
       if (!response.ok) throw Error(result.message || "Opslaan mislukt. Je invoer blijft staan.");
+      clearRecipeDraft(storageKey);
       setSaved(true); setDirty(false);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Opslaan mislukt. Je invoer blijft staan."); }
     finally { submitting.current = false; setBusy(false); }
   }
-  function reset() { setDraft(initial()); setYieldText("1"); setLines([{ key: nextKey.current++, kind: "ingredient", linkedId: "", quantity: "", unit: "gram" }]); setAllergensText(""); setPhoto(undefined); setPhotoError(""); commandId.current = null; setSaved(false); setAttempted(false); setError(""); setDirty(false); if (catalog) setDraft(current => ({ ...current, departmentId: catalog.departments[0] })); }
+  function reset() { clearRecipeDraft(storageKey); setRestored(false); setBackupWarning(false); setDraft(initial()); setYieldText("1"); setLines([{ key: nextKey.current++, kind: "ingredient", linkedId: "", quantity: "", unit: "gram" }]); setAllergensText(""); setPhoto(undefined); setPhotoError(""); commandId.current = null; setSaved(false); setAttempted(false); setError(""); setDirty(false); if (catalog) setDraft(current => ({ ...current, departmentId: catalog.departments[0] })); }
 
   if (saved) return <main className={s.page}><section className={s.success} role="status"><h1>Recept opgeslagen</h1><p><strong>{draft.name}</strong> staat in Recepten als concept, met jouw naam bij de invoer.</p><div className={s.actions}><Link className={s.primary} href="/bakkerij/productie?view=recipes">Naar recepten</Link><button type="button" onClick={reset}>Nog een recept</button></div></section></main>;
   return <main className={s.page}>
     <header className={s.header}><div><Link href="/bakkerij/productie?view=recipes" onClick={event => { if (dirty && !window.confirm("Je recept is nog niet opgeslagen. Toch teruggaan?")) event.preventDefault(); }}>← Recepten</Link><h1>Nieuw recept</h1></div><span>Concept</span></header>
+    {restored && <p role="status">Je receptconcept is teruggezet. <button type="button" disabled={busy} onClick={() => { if (window.confirm("Dit concept wissen?")) reset(); }}>Concept wissen</button></p>}
+    {backupWarning && <p role="alert">Je browser kan dit concept niet bewaren. Houd dit tabblad open tot het recept is opgeslagen.</p>}
     {loadError ? <p role="alert">{loadError} <button type="button" onClick={() => setRetry(value => value + 1)}>Opnieuw laden</button></p> : !catalog ? <p role="status">Receptgegevens laden…</p> : <form onSubmit={submit} onChange={() => setDirty(true)}>
       <fieldset disabled={busy} className={s.section}>
         <legend>Het recept</legend>

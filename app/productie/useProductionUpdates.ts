@@ -17,7 +17,7 @@ export default function useProductionUpdates(options:{enabled:boolean;clientVers
   events.forEach(event=>window.addEventListener(event,activity,true));
   const timer=setInterval(()=>{
    const current=latest.current;
-   if(reloading||!current.enabled||!updateIsSafe({pending:newerRelease(current.clientVersion,current.serverVersion),blocked:current.blocked,visible:document.visibilityState==='visible',online:navigator.onLine,editing:pageIsBeingEdited(),idleMs:Date.now()-interacted}))return;
+   if(reloading||!document.fullscreenElement||!current.enabled||!updateIsSafe({pending:newerRelease(current.clientVersion,current.serverVersion),blocked:current.blocked,visible:document.visibilityState==='visible',online:navigator.onLine,editing:pageIsBeingEdited(),idleMs:Date.now()-interacted}))return;
    // Synchronous last check and preference write; no network/data write occurs.
    try{sessionStorage.setItem(RELOAD_VIEW_KEY,encodeReloadView(current.view,location.pathname+location.search,Date.now()));}
    catch{return;} // Preserve XL/week settings when browser storage is unavailable.

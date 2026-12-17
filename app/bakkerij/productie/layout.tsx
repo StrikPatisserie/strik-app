@@ -10,5 +10,5 @@ export const metadata: Metadata = { title: "STRAK gepland", icons: { icon: "/str
 export default async function ProductionLayout({children}:{children:ReactNode}) {
   const profile=await requireCurrentProfile();
   if(!productionDepartments(profile).length) notFound();
-  return <ProductionSessionProvider value={{canManage:canManageProduction(profile),canManageData:hasFullAccess(profile),departments:productionDepartments(profile)}}><div data-production-workspace>{children}</div></ProductionSessionProvider>;
+  return <ProductionSessionProvider value={{accountId:profile.id,canManage:canManageProduction(profile),canManageData:hasFullAccess(profile),departments:productionDepartments(profile)}}><div data-production-workspace>{children}</div></ProductionSessionProvider>;
 }
