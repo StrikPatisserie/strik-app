@@ -58,6 +58,7 @@ import { DEMO_TODAY, DEMO_WEEK, demoIngredients, demoRecipes, initialPreviewStat
 import s from "./production.module.css";
 import { validWorkspace, type LiveWorkspace } from "../../productie/workspaceData";
 import { buildRecipePlan, defaultPreparationChoices, preparationProposal, currentPlanCommand, recipePlanChanges, recipePlanUpdateBlock, refreshRecipePlan, type PlanCommand, type PreparationChoice } from "../../productie/recipePlanning";
+const BirthdayScreensaver=dynamic(()=>import("../../productie/BirthdayScreensaver"));
 const BakeryScreenMessages=dynamic(()=>import("../../productie/BakeryScreenMessages"));
 const ProductionInventory=dynamic(()=>import("../../productie/ProductionInventory"));
 const WorkspaceContext = createContext({ demo:true, recipes:demoRecipes, canManage:true, saving:false });
@@ -759,7 +760,10 @@ export default function ProductionPreview({accountId,live,onRefresh,initialView=
       </>}
     </div></main>
     {message && <div className={`${s.toast} ${notificationError ? s.errorToast : ""}`} role="status"><Icon name={notificationError ? "warning" : "check"} /><span>{message}</span><button onClick={() => setMessage("")} aria-label="Melding sluiten"><Icon name="close" size={16} /></button></div>}
-    {view==="planning"&&live?.screenAccount&&<BakeryScreenMessages blocked={saving||!!modal||!!quickRecipeItem||!!dragged||!connectionHealthy}/> }
+    {view==="planning"&&live?.screenAccount&&<>
+      <BakeryScreenMessages blocked={saving||!!modal||!!quickRecipeItem||!!dragged||!connectionHealthy}/>
+      <BirthdayScreensaver/>
+    </>}
     {quickRecipeView&&<ModalFrame title={quickRecipeView.recipeId?"Werkrecept aanpassen":"Recept snel invoeren"} subtitle={quickRecipeView.name} onClose={()=>setQuickRecipeItem(null)}><div className={s.dialogBody}>{live?<QuickRecipeForm accountId={accountId} key={`${quickRecipeItem}:${quickRecipeTask}`} taskId={quickRecipeTask} item={quickRecipeView} ingredients={ingredientList} getRevision={()=>revisionRef.current} recipeRevision={live.recipeRevision} onSaved={onRefresh||(()=>Promise.resolve())} onClose={()=>setQuickRecipeItem(null)}/>:<p>In de live omgeving kun je hier de basisopbrengst, grondstoffen en werkwijze vastleggen.</p>}</div></ModalFrame>}
     {modal?.type==="offer" && <ModalFrame wide title={`Weekaanbieding · week ${weekNumber(modal.week)}`} subtitle={modal.label} onClose={()=>setModal(null)}><div className={s.dialogBody}><img className={s.offerFull} src={modal.imageUrl} alt={`Weekaanbieding week ${weekNumber(modal.week)}`}/></div><footer className={s.dialogFooter}><button className={s.primaryButton} onClick={()=>setModal(null)}>Terug naar het bord</button></footer></ModalFrame>}
     {modal?.type==="offer-manage" && canManageData && <ModalFrame wide title="Weekaanbieding beheren" onClose={()=>{setModal(null);void onRefresh?.();}}><div className={`${s.dialogBody} ${s.resourceSurface}`}><OfferManager embedded hideTopNav initialTab="beheer" lockedTab="beheer" initialBeheerView="voorpagina" initialOfferWeek={modal.week}/></div><footer className={s.dialogFooter}><button className={s.primaryButton} onClick={()=>{setModal(null);void onRefresh?.();}}>Terug naar het bord</button></footer></ModalFrame>}
