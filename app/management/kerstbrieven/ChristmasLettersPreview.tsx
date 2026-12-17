@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { clearWorkingCopy, keepWorkingCopy, readWorkingCopy } from "./draftRecovery";
 import { christmasLetterPage } from "./christmasLetterPage";
 import type {
   ChristmasLetterCategory,
@@ -32,6 +33,7 @@ const categoryLabels: Record<ChristmasLetterCategory, string> = {
 
 type ChristmasLettersResponse = {
   year: number;
+  savedDraft?: ChristmasLetterDraft;
   employees: ChristmasLetterEmployee[];
   stats: {
     total: number;
@@ -157,10 +159,10 @@ function EmployeeForm({ employee, saving, onSave, onCancel }: {
   );
 }
 
-export default function ChristmasLettersPreview() {
+export default function ChristmasLettersPreview({ accountId, initialEmployeeId }: { accountId: string; initialEmployeeId: string }) {
   const [employees, setEmployees] = useState<ChristmasLetterEmployee[]>([]);
-  const [selectedId, setSelectedId] = useState("");
-  const [activeTab, setActiveTab] = useState<LetterTab>("notities");
+  const [selectedId, setSelectedId] = useState(initialEmployeeId);
+  const [activeTab, setActiveTab] = useState<LetterTab>(initialEmployeeId ? "concept" : "notities");
   const [query, setQuery] = useState("");
   const [rosterFilter, setRosterFilter] = useState<RosterFilter>("active");
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
@@ -187,6 +189,11 @@ export default function ChristmasLettersPreview() {
   const [openHistoryId, setOpenHistoryId] = useState("");
   const [draft, setDraft] = useState<ChristmasLetterDraft | null>(null);
   const [draftText, setDraftText] = useState("");
+  const [loadedKey, setLoadedKey] = useState("");
+  const activeKey = useRef("");
+  const [draftError, setDraftError] = useState("");
+  const [draftRetry, setDraftRetry] = useState(0);
+  const [recoveryNotice, setRecoveryNotice] = useState("");
   const [draftLoading, setDraftLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [openNoteMenuId, setOpenNoteMenuId] = useState("");
@@ -254,6 +261,9 @@ export default function ChristmasLettersPreview() {
     employees.find((employee) => employee.id === selectedId) ||
     employees[0] ||
     emptyEmployee;
+  const draftKey = `strik-kerstbrief:${accountId}:${year}:${selectedEmployee.id}:${selectedEmployee.letterMode}`;
+  const ready = Boolean(selectedEmployee.id) && loadedKey === draftKey && !draftLoading;
+  const unsaved = ready && selectedEmployee.letterMode === "personal" && draftText.trim() !== (draft?.text || "").trim();
   const notes = selectedEmployee.notes;
   const selectedTemplateUpdatedAt =
     categoryTemplates[selectedEmployee.category]?.updatedAt || "";
@@ -336,6 +346,10 @@ export default function ChristmasLettersPreview() {
     if (!selectedEmployee.id) return;
 
     let cancelled = false;
+    activeKey.current = draftKey;
+    setLoadedKey("");
+    setDraftError("");
+    setRecoveryNotice("");
     setDraftLoading(true);
     setDraft(null);
     setDraftText("");
@@ -353,12 +367,22 @@ export default function ChristmasLettersPreview() {
         if (!response.ok) throw new Error(data.message || "Concept ophalen is mislukt.");
         if (!cancelled) {
           setDraft(data.draft);
-          setDraftText(data.draft?.text || "");
+          const savedText = data.draft?.text || "";
+          const copy = selectedEmployee.letterMode === "personal" ? readWorkingCopy(draftKey) : undefined;
+          setDraftText(copy?.text ?? savedText);
+          if (copy && copy.text.trim() !== savedText.trim()) {
+            setRecoveryNotice(copy.baseUpdatedAt === (data.draft?.updatedAt || "")
+              ? "Je bewerking is teruggezet uit dit tabblad."
+              : "Je bewerking is teruggezet. Controleer ook de nieuwere opgeslagen versie hieronder.");
+          } else if (copy) {
+            clearWorkingCopy(draftKey, savedText);
+          }
+          setLoadedKey(draftKey);
         }
       })
       .catch((error) => {
         if (!cancelled) {
-          setMessage(error instanceof Error ? error.message : "Concept ophalen is mislukt.");
+          setDraftError(error instanceof Error ? error.message : "Concept ophalen is mislukt.");
         }
       })
       .finally(() => {
@@ -369,6 +393,8 @@ export default function ChristmasLettersPreview() {
       cancelled = true;
     };
   }, [
+    draftKey,
+    draftRetry,
     selectedEmployee.category,
     selectedEmployee.id,
     selectedEmployee.letterMode,
@@ -390,9 +416,11 @@ export default function ChristmasLettersPreview() {
       };
       if (!response.ok) throw new Error(data.message || "Opslaan is mislukt.");
       applyResponse(data);
-      return true;
+      return data;
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Opslaan is mislukt.");
+      const errorMessage = error instanceof Error ? error.message : "Opslaan is mislukt.";
+      setMessage(errorMessage);
+      if (payload.action === "save-draft" || payload.action === "mark-printed") setDraftError(errorMessage);
       return false;
     } finally {
       setSaving(false);
@@ -450,7 +478,7 @@ export default function ChristmasLettersPreview() {
   }
 
   async function generateDraft() {
-    if (!selectedEmployee.id || !notes.length || generating) return;
+    if (!ready || !notes.length || generating || saving || unsaved) return;
     if (selectedEmployee.letterMode === "general") {
       setMessage("Kies eerst ‘Eigen brief’ om een persoonlijke AI-brief te schrijven.");
       return;
@@ -476,6 +504,9 @@ export default function ChristmasLettersPreview() {
         throw new Error(data.message || "AI-concept maken is mislukt.");
       }
 
+      if (activeKey.current !== draftKey) return;
+      setDraftError("");
+      setRecoveryNotice("");
       setDraft(data.draft);
       setDraftText(data.draft.text);
       setEmployees((current) =>
@@ -518,7 +549,7 @@ export default function ChristmasLettersPreview() {
 
   async function saveDraft(stage: "Concept klaar" | "Definitief") {
     const text = draftText.trim();
-    if (!selectedEmployee.id || !text) {
+    if (!ready || !text || saving || generating) {
       setMessage("De brief is nog leeg.");
       return false;
     }
@@ -527,26 +558,27 @@ export default function ChristmasLettersPreview() {
       return false;
     }
 
+    setDraftError("");
     const saved = await performAction({
       action: "save-draft",
+      baseUpdatedAt: draft?.updatedAt || "",
       employeeId: selectedEmployee.id,
       year,
       text,
       stage,
       model: draft?.model || "handmatig",
     });
-    if (saved) {
-      const now = new Date().toISOString();
-      setDraft((current) => ({
-        text,
-        model: current?.model || "handmatig",
-        createdAt: current?.createdAt || now,
-        updatedAt: now,
-        printedAt: current?.text === text ? current.printedAt : "",
-        printCount: current?.printCount || 0,
-      }));
+    if (!saved) return false;
+    const confirmed = saved.savedDraft;
+    if (!confirmed || confirmed.text !== text) {
+      setDraftError("De opslag is niet bevestigd. Je bewerking blijft in dit tabblad.");
+      return false;
     }
-    return saved;
+    clearWorkingCopy(draftKey, text);
+    if (activeKey.current !== draftKey) return false;
+    setDraft(confirmed);
+    setRecoveryNotice("");
+    return true;
   }
 
   async function openLetter(print: boolean) {
@@ -590,11 +622,18 @@ export default function ChristmasLettersPreview() {
     if (!selectedEmployee.id || !text) return;
     const saved = await performAction({
       action: "mark-printed",
+      baseUpdatedAt: draft?.updatedAt || "",
       employeeId: selectedEmployee.id,
       year,
       text,
     });
-    if (saved) {
+    if (saved && activeKey.current === draftKey) {
+      if (selectedEmployee.letterMode === "personal" && saved.savedDraft) {
+        clearWorkingCopy(draftKey, saved.savedDraft.text);
+        setDraft(saved.savedDraft);
+        setShowPrintConfirmation(false);
+        return;
+      }
       const now = new Date().toISOString();
       setDraft((current) => ({
         text,
@@ -696,7 +735,7 @@ export default function ChristmasLettersPreview() {
   }
 
   return (
-    <section className="space-y-2.5">
+    <section className="space-y-2.5" data-letter-editing={activeTab === "concept" || unsaved || saving || generating ? "" : undefined}>
       <div className="rounded-[1.35rem] border border-white/70 bg-white/92 p-3 shadow-[0_10px_28px_rgba(72,91,66,0.12)] sm:p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
@@ -1216,7 +1255,7 @@ export default function ChristmasLettersPreview() {
                     <button
                       type="button"
                       onClick={() => void generateDraft()}
-                      disabled={!notes.length || generating || !aiAvailable || selectedEmployee.letterMode === "general"}
+                      disabled={!ready || unsaved || saving || !notes.length || generating || !aiAvailable || selectedEmployee.letterMode === "general"}
                       className="mt-2 w-full rounded-lg bg-[#a27a8e] px-3 py-2 text-xs font-black text-white disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {selectedEmployee.letterMode === "general"
@@ -1294,12 +1333,24 @@ export default function ChristmasLettersPreview() {
                     <div className="mt-2 rounded-xl border border-dashed border-[#d8d0c8] px-3 py-8 text-center text-xs text-[#8a8178]">
                       Brief laden…
                     </div>
-                  ) : draftText ? (
+                  ) : ready && (selectedEmployee.letterMode === "personal" || draftText) ? (
                     <textarea
                       value={draftText}
-                      readOnly={selectedEmployee.letterMode === "general"}
+                      readOnly={selectedEmployee.letterMode === "general" || generating || saving}
+                      placeholder="Schrijf hier je brief…"
+                      onKeyDown={(event) => {
+                        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s" && selectedEmployee.letterMode === "personal") {
+                          event.preventDefault();
+                          if (ready && !saving && !generating) void saveDraft("Concept klaar");
+                        }
+                      }}
                       onChange={(event) => {
-                        setDraftText(event.target.value);
+                        const value = event.target.value;
+                        const backedUp = keepWorkingCopy(draftKey, value, draft?.updatedAt || "");
+                        if (value === (draft?.text || "")) clearWorkingCopy(draftKey, value);
+                        setRecoveryNotice(backedUp ? "" : "Bewaren in dit tabblad is geblokkeerd. Houd het venster open tot de app de opslag bevestigt.");
+                        setDraftError("");
+                        setDraftText(value);
                         setShowPrintConfirmation(false);
                       }}
                       aria-label={`Kerstbrief voor ${selectedEmployee.name}`}
@@ -1307,7 +1358,7 @@ export default function ChristmasLettersPreview() {
                     />
                   ) : (
                     <div className="mt-2 rounded-xl border border-dashed border-[#d8d0c8] px-3 py-6 text-center text-xs text-[#8a8178]">
-                      {selectedEmployee.letterMode === "general"
+                      {draftError && !ready ? "De opgeslagen brief kon niet worden opgehaald." : selectedEmployee.letterMode === "general"
                         ? `Schrijf eerst bovenaan het algemene template voor ${categoryLabels[selectedEmployee.category]}.`
                         : notes.length
                           ? "Laat de AI een eerste versie schrijven; daarna kun je alles zelf aanpassen."
@@ -1335,7 +1386,7 @@ export default function ChristmasLettersPreview() {
                       <button
                         type="button"
                         onClick={() => void generateDraft()}
-                        disabled={!notes.length || generating || !aiAvailable}
+                        disabled={!ready || unsaved || saving || !notes.length || generating || !aiAvailable}
                         className="w-full rounded-lg bg-[#a27a8e] px-3 py-2 text-xs font-black text-white disabled:opacity-40"
                       >
                         {generating ? "AI schrijft…" : draftText ? "Nieuwe AI-versie" : "Schrijf met AI"}
@@ -1343,7 +1394,7 @@ export default function ChristmasLettersPreview() {
                       <button
                         type="button"
                         onClick={() => void saveDraft("Concept klaar")}
-                        disabled={saving || !draftText.trim()}
+                        disabled={!ready || generating || saving || !draftText.trim()}
                         className="w-full rounded-lg border border-[#d9d1c8] bg-white px-3 py-2 text-xs font-black text-[#5f554d] disabled:opacity-40"
                       >
                         Concept opslaan
@@ -1353,7 +1404,7 @@ export default function ChristmasLettersPreview() {
                         onClick={async () => {
                           if (await saveDraft("Definitief")) setActiveTab("controle");
                         }}
-                        disabled={saving || !draftText.trim()}
+                        disabled={!ready || generating || saving || !draftText.trim()}
                         className="w-full rounded-lg bg-[#245c32] px-3 py-2 text-xs font-black text-white disabled:opacity-40"
                       >
                         Klaar voor print
@@ -1365,7 +1416,18 @@ export default function ChristmasLettersPreview() {
                   {!aiAvailable && selectedEmployee.letterMode === "personal" && (
                     <p className="text-[0.62rem] italic text-[#7e6875]">AI wordt actief zodra OPENAI_API_KEY in Vercel staat.</p>
                   )}
-                  {draft?.updatedAt && (
+                  {draftError && (
+                    <div role="alert" className="space-y-2 text-xs font-bold text-[#8b4034]">
+                      <p>{draftError}</p>
+                      <button type="button" className="underline" onClick={() => setDraftRetry((attempt) => attempt + 1)}>Brief opnieuw ophalen</button>
+                    </div>
+                  )}
+                  {recoveryNotice && <p className="text-xs text-[#765c14]">{recoveryNotice}</p>}
+                  {recoveryNotice && draft?.text && unsaved && (
+                    <details className="text-xs"><summary>Bekijk de opgeslagen tekst</summary><p className="mt-2 whitespace-pre-wrap">{draft.text}</p></details>
+                  )}
+                  {unsaved && <p role="status" className="text-xs font-bold text-[#765c14]">Wijzigingen nog niet opgeslagen in de app</p>}
+                  {ready && !unsaved && draft?.updatedAt && (
                     <p className="text-[0.62rem] italic text-[#857b72]">
                       Opgeslagen {new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(draft.updatedAt))}
                     </p>
@@ -1420,12 +1482,12 @@ export default function ChristmasLettersPreview() {
                     <h3 className="text-sm font-black text-[#315b39]">✓ Jaartallen kloppen</h3>
                     <p className="mt-1 text-xs text-[#5c7058]">{year} wordt afgesloten; de wens verwijst naar {year + 1}.</p>
                   </div>
-                  <div className={`rounded-xl border p-3 ${draftText.trim() ? "border-[#cee0ca] bg-[#eef6ec]" : "border-[#eadb99] bg-[#fff8d8]"}`}>
-                    <h3 className={`text-sm font-black ${draftText.trim() ? "text-[#315b39]" : "text-[#765c14]"}`}>
-                      {draftText.trim() ? "✓ Brief opgeslagen" : "! Nog geen brief"}
+                  <div className={`rounded-xl border p-3 ${ready && !unsaved && draftText.trim() ? "border-[#cee0ca] bg-[#eef6ec]" : "border-[#eadb99] bg-[#fff8d8]"}`}>
+                    <h3 className={`text-sm font-black ${ready && !unsaved && draftText.trim() ? "text-[#315b39]" : "text-[#765c14]"}`}>
+                      {unsaved ? "! Wijzigingen nog opslaan" : ready && draftText.trim() ? "✓ Brief opgeslagen" : "! Nog geen brief"}
                     </h3>
                     <p className={`mt-1 text-xs ${draftText.trim() ? "text-[#5c7058]" : "text-[#7b6a3e]"}`}>
-                      {draftText.trim() ? "De brief is klaar om definitief te maken en af te drukken." : "Ga eerst naar Brief en maak een concept."}
+                      {unsaved ? "Sla de bewerkte brief op." : draftText.trim() ? "De brief is klaar om definitief te maken en af te drukken." : "Ga eerst naar Brief en maak een concept."}
                     </p>
                   </div>
                 </div>
@@ -1439,11 +1501,11 @@ export default function ChristmasLettersPreview() {
                   </div>
                 )}
                 <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-[#e7e0d8] pt-3">
-                  <button type="button" onClick={() => void openLetter(false)} disabled={saving || !draftText.trim()} className="rounded-lg border border-[#d9d1c8] px-3 py-2 text-xs font-black text-[#5f554d] disabled:opacity-40">Brief bekijken</button>
+                  <button type="button" onClick={() => void openLetter(false)} disabled={!ready || generating || saving || !draftText.trim()} className="rounded-lg border border-[#d9d1c8] px-3 py-2 text-xs font-black text-[#5f554d] disabled:opacity-40">Brief bekijken</button>
                   {selectedEmployee.letterMode === "personal" && (
-                    <button type="button" disabled={saving || !draftText.trim()} onClick={() => void saveDraft("Definitief")} className="rounded-lg border border-[#a9c1a4] bg-[#edf3ea] px-3 py-2 text-xs font-black text-[#315239] disabled:opacity-40">Definitief opslaan</button>
+                    <button type="button" disabled={!ready || generating || saving || !draftText.trim()} onClick={() => void saveDraft("Definitief")} className="rounded-lg border border-[#a9c1a4] bg-[#edf3ea] px-3 py-2 text-xs font-black text-[#315239] disabled:opacity-40">Definitief opslaan</button>
                   )}
-                  <button type="button" disabled={saving || !draftText.trim()} onClick={() => void openLetter(true)} className="rounded-lg bg-[#245c32] px-4 py-2 text-xs font-black text-white disabled:opacity-40">Print brief</button>
+                  <button type="button" disabled={!ready || generating || saving || !draftText.trim()} onClick={() => void openLetter(true)} className="rounded-lg bg-[#245c32] px-4 py-2 text-xs font-black text-white disabled:opacity-40">Print brief</button>
                 </div>
               </div>
             )}

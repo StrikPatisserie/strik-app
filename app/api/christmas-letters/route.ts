@@ -326,7 +326,7 @@ async function loadTamigoEmployees() {
   }
 }
 
-async function createResponse(request: Request, stateOverride?: ChristmasLettersState) {
+async function createResponse(request: Request, stateOverride?: ChristmasLettersState, savedDraft?: ChristmasLetterDraft) {
   const year = yearFromRequest(request);
   const [stored, tamigo] = await Promise.all([
     stateOverride
@@ -365,6 +365,7 @@ async function createResponse(request: Request, stateOverride?: ChristmasLetters
   return NextResponse.json(
     {
       year,
+      savedDraft,
       employees,
       stats: {
         total: employees.length,
@@ -840,6 +841,9 @@ export async function POST(request: Request) {
     };
   } else if (action === "save-draft" || action === "mark-printed") {
     const employeeId = cleanText(body.employeeId, 180);
+    if (typeof body.text === "string" && body.text.trim().length > 12000) {
+      return NextResponse.json({ message: "Deze brief is langer dan 12.000 tekens. Kort hem in om op te slaan." }, { status: 400 });
+    }
     const draftText = cleanText(body.text, 12000);
     const year = Number(body.year);
     if (!employeeId || !draftText || !Number.isInteger(year)) {
@@ -888,6 +892,9 @@ export async function POST(request: Request) {
     const existingDraft = state.draftsByYear[yearKey]?.[employeeId];
     const now = new Date().toISOString();
     const textChanged = existingDraft?.text !== draftText;
+    if (textChanged && typeof body.baseUpdatedAt === "string" && body.baseUpdatedAt !== (existingDraft?.updatedAt || "")) {
+      return NextResponse.json({ message: "Er is een nieuwere versie opgeslagen. Open de brief opnieuw om je herstelkopie te vergelijken." }, { status: 409 });
+    }
     const requestedStage = body.stage === "Definitief" ? "Definitief" : "Concept klaar";
     const stage: ChristmasLetterStage = action === "mark-printed" ? "Geprint" : requestedStage;
     const draft: ChristmasLetterDraft = {
@@ -946,7 +953,10 @@ export async function POST(request: Request) {
 
   try {
     const savedState = await writeChristmasLettersState(nextState);
-    return createResponse(request, savedState);
+    const savedDraft = action === "save-draft" || action === "mark-printed"
+      ? savedState.draftsByYear[String(body.year)]?.[String(body.employeeId)]
+      : undefined;
+    return createResponse(request, savedState, savedDraft);
   } catch (error) {
     return NextResponse.json(
       { message: error instanceof Error ? error.message : "Opslaan is mislukt." },

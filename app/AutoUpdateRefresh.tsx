@@ -58,7 +58,7 @@ export default function AutoUpdateRefresh({
       if (checkingRef.current) return;
       // The production planner owns its idle/form/save checks and view restore.
       // Other production forms must also stay open until the user finishes.
-      if (document.querySelector("[data-production-workspace]")) return;
+      if (document.querySelector("[data-production-workspace], [data-letter-editing]")) return;
 
       checkingRef.current = true;
 
@@ -74,6 +74,7 @@ export default function AutoUpdateRefresh({
           typeof data.version === "string" ? data.version.trim() : "";
 
         if (
+          document.querySelector("[data-letter-editing]") ||
           !latestVersion ||
           latestVersion === currentVersionRef.current ||
           !canReloadForVersion(latestVersion)

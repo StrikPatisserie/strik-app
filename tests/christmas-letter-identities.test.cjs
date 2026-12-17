@@ -56,6 +56,18 @@ test("correcting a profile preserves personal notes and separates letters for th
   assert.equal(person.name, "Kimberly");
   assert.equal(person.notes[0].id, "note");
   assert.equal(person.role, "Chocolatier");
+  const saveDraft = (text, baseUpdatedAt) => api.POST(new Request(base, {
+    method: "POST",
+    body: JSON.stringify({ action: "save-draft", year: 2026, employeeId: "chocolatier", text, baseUpdatedAt }),
+  }));
+  const firstSave = await (await saveDraft("Eerste versie.", "")).json();
+  assert.equal(firstSave.savedDraft.text, "Eerste versie.");
+  const secondSave = await (await saveDraft("Bewerkte versie.", firstSave.savedDraft.updatedAt)).json();
+  assert.equal(secondSave.savedDraft.text, "Bewerkte versie.");
+  assert.equal((await saveDraft("Verouderd tabblad", "")).status, 409);
+  assert.equal((await saveDraft("x".repeat(12001), secondSave.savedDraft.updatedAt)).status, 400);
+  const reopened = await (await api.GET(new Request(base + "&draftFor=chocolatier"))).json();
+  assert.deepEqual(reopened.draft, secondSave.savedDraft);
   const renamed = await (await edit("shop", { name: "Lysanne", location: "Lent" })).json();
   assert.equal(state.knownTamigoEmployees[0].name, "Lysanne Rutten");
   assert.equal(renamed.employees.find((e) => e.id === "shop").location, "Lent");
