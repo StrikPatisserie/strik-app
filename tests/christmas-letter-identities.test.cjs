@@ -44,6 +44,7 @@ test("correcting a profile preserves personal notes and separates letters for th
       writeChristmasLettersState: (updated) => state = types.normalizeChristmasLettersState(updated),
     },
     "../../lib/historicalChristmasLetters": history,
+    "../../management/kerstbrieven/christmasLetterBatch": load(folder + "christmasLetterBatch.ts", {"./christmasLettersTypes": types}),
     "../../management/kerstbrieven/christmasLettersTypes": types,
   });
   const base = "https://example.test/api/christmas-letters?year=2026";
@@ -68,6 +69,20 @@ test("correcting a profile preserves personal notes and separates letters for th
   assert.equal((await saveDraft("x".repeat(12001), secondSave.savedDraft.updatedAt)).status, 400);
   const reopened = await (await api.GET(new Request(base + "&draftFor=chocolatier"))).json();
   assert.deepEqual(reopened.draft, secondSave.savedDraft);
+  const employee = types.findChristmasEmployee(state, "chocolatier");
+  const {name, category} = types.christmasEmployeeProfile(state, employee);
+  const postGroup = (action, recipients) => api.POST(new Request(base, { method: "POST", body: JSON.stringify({ action, recipients, year: 2026 }) }));
+  const snapshot = JSON.stringify(state);
+  const prepared = await postGroup("prepare-print-batch", [{id: employee.id, name, category, mode:"personal"}]);
+  assert.equal(prepared.status, 200);
+  assert.match(prepared.headers.get("cache-control"), /no-store/);
+  const {letters} = await prepared.json();
+  assert.equal(letters[0].text, secondSave.savedDraft.text);
+  assert.equal(JSON.stringify(state), snapshot);
+  const receipts = letters.map(({text, ...receipt}) => receipt);
+  assert.equal((await postGroup("confirm-print-batch", receipts)).status, 200);
+  assert.equal((await postGroup("confirm-print-batch", receipts)).status, 409);
+  assert.equal(state.draftsByYear[2026][employee.id].printCount, 1);
   const renamed = await (await edit("shop", { name: "Lysanne", location: "Lent" })).json();
   assert.equal(state.knownTamigoEmployees[0].name, "Lysanne Rutten");
   assert.equal(renamed.employees.find((e) => e.id === "shop").location, "Lent");
@@ -78,4 +93,43 @@ test("correcting a profile preserves personal notes and separates letters for th
     assert.deepEqual((await response.json()).letters.map((entry) => entry.id), [letter]);
   }
   assert.equal((await api.GET(new Request(base + "&historyFor=Lysanne"))).status, 404);
+});
+
+test("a group print uses the selected year's assigned letters and registers the whole selection exactly once", () => {
+  const folder = "app/management/kerstbrieven/";
+  const types = load(folder + "christmasLettersTypes.ts", {});
+  const { prepareLetterBatch, confirmLetterBatch } = load(folder + "christmasLetterBatch.ts", {"./christmasLettersTypes": types});
+  const { christmasLetterBatchPage } = load(folder + "christmasLetterPage.ts", {});
+  const group = "hulp-winkel";
+  const person = (id, name, mode) => ({id, name, category: group, mode});
+  const people = [person("a", "Sam Noord", "general"), person("b", "Sam Zuid", "personal")];
+  const template = { text: "Lieve [voornaam],\n\nBedankt {{voornaam}}!", updatedAt: "v1", printCount: 0 };
+  const draft = { text: "Hoi Sam,\n\nJouw eigen brief met <kerstwens>.", updatedAt: "v2", printCount: 1 };
+  const state = {
+    ...types.emptyChristmasLettersState(),
+    manualEmployees: [...people.map(p => ({...p, activeForLetters:true})), {...person("c","Oud","general"), activeForLetters:false}],
+    employeeOverrides: {a:{letterModeByYear:{2026:"general"}}},
+    categoryTemplatesByYear: {2026:{[group]:template}},
+    draftsByYear: {2026:{b:draft}},
+  };
+  const letters = prepareLetterBatch(state, 2026, people);
+  const html = christmasLetterBatchPage(letters, "Hulp winkel", 2026);
+  assert.equal((html.match(/<article class="letter">/g) || []).length, 2);
+  assert.match(html, /Sam Noord<\/strong>/);
+  assert.match(html, /Sam Zuid<\/strong>/);
+  assert.match(html, /Lieve Sam,/);
+  assert.match(html, /Bedankt Sam!/);
+  assert.match(html, /Jouw eigen brief met &lt;kerstwens&gt;/);
+  assert.throws(() => prepareLetterBatch(state, 2025, people));
+  assert.throws(() => prepareLetterBatch(state, 2026, [people[0], people[0]]));
+  assert.throws(() => prepareLetterBatch(state, 2026, [person("c","Oud","general")]));
+  const receipts = Array.from(letters, ({id, name, category, mode, revision, printCount}) => ({id, name, category, mode, revision, printCount}));
+  assert.throws(() => confirmLetterBatch(state, 2026, letters, [receipts[0], {...receipts[1],revision:"ouder"}], "nu"));
+  assert.equal(state.generalPrintsByYear[2026], undefined);
+  const saved = confirmLetterBatch(state, 2026, letters, receipts, "nu");
+  assert.equal(saved.generalPrintsByYear[2026].a.printCount, 1);
+  assert.equal(saved.draftsByYear[2026].b.printCount, 2);
+  assert.equal(saved.draftsByYear[2026].b.text, draft.text);
+  assert.equal(saved.employeeOverrides.b.stageByYear[2026], "Geprint");
+  assert.throws(() => confirmLetterBatch(saved, 2026, prepareLetterBatch(saved,2026,people), receipts, "later"));
 });

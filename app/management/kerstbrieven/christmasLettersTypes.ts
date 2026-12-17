@@ -142,6 +142,20 @@ export type ChristmasLettersState = {
 type ChristmasEmployeeSource = Pick<KnownChristmasEmployee, "id" | "name" | "role" | "email"> &
   Partial<Pick<ManualChristmasEmployee, "location" | "category">>;
 
+export function employeeLetterMode(
+  state: ChristmasLettersState,
+  employeeId: string,
+  category: ChristmasLetterCategory,
+  year: number
+): ChristmasLetterMode {
+  const requested =
+    state.employeeOverrides[employeeId]?.letterModeByYear?.[String(year)] ||
+    "personal";
+  return requested === "general" && canUseGeneralChristmasTemplate(category)
+    ? "general"
+    : "personal";
+}
+
 export function christmasEmployeeProfile(state: ChristmasLettersState, employee: ChristmasEmployeeSource) {
   const local = state.employeeOverrides[employee.id];
   const role = local?.role ?? employee.role;

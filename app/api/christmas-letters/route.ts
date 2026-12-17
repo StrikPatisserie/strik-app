@@ -11,11 +11,13 @@ import {
   readChristmasLettersState,
   writeChristmasLettersState,
 } from "../../lib/christmasLettersStorage";
+import { prepareLetterBatch, confirmLetterBatch } from "../../management/kerstbrieven/christmasLetterBatch";
 import { historicalLettersForEmployee } from "../../lib/historicalChristmasLetters";
 import {
   canUseGeneralChristmasTemplate,
   emptyChristmasLettersState,
   christmasEmployeeProfile,
+  employeeLetterMode,
   findChristmasEmployee,
   isChristmasLetterCategory,
   type ChristmasLetterCategory,
@@ -78,20 +80,6 @@ function stageForEmployee(
     state.employeeOverrides[employeeId]?.stageByYear?.[String(year)] ||
     (noteCount > 0 ? "Notities compleet" : "Notities nodig")
   );
-}
-
-function employeeLetterMode(
-  state: ChristmasLettersState,
-  employeeId: string,
-  category: ChristmasLetterCategory,
-  year: number
-): ChristmasLetterMode {
-  const requested =
-    state.employeeOverrides[employeeId]?.letterModeByYear?.[String(year)] ||
-    "personal";
-  return requested === "general" && canUseGeneralChristmasTemplate(category)
-    ? "general"
-    : "personal";
 }
 
 function storedHistoryYears(
@@ -569,7 +557,19 @@ export async function POST(request: Request) {
   const action = cleanText(body.action, 80);
   let nextState: ChristmasLettersState = state;
 
-  if (action === "set-active") {
+  if (action === "prepare-print-batch" || action === "confirm-print-batch") {
+    const year = yearFromRequest(request);
+    if (year !== body.year) return NextResponse.json({ message: "Het briefjaar klopt niet." }, { status: 400 });
+    try {
+      const letters = prepareLetterBatch(state, year, body.recipients);
+      if (action === "prepare-print-batch") {
+        return NextResponse.json({ letters }, { headers: { "Cache-Control": "private, no-store" } });
+      }
+      nextState = confirmLetterBatch(state, year, letters, body.recipients, new Date().toISOString());
+    } catch (error) {
+      return NextResponse.json({ message: error instanceof Error ? error.message : "De selectie is gewijzigd." }, { status: 409 });
+    }
+  } else if (action === "set-active") {
     const employeeId = cleanText(body.employeeId, 180);
     if (!employeeId || typeof body.active !== "boolean") {
       return NextResponse.json({ message: "Medewerker of status ontbreekt." }, { status: 400 });

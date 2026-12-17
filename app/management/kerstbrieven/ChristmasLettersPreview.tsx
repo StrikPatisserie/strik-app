@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clearWorkingCopy, keepWorkingCopy, readWorkingCopy } from "./draftRecovery";
-import { christmasLetterPage } from "./christmasLetterPage";
+import GroupLetterPrint from "./GroupLetterPrint";
+import { christmasLetterPage, personalizeTemplate, showLetterDocument } from "./christmasLetterPage";
 import type {
   ChristmasLetterCategory,
   ChristmasLetterDraft,
@@ -93,11 +94,6 @@ function MiniIcon({ children }: Readonly<{ children: React.ReactNode }>) {
       {children}
     </span>
   );
-}
-
-function personalizeTemplate(value: string, name: string) {
-  const firstName = name.trim().split(/\s+/)[0] || name;
-  return value.replace(/\[voornaam\]|\{\{voornaam\}\}/gi, firstName);
 }
 
 const profileFields = { name: "Naam", role: "Functie", location: "Locatie", email: "E-mail" } as const;
@@ -599,19 +595,7 @@ export default function ChristmasLettersPreview({ accountId, initialEmployeeId }
     }
     if (letterWindow.closed) return;
     const content = selectedEmployee.letterMode === "general" ? personalizeTemplate(text, selectedEmployee.name) : text;
-    const doc = letterWindow.document;
-    doc.open();
-    doc.write(christmasLetterPage(content, selectedEmployee.name, year));
-    if (print) {
-      letterWindow.addEventListener("load", async () => {
-        await doc.fonts.ready;
-        if (letterWindow.closed) return;
-        letterWindow.focus();
-        letterWindow.print();
-        setShowPrintConfirmation(true);
-      }, { once: true });
-    }
-    doc.close();
+    await showLetterDocument(letterWindow, christmasLetterPage(content, selectedEmployee.name, year), print ? () => setShowPrintConfirmation(true) : undefined);
   }
 
   async function confirmPrinted() {
@@ -917,6 +901,23 @@ export default function ChristmasLettersPreview({ accountId, initialEmployeeId }
                 </button>
               ))}
             </div>
+            {rosterFilter !== "inactive" && !loading && <GroupLetterPrint
+              key={`${year}:${categoryFilter}:${rosterFilter}`} year={year}
+              title={categoryFilter === "all" ? "Medewerkers" : categoryLabels[categoryFilter]}
+              employees={filteredEmployees.filter(employee => employee.activeForLetters)}
+              pendingReason={employee => {
+                if (employee.letterMode === "general" && editingTemplateCategory === employee.category &&
+                  categoryTemplateText.trim() !== (categoryTemplates[employee.category]?.text || "").trim()) return "Sla de algemene brief eerst op";
+                if (employee.letterMode === "personal" && readWorkingCopy(`strik-kerstbrief:${accountId}:${year}:${employee.id}:personal`)) return "Sla de bewerking eerst op";
+                return "";
+              }}
+              disabled={saving || generating || !storageAvailable}
+              register={async recipients => {
+                const saved = await performAction({ action: "confirm-print-batch", year, recipients });
+                if (saved && recipients.some(row => row.id === selectedEmployee.id)) setDraftRetry(value => value + 1);
+                return Boolean(saved);
+              }}
+            />}
           </div>
 
           <div className="space-y-1 p-1.5">
