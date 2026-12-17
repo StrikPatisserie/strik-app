@@ -7,17 +7,16 @@ import {
   type ChristmasLetterTamigoEmployee,
 } from "../../tamigoApi";
 import {
+  ChristmasLettersConflict,
   readChristmasLettersState,
   writeChristmasLettersState,
 } from "../../lib/christmasLettersStorage";
-import {
-  historicalLettersForEmployee,
-  historicalLetterYearsForEmployee,
-} from "../../lib/historicalChristmasLetters";
+import { historicalLettersForEmployee } from "../../lib/historicalChristmasLetters";
 import {
   canUseGeneralChristmasTemplate,
   emptyChristmasLettersState,
-  inferChristmasLetterCategory,
+  christmasEmployeeProfile,
+  findChristmasEmployee,
   isChristmasLetterCategory,
   type ChristmasLetterCategory,
   type ChristmasLetterDraft,
@@ -81,20 +80,6 @@ function stageForEmployee(
   );
 }
 
-function employeeCategory(
-  state: ChristmasLettersState,
-  employeeId: string,
-  role: string,
-  location = "",
-  storedCategory?: ChristmasLetterCategory
-) {
-  return (
-    state.employeeOverrides[employeeId]?.category ||
-    storedCategory ||
-    inferChristmasLetterCategory(role, location)
-  );
-}
-
 function employeeLetterMode(
   state: ChristmasLettersState,
   employeeId: string,
@@ -154,9 +139,9 @@ function previousYearsForEmployee(
 ) {
   return [
     ...new Set([
-      ...historicalLetterYearsForEmployee(employeeName).filter(
-        (letterYear) => letterYear < selectedYear
-      ),
+      ...historicalLettersForEmployee(state, employeeId, employeeName)
+        .filter((letter) => letter.year < selectedYear)
+        .map((letter) => letter.year),
       ...storedHistoryYears(state, employeeId, selectedYear, category),
     ]),
   ].sort((left, right) => right - left);
@@ -179,12 +164,8 @@ function mergeEmployees(
     const override = state.employeeOverrides[employee.id];
     const notes = yearNotes[employee.id] || [];
     const draft = yearDrafts[employee.id];
-    const category = employeeCategory(
-      state,
-      employee.id,
-      employee.role,
-      override?.location || ""
-    );
+    const profile = christmasEmployeeProfile(state, employee);
+    const { category } = profile;
     const letterMode = employeeLetterMode(state, employee.id, category, year);
     const template = state.categoryTemplatesByYear[String(year)]?.[category];
     const generalPrint = state.generalPrintsByYear[String(year)]?.[employee.id];
@@ -199,12 +180,8 @@ function mergeEmployees(
 
     return {
       id: employee.id,
-      name: employee.name,
-      initials: initials(employee.name),
-      email: employee.email,
-      role: employee.role || "Medewerker",
-      location: override?.location || "",
-      category,
+      ...profile,
+      initials: initials(profile.name),
       letterMode,
       templateAvailable: Boolean(template?.text),
       source: "tamigo" as const,
@@ -239,13 +216,8 @@ function mergeEmployees(
   const manualRows = state.manualEmployees.map((employee) => {
     const notes = yearNotes[employee.id] || [];
     const draft = yearDrafts[employee.id];
-    const category = employeeCategory(
-      state,
-      employee.id,
-      employee.role,
-      employee.location,
-      employee.category
-    );
+    const profile = christmasEmployeeProfile(state, employee);
+    const { category } = profile;
     const letterMode = employeeLetterMode(state, employee.id, category, year);
     const template = state.categoryTemplatesByYear[String(year)]?.[category];
     const generalPrint = state.generalPrintsByYear[String(year)]?.[employee.id];
@@ -257,12 +229,8 @@ function mergeEmployees(
         : undefined;
     return {
       id: employee.id,
-      name: employee.name,
-      initials: initials(employee.name),
-      email: employee.email,
-      role: employee.role,
-      location: employee.location,
-      category,
+      ...profile,
+      initials: initials(profile.name),
       letterMode,
       templateAvailable: Boolean(template?.text),
       source: "manual" as const,
@@ -328,27 +296,9 @@ function knownFromTamigo(
 }
 
 function storedEmployeeDetails(state: ChristmasLettersState, employeeId: string) {
-  const known = state.knownTamigoEmployees.find((employee) => employee.id === employeeId);
-  if (known) {
-    const location = state.employeeOverrides[employeeId]?.location || "";
-    return {
-      name: known.name,
-      category: employeeCategory(state, employeeId, known.role, location),
-    };
-  }
-
-  const manual = state.manualEmployees.find((employee) => employee.id === employeeId);
-  if (!manual) return null;
-  return {
-    name: manual.name,
-    category: employeeCategory(
-      state,
-      employeeId,
-      manual.role,
-      manual.location,
-      manual.category
-    ),
-  };
+  const employee = findChristmasEmployee(state, employeeId);
+  if (!employee) return null;
+  return { ...christmasEmployeeProfile(state, employee), originalName: employee.name };
 }
 
 async function loadStateWithAvailability() {
@@ -401,8 +351,8 @@ async function createResponse(request: Request, stateOverride?: ChristmasLetters
     if (stored.storageAvailable && !stateOverride && rosterChanged) {
       try {
         state = await writeChristmasLettersState(state);
-      } catch {
-        // Reading and displaying the live Tamigo roster remains possible.
+      } catch (error) {
+        if (error instanceof ChristmasLettersConflict) state = await readChristmasLettersState();
       }
     }
   }
@@ -489,14 +439,24 @@ export async function GET(request: Request) {
     );
   }
 
-  const historyFor = cleanText(url.searchParams.get("historyFor"), 180);
-  if (historyFor) {
+  if (url.searchParams.has("historyFor")) {
     const year = yearFromRequest(request);
-    const employeeId = cleanText(url.searchParams.get("employeeId"), 180);
-    const { state } = await loadStateWithAvailability();
-    const storedEmployee = employeeId
-      ? storedEmployeeDetails(state, employeeId)
-      : null;
+    let employeeId = cleanText(url.searchParams.get("employeeId"), 180);
+    const { state, storageAvailable } = await loadStateWithAvailability();
+    if (!storageAvailable) {
+      return NextResponse.json({ message: "Het briefarchief is tijdelijk niet beschikbaar." }, { status: 503 });
+    }
+    if (!employeeId) {
+      const requested = cleanText(url.searchParams.get("historyFor"), 180).toLocaleLowerCase("nl");
+      const matches = [...state.manualEmployees, ...state.knownTamigoEmployees]
+        .filter((employee) => christmasEmployeeProfile(state, employee).name.toLocaleLowerCase("nl") === requested);
+      if (matches.length === 1) employeeId = matches[0].id;
+    }
+    const storedEmployee = storedEmployeeDetails(state, employeeId);
+    if (!storedEmployee) {
+      return NextResponse.json({ message: "Medewerker is niet gevonden." }, { status: 404 });
+    }
+    const historyFor = storedEmployee.name;
     const storedLetters: HistoricalChristmasLetter[] = employeeId
       ? Object.entries(state.draftsByYear).flatMap(([draftYear, employeeDrafts]) => {
           const numericYear = Number(draftYear);
@@ -546,7 +506,7 @@ export async function GET(request: Request) {
             }
           )
         : [];
-    const importedLetters = historicalLettersForEmployee(historyFor).filter(
+    const importedLetters = historicalLettersForEmployee(state, employeeId, storedEmployee.originalName).filter(
       (letter) => letter.year < year
     );
     return NextResponse.json(
@@ -757,6 +717,28 @@ export async function POST(request: Request) {
       };
     }
     nextState = { ...state, employeeOverrides };
+  } else if (action === "update-employee") {
+    const employeeId = cleanText(body.employeeId, 180);
+    const employee = findChristmasEmployee(state, employeeId);
+    if (!employee) {
+      return NextResponse.json({ message: "Medewerker is niet gevonden." }, { status: 404 });
+    }
+    const local = { ...state.employeeOverrides[employeeId] };
+    for (const field of ["name", "role", "location", "email"] as const) {
+      if (!(field in body)) continue;
+      if (typeof body[field] !== "string") {
+        return NextResponse.json({ message: "Ongeldige medewerkergegevens." }, { status: 400 });
+      }
+      const value = cleanText(body[field], field === "email" ? 240 : 180);
+      if (field === "name" && !value) {
+        return NextResponse.json({ message: "Vul een naam in." }, { status: 400 });
+      }
+      const source = field === "location" ? ("location" in employee ? employee.location : "") : employee[field];
+      const edited = field === "role" && !value ? "Medewerker" : value;
+      if (edited === source) delete local[field];
+      else local[field] = edited;
+    }
+    nextState = { ...state, employeeOverrides: { ...state.employeeOverrides, [employeeId]: local } };
   } else if (action === "add-manual") {
     const name = cleanText(body.name, 180);
     if (!name) {
@@ -968,7 +950,7 @@ export async function POST(request: Request) {
   } catch (error) {
     return NextResponse.json(
       { message: error instanceof Error ? error.message : "Opslaan is mislukt." },
-      { status: 500 }
+      { status: error instanceof ChristmasLettersConflict ? 409 : 500 }
     );
   }
 }

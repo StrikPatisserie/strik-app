@@ -98,6 +98,65 @@ function personalizeTemplate(value: string, name: string) {
   return value.replace(/\[voornaam\]|\{\{voornaam\}\}/gi, firstName);
 }
 
+const profileFields = { name: "Naam", role: "Functie", location: "Locatie", email: "E-mail" } as const;
+
+function EmployeeForm({ employee, saving, onSave, onCancel }: {
+  employee?: ChristmasLetterEmployee;
+  saving: boolean;
+  onSave: (fields: Record<string, string>) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [initial] = useState(() => ({
+    name: employee?.name ?? "", role: employee?.role ?? "",
+    location: employee?.location ?? "", email: employee?.email ?? "",
+  }));
+  const [values, setValues] = useState(initial);
+  const [category, setCategory] = useState<ChristmasLetterCategory>("overig");
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const changes: Record<string, string> = {};
+    for (const field of Object.keys(profileFields) as (keyof typeof profileFields)[]) {
+      if (!employee || values[field].trim() !== initial[field]) changes[field] = values[field].trim();
+    }
+    if (!employee) changes.category = category;
+    if (Object.keys(changes).length) await onSave(changes);
+    else onCancel();
+  }
+  return (
+    <form onSubmit={submit} aria-label={employee ? "Medewerker bewerken" : "Medewerker toevoegen"}
+      className="mt-3 flex flex-wrap items-end gap-2 border-t border-[#eee8e1] pt-3">
+      {(Object.keys(profileFields) as (keyof typeof profileFields)[]).map((field) => (
+        <label key={field} className="grid min-w-32 flex-1 gap-1 text-xs font-bold text-[#655c54]">
+          {profileFields[field]}
+          <input
+            required={field === "name"}
+            type={field === "email" ? "email" : "text"}
+            maxLength={field === "email" ? 240 : 180}
+            value={values[field]}
+            onChange={(event) => setValues({ ...values, [field]: event.target.value })}
+            className="w-full rounded-lg border border-[#ddd5cb] bg-[#faf8f5] px-3 py-2 text-sm font-normal"
+          />
+        </label>
+      ))}
+      {!employee && (
+        <label className="grid gap-1 text-xs font-bold text-[#655c54]">
+          Categorie
+          <select value={category} onChange={(event) => setCategory(event.target.value as ChristmasLetterCategory)}
+            className="rounded-lg border border-[#ddd5cb] bg-[#faf8f5] px-2 py-2 text-sm">
+            {CHRISTMAS_LETTER_CATEGORIES.map((item) => <option key={item} value={item}>{categoryLabels[item]}</option>)}
+          </select>
+        </label>
+      )}
+      <button disabled={saving || !values.name.trim()} className="rounded-lg bg-[#fed500] px-3 py-2 text-xs font-black text-[#382e1d] disabled:opacity-50">
+        {employee ? "Opslaan" : "Toevoegen"}
+      </button>
+      <button type="button" disabled={saving} onClick={onCancel} className="rounded-lg px-2 py-2 text-xs font-bold text-[#655c54]">
+        Annuleren
+      </button>
+    </form>
+  );
+}
+
 export default function ChristmasLettersPreview() {
   const [employees, setEmployees] = useState<ChristmasLetterEmployee[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -110,14 +169,7 @@ export default function ChristmasLettersPreview() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
-  const [showAddEmployee, setShowAddEmployee] = useState(false);
-  const [newEmployee, setNewEmployee] = useState({
-    name: "",
-    role: "",
-    location: "",
-    email: "",
-    category: "overig" as ChristmasLetterCategory,
-  });
+  const [employeeEditor, setEmployeeEditor] = useState<string | null>(null);
   const [stats, setStats] = useState({
     total: 0,
     active: 0,
@@ -255,7 +307,7 @@ export default function ChristmasLettersPreview() {
     setOpenHistoryId("");
 
     fetch(
-      `/api/christmas-letters?year=${year}&historyFor=${encodeURIComponent(selectedEmployee.name)}&employeeId=${encodeURIComponent(selectedEmployee.id)}`,
+      `/api/christmas-letters?year=${year}&historyFor=1&employeeId=${encodeURIComponent(selectedEmployee.id)}`,
       { cache: "no-store" }
     )
       .then(async (response) => {
@@ -586,16 +638,16 @@ export default function ChristmasLettersPreview() {
     }
   }
 
-  async function addEmployee(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function saveEmployee(fields: Record<string, string>) {
+    const adding = employeeEditor === "add";
     const saved = await performAction({
-      action: "add-manual",
-      ...newEmployee,
+      action: adding ? "add-manual" : "update-employee",
+      employeeId: adding ? undefined : employeeEditor,
+      ...fields,
     });
     if (saved) {
-      setNewEmployee({ name: "", role: "", location: "", email: "", category: "overig" });
-      setShowAddEmployee(false);
-      setRosterFilter("active");
+      setEmployeeEditor(null);
+      if (adding) setRosterFilter("active");
     }
   }
 
@@ -676,7 +728,8 @@ export default function ChristmasLettersPreview() {
             </label>
             <button
               type="button"
-              onClick={() => setShowAddEmployee((current) => !current)}
+              disabled={saving}
+              onClick={() => setEmployeeEditor(employeeEditor === "add" ? null : "add")}
               className="rounded-xl bg-[#245c32] px-3.5 py-2 text-xs font-black text-white shadow-sm transition hover:bg-[#1e4f2a]"
             >
               + Medewerker
@@ -684,51 +737,8 @@ export default function ChristmasLettersPreview() {
           </div>
         </div>
 
-        {showAddEmployee && (
-          <form onSubmit={addEmployee} className="mt-3 grid gap-2 border-t border-[#eee8e1] pt-3 sm:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr_1fr_1.2fr_auto]">
-            <input
-              required
-              value={newEmployee.name}
-              onChange={(event) => setNewEmployee((current) => ({ ...current, name: event.target.value }))}
-              placeholder="Naam *"
-              className="rounded-lg border border-[#ddd5cb] bg-[#faf8f5] px-3 py-2 text-xs outline-none"
-            />
-            <input
-              value={newEmployee.role}
-              onChange={(event) => setNewEmployee((current) => ({ ...current, role: event.target.value }))}
-              placeholder="Functie"
-              className="rounded-lg border border-[#ddd5cb] bg-[#faf8f5] px-3 py-2 text-xs outline-none"
-            />
-            <input
-              value={newEmployee.location}
-              onChange={(event) => setNewEmployee((current) => ({ ...current, location: event.target.value }))}
-              placeholder="Locatie"
-              className="rounded-lg border border-[#ddd5cb] bg-[#faf8f5] px-3 py-2 text-xs outline-none"
-            />
-            <input
-              type="email"
-              value={newEmployee.email}
-              onChange={(event) => setNewEmployee((current) => ({ ...current, email: event.target.value }))}
-              placeholder="E-mail (optioneel)"
-              className="rounded-lg border border-[#ddd5cb] bg-[#faf8f5] px-3 py-2 text-xs outline-none"
-            />
-            <select
-              value={newEmployee.category}
-              onChange={(event) => setNewEmployee((current) => ({
-                ...current,
-                category: event.target.value as ChristmasLetterCategory,
-              }))}
-              className="rounded-lg border border-[#ddd5cb] bg-[#faf8f5] px-3 py-2 text-xs font-bold outline-none"
-              aria-label="Personeelscategorie"
-            >
-              {CHRISTMAS_LETTER_CATEGORIES.map((category) => (
-                <option key={category} value={category}>{categoryLabels[category]}</option>
-              ))}
-            </select>
-            <button disabled={saving} className="rounded-lg bg-[#fed500] px-3 py-2 text-xs font-black text-[#382e1d] disabled:opacity-50">
-              Toevoegen
-            </button>
-          </form>
+        {employeeEditor === "add" && (
+          <EmployeeForm saving={saving} onSave={saveEmployee} onCancel={() => setEmployeeEditor(null)} />
         )}
 
         {message && (
@@ -884,6 +894,7 @@ export default function ChristmasLettersPreview() {
                   key={employee.id}
                   type="button"
                   onClick={() => {
+                    setEmployeeEditor(null);
                     setSelectedId(employee.id);
                     setActiveTab("notities");
                   }}
@@ -945,6 +956,15 @@ export default function ChristmasLettersPreview() {
                     {selectedEmployee.location ? ` · ${selectedEmployee.location}` : ""}
                   </span>
                 </span>
+                <button
+                  type="button"
+                  disabled={saving || !selectedEmployee.id}
+                  aria-expanded={employeeEditor === selectedEmployee.id}
+                  onClick={() => setEmployeeEditor(employeeEditor === selectedEmployee.id ? null : selectedEmployee.id)}
+                  className="rounded-lg border border-[#d9d1c8] px-2.5 py-1 text-[0.68rem] font-black text-[#655c54] disabled:opacity-50"
+                >
+                  Bewerken
+                </button>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <select
@@ -998,6 +1018,16 @@ export default function ChristmasLettersPreview() {
                 </button>
               </div>
             </div>
+
+            {employeeEditor === selectedEmployee.id && (
+              <EmployeeForm
+                key={selectedEmployee.id}
+                employee={selectedEmployee}
+                saving={saving}
+                onSave={saveEmployee}
+                onCancel={() => setEmployeeEditor(null)}
+              />
+            )}
 
             <nav className="mt-3 flex gap-1 overflow-x-auto rounded-xl bg-[#f4f0eb] p-1" aria-label="Kerstbriefonderdelen">
               {tabLabels.map((tab) => (

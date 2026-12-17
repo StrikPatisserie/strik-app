@@ -3,6 +3,7 @@ import { hasFullAccess } from "../../../lib/auth/access";
 import { getCurrentProfile } from "../../../lib/auth/session";
 import { historicalLettersForEmployee } from "../../../lib/historicalChristmasLetters";
 import {
+  ChristmasLettersConflict,
   readChristmasLettersState,
   writeChristmasLettersState,
 } from "../../../lib/christmasLettersStorage";
@@ -14,7 +15,8 @@ import type {
 } from "../../../management/kerstbrieven/christmasLettersTypes";
 import {
   canUseGeneralChristmasTemplate,
-  inferChristmasLetterCategory,
+  christmasEmployeeProfile,
+  findChristmasEmployee,
 } from "../../../management/kerstbrieven/christmasLettersTypes";
 
 export const runtime = "nodejs";
@@ -23,14 +25,6 @@ export const maxDuration = 60;
 
 function cleanText(value: unknown, maxLength = 240) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
-}
-
-function findEmployee(state: ChristmasLettersState, employeeId: string) {
-  const knownEmployee = state.knownTamigoEmployees.find(
-    (employee) => employee.id === employeeId
-  );
-  if (knownEmployee) return knownEmployee;
-  return state.manualEmployees.find((employee) => employee.id === employeeId) || null;
 }
 
 function savedHistoricalLetters(
@@ -169,17 +163,12 @@ export async function POST(request: Request) {
     );
   }
 
-  const employee = findEmployee(state, employeeId);
-  if (!employee) {
+  const source = findChristmasEmployee(state, employeeId);
+  if (!source) {
     return NextResponse.json({ message: "Medewerker is niet gevonden." }, { status: 404 });
   }
-  const employeeCategory =
-    state.employeeOverrides[employeeId]?.category ||
-    ("category" in employee ? employee.category : undefined) ||
-    inferChristmasLetterCategory(
-      employee.role,
-      "location" in employee ? employee.location : ""
-    );
+  const employee = christmasEmployeeProfile(state, source);
+  const employeeCategory = employee.category;
   const requestedMode =
     state.employeeOverrides[employeeId]?.letterModeByYear?.[String(year)] ||
     "personal";
@@ -204,7 +193,7 @@ export async function POST(request: Request) {
 
   const previousLetters = [
     ...savedHistoricalLetters(state, employeeId, employee.name, year, employeeCategory),
-    ...historicalLettersForEmployee(employee.name).filter(
+    ...historicalLettersForEmployee(state, employeeId, source.name).filter(
       (letter) => letter.year < year
     ),
   ].sort((left, right) => right.year - left.year);
@@ -327,7 +316,7 @@ export async function POST(request: Request) {
   } catch (error) {
     return NextResponse.json(
       { message: error instanceof Error ? error.message : "AI-concept opslaan is mislukt." },
-      { status: 500 }
+      { status: error instanceof ChristmasLettersConflict ? 409 : 500 }
     );
   }
 

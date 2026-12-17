@@ -110,6 +110,9 @@ export type ManualChristmasEmployee = {
 };
 
 export type ChristmasEmployeeOverride = {
+  name?: string;
+  role?: string;
+  email?: string;
   activeForLetters?: boolean;
   location?: string;
   category?: ChristmasLetterCategory;
@@ -122,6 +125,7 @@ export type ChristmasLettersState = {
   knownTamigoEmployees: KnownChristmasEmployee[];
   manualEmployees: ManualChristmasEmployee[];
   employeeOverrides: Record<string, ChristmasEmployeeOverride>;
+  historicalLetterOwners: Record<string, string>;
   notesByYear: Record<string, Record<string, ChristmasLetterNote[]>>;
   draftsByYear: Record<string, Record<string, ChristmasLetterDraft>>;
   categoryTemplatesByYear: Record<
@@ -134,6 +138,27 @@ export type ChristmasLettersState = {
   >;
   updatedAt: string;
 };
+
+type ChristmasEmployeeSource = Pick<KnownChristmasEmployee, "id" | "name" | "role" | "email"> &
+  Partial<Pick<ManualChristmasEmployee, "location" | "category">>;
+
+export function christmasEmployeeProfile(state: ChristmasLettersState, employee: ChristmasEmployeeSource) {
+  const local = state.employeeOverrides[employee.id];
+  const role = local?.role ?? employee.role;
+  const location = local?.location ?? employee.location ?? "";
+  return {
+    name: local?.name ?? employee.name,
+    role,
+    location,
+    email: local?.email ?? employee.email,
+    category: local?.category ?? employee.category ?? inferChristmasLetterCategory(role, location),
+  };
+}
+
+export function findChristmasEmployee(state: ChristmasLettersState, id: string) {
+  return state.knownTamigoEmployees.find((employee) => employee.id === id)
+    ?? state.manualEmployees.find((employee) => employee.id === id);
+}
 
 export type ChristmasLetterEmployee = {
   id: string;
@@ -163,6 +188,7 @@ export function emptyChristmasLettersState(): ChristmasLettersState {
     knownTamigoEmployees: [],
     manualEmployees: [],
     employeeOverrides: {},
+    historicalLetterOwners: {},
     notesByYear: {},
     draftsByYear: {},
     categoryTemplatesByYear: {},
@@ -314,7 +340,10 @@ export function normalizeChristmasLettersState(value: unknown): ChristmasLetters
           typeof rawOverride.activeForLetters === "boolean"
             ? rawOverride.activeForLetters
             : undefined,
-        location: text(rawOverride.location, 180) || undefined,
+        name: text(rawOverride.name, 180) || undefined,
+        role: text(rawOverride.role, 180) || undefined,
+        email: typeof rawOverride.email === "string" ? text(rawOverride.email) : undefined,
+        location: typeof rawOverride.location === "string" ? text(rawOverride.location, 180) : undefined,
         category: isChristmasLetterCategory(rawOverride.category)
           ? rawOverride.category
           : undefined,
@@ -388,6 +417,10 @@ export function normalizeChristmasLettersState(value: unknown): ChristmasLetters
           .filter((employee): employee is ManualChristmasEmployee => employee !== null)
       : [],
     employeeOverrides,
+    historicalLetterOwners: Object.fromEntries(
+      Object.entries(isRecord(value.historicalLetterOwners) ? value.historicalLetterOwners : {})
+        .filter(([id, owner]) => id && typeof owner === "string" && owner.trim())
+    ) as Record<string, string>,
     notesByYear,
     draftsByYear,
     categoryTemplatesByYear,

@@ -2,7 +2,7 @@ import "server-only";
 
 import historicalLettersJson from "../management/kerstbrieven/historicalChristmasLetters.generated.json";
 import historicalLetters2025Json from "../management/kerstbrieven/historicalChristmasLetters2025.generated.json";
-import type { HistoricalChristmasLetter } from "../management/kerstbrieven/christmasLettersTypes";
+import type { ChristmasLettersState, HistoricalChristmasLetter } from "../management/kerstbrieven/christmasLettersTypes";
 
 const historicalLetters = [
   ...historicalLettersJson,
@@ -50,8 +50,6 @@ const historicalRecipientAliases: Record<string, string> = {
   lynda: "lynda elbers",
   luuc: "lucas",
   lucas: "lucas",
-  lys: "lysanne rutten",
-  lysanne: "lysanne rutten",
   marit: "marit anholt",
   marjolein: "marjolijn van ophuizen",
   mayo: "marjolijn van ophuizen",
@@ -103,22 +101,21 @@ function employeeIdentity(employeeName: string) {
   return employeeIdentityAliases[normalizedEmployeeName] || normalizedEmployeeName;
 }
 
-export function historicalLettersForEmployee(employeeName: string) {
-  const selectedEmployeeIdentity = employeeIdentity(employeeName);
-  if (!selectedEmployeeIdentity) return [];
-
-  return historicalLetters
-    .filter(
-      (letter) =>
-        historicalRecipientIdentity(letter.recipient) === selectedEmployeeIdentity
-    )
-    .sort((left, right) => right.year - left.year);
-}
-
-export function historicalLetterYearsForEmployee(employeeName: string) {
-  return [
-    ...new Set(
-      historicalLettersForEmployee(employeeName).map((letter) => letter.year)
-    ),
-  ].sort((left, right) => right - left);
+export function historicalLettersForEmployee(
+  state: ChristmasLettersState,
+  employeeId: string,
+  originalName: string
+) {
+  const identity = employeeIdentity(originalName);
+  const employees = [...state.manualEmployees, ...state.knownTamigoEmployees];
+  const ambiguous = employees.some(
+    (employee) => employee.id !== employeeId && employeeIdentity(employee.name) === identity
+  );
+  return historicalLetters.filter((letter) => {
+    const owner = state.historicalLetterOwners[letter.id];
+    if (owner) return owner === employeeId;
+    // Both departments used these salutations. An explicit assignment is required.
+    if (["lys", "lysanne"].includes(normalizedName(letter.recipient))) return false;
+    return !ambiguous && Boolean(identity) && historicalRecipientIdentity(letter.recipient) === identity;
+  }).sort((left, right) => right.year - left.year);
 }
