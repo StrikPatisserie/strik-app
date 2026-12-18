@@ -13,9 +13,11 @@ export type InvoiceSnapshot = {
     net: number; tax: number; gross: number; taxes: { rate: number; base: number; amount: number }[];
   };
 };
+export type InvoicePart = { part: number; reference: string; net: number; state: string; number: string; sentAt: string };
 export type InvoiceContext = {
+  part?: number; parts?: InvoicePart[];
   orderId: string; customer: string; sourceHash: string; reason: string; changed: boolean;
-  paid?: boolean; mode?: "manual" | "automatic" | "print"; manualAvailable?: boolean; logisticsEnabled?: boolean; scheduleReason?: string; agreedNet: number | null; invoiceInfo: string; priceAgreement: string; sendDate: string;
+  paid?: boolean; mode?: "manual" | "automatic" | "print" | "split"; manualAvailable?: boolean; logisticsEnabled?: boolean; scheduleReason?: string; agreedNet: number | null; invoiceInfo: string; priceAgreement: string; sendDate: string;
   draftRevision?: number; draft: InvoiceDraft; state: "draft" | "paused" | "scheduled" | "issued" | "sending" | "failed" | "sent";
   number: string; sentAt: string; error: string; snapshot: InvoiceSnapshot | null;
 };

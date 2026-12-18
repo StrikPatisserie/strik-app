@@ -1383,6 +1383,7 @@ function strik_sinterklaas_b2b_get($request) {
         $record = get_option(strik_invoice_key($order['id']), array());
         $order['invoiceViaApp'] = strik_invoice_logistics_enabled($record);
         if ($order['invoiceViaApp']) $order['appInvoiceState'] = $record['state'] ?? 'draft';
+        if (($record['mode'] ?? '') === 'split') $order['appInvoiceState'] = strik_invoice_split_state(strik_invoice_part_summary(strik_invoice_key($order['id']),$record));
     }
     unset($order);
 
@@ -2806,6 +2807,67 @@ function strik_invoice_print_process($order, $record, $input, $today, $storage) 
     }
     return strik_invoice_error('Onbekende printactie.',400);
 }
+// Split billing is attached to the original delivery. A part is never an operational order.
+function strik_invoice_part_summary($storage, $plan) {
+    $parts = array();
+    foreach ($plan['parts'] as $index => $part) {
+        $entry = get_option($storage . '_part_' . ($index + 1), array());
+        $parts[] = array('part'=>$index + 1, 'reference'=>$part['draft']['reference'], 'net'=>$part['net'],
+            'state'=>$entry['state'] ?? 'draft', 'number'=>$entry['snapshot']['number'] ?? '', 'sentAt'=>$entry['sentAt'] ?? '');
+    }
+    return $parts;
+}
+function strik_invoice_split_state($parts) {
+    return count(array_filter($parts, function ($part) { return $part['state'] === 'sent'; })) === count($parts) ? 'sent' : 'draft';
+}
+function strik_invoice_create_split($order, $record, $input, $storage) {
+    if (isset($record['snapshot']) || isset($record['parts']) || !in_array($record['state'] ?? 'draft',array('draft','paused'),true))
+        return strik_invoice_error('Deze bestelling heeft al een factuur of een ingeplande verzending.');
+    if ($reason = strik_invoice_eligible($order,true)) return strik_invoice_error($reason);
+    if (!strik_holiday_order_open($order,'business')) return strik_invoice_error('Dit seizoen staat uit.');
+    $hash = strik_invoice_order_hash($order);
+    if (($input['sourceHash'] ?? '') !== $hash) return strik_invoice_error('De bestelling is gewijzigd. Open de factuur opnieuw.');
+    $draft = $input['draft'] ?? null;
+    $full = strik_invoice_validate($draft,$order);
+    if (is_wp_error($full)) return $full;
+    $refs = $input['references'] ?? null;
+    $allocation = $input['allocation'] ?? null;
+    if (!is_array($refs) || count($refs) !== 2 || !is_array($allocation) || count($allocation) !== count($full['rows']))
+        return strik_invoice_error('Geef twee inkoopnummers en een verdeling per regel op.');
+    $parts = array();
+    foreach (array(0,1) as $index) {
+        $reference = strik_invoice_clean($refs[$index] ?? '');
+        if ($reference === '' || ($index && strcasecmp($parts[0]['draft']['reference'],$reference) === 0))
+            return strik_invoice_error('Gebruik twee verschillende inkoopnummers.');
+        $part = $draft;
+        $part['reference'] = $reference; $part['referenceRequired'] = true; $part['rows'] = array();
+        $net = 0;
+        foreach ($full['rows'] as $i => $line) {
+            $first = $allocation[$i] ?? null;
+            if (!is_int($first) || $first < 0 || $first > $line['quantity']) return strik_invoice_error('Controleer de aantallen per deel.');
+            $qty = $index === 0 ? $first : $line['quantity'] - $first;
+            if ($qty === 0) continue;
+            $row = $draft['rows'][$i]; $row['quantity'] = $qty; $part['rows'][] = $row;
+            $net += (int)round($line['unit']*$qty/100);
+        }
+        $partialOrder = $order; $partialOrder['totalExVat'] = number_format($net / 100,2,'.','');
+        $valid = strik_invoice_validate($part,$partialOrder);
+        if (is_wp_error($valid)) return $valid;
+        $parts[] = array('draft'=>$part, 'net'=>$net);
+    }
+    if ($parts[0]['net'] + $parts[1]['net'] !== $full['net']) return strik_invoice_error('De deelbedragen sluiten na afronding niet aan op de prijsafspraak.');
+    $plan = array('mode'=>'split','state'=>'draft','logisticsEnabled'=>true,'sourceHash'=>$hash,'parts'=>$parts,
+        'previous'=>$record, 'actor'=>strik_invoice_clean($input['_actor'] ?? ''));
+    $stored = strik_invoice_store($storage,$plan);
+    return is_wp_error($stored) ? $stored : strik_invoice_split_context($order,$plan,$storage);
+}
+function strik_invoice_split_context($order, $plan, $storage) {
+    $context = strik_invoice_context($order,$plan);
+    $context['parts'] = strik_invoice_part_summary($storage,$plan);
+    $context['state'] = strik_invoice_split_state($context['parts']);
+    return $context;
+}
+
 function strik_invoice_process($input, $clock = null) {
     // The optional clock is for isolated tests; REST clients cannot supply it.
     $today = $clock instanceof DateTimeImmutable ? $clock : strik_invoice_today();
@@ -2817,7 +2879,7 @@ function strik_invoice_process($input, $clock = null) {
             foreach ($orders as $order) {
                 if ((int)($order['year'] ?? 0) < 2027 || ($order['deliveryDate'] ?? '') !== $tomorrow || strik_invoice_eligible($order)) continue;
                 $record = get_option(strik_invoice_key($order['id']), array());
-                if (($record['state'] ?? '') === 'sent' || in_array($record['mode'] ?? '',array('manual','print'),true)) continue;
+                if (($record['state'] ?? '') === 'sent' || in_array($record['mode'] ?? '',array('manual','print','split'),true)) continue;
                 if (in_array($record['state'] ?? '', array('scheduled','issued','failed'), true) && ($record['sourceHash'] ?? '') === strik_invoice_order_hash($order)) $ids[] = $order['id'];
                 else $attention[] = $order['id'];
             }
@@ -2828,6 +2890,36 @@ function strik_invoice_process($input, $clock = null) {
         $orders = strik_sinterklaas_get_orders(STRIK_SINTERKLAAS_B2B_OPTION_NAME); $key = strik_sinterklaas_order_key($id);
         if (!isset($orders[$key])) return strik_invoice_error('Bestelling niet gevonden.',404);
         $order = $orders[$key]; $id = $order['id']; $storage = strik_invoice_key($id); $record = get_option($storage, array());
+        if ($action === 'create-split') return strik_invoice_create_split($order,$record,$input,$storage);
+        if (($record['mode'] ?? '') === 'split') {
+            $part = $input['part'] ?? null;
+            if ($part === null && $action === 'get') return strik_invoice_split_context($order,$record,$storage);
+            if ($part === null && $action === 'undo-split') {
+                if (($input['sourceHash'] ?? '') !== strik_invoice_order_hash($order)) return strik_invoice_error('Open de bestelling opnieuw.');
+                foreach (array(1,2) as $i) if (get_option($storage.'_part_'.$i,array())) return strik_invoice_error('Er is al een deelfactuur vastgesteld.');
+                $previous = $record['previous']; $saved = strik_invoice_store($storage,$previous);
+                return is_wp_error($saved) ? $saved : strik_invoice_context($order,$previous);
+            }
+            if (!in_array($part,array(1,2),true) || !in_array($action,array('get','review-now','issue-now','send-now','download'),true))
+                return strik_invoice_error('Kies een deelfactuur bij deze bestelling.');
+            $plan = $record; $allocation = $plan['parts'][$part - 1];
+            $changed = $plan['sourceHash'] !== strik_invoice_order_hash($order);
+            if ($changed && !in_array($action,array('get','download'),true)) return strik_invoice_error('De bestelling is na de verdeling gewijzigd. Controleer de facturatie.');
+            $storage .= '_part_'.$part; $record = get_option($storage,array());
+            $order['totalExVat'] = number_format($allocation['net']/100,2,'.','');
+            // Include the immutable allocation (including its PO) in the review identity.
+            $order['invoiceInfo'] = $allocation['draft']['reference'];
+            if ($action === 'get') {
+                $context = strik_invoice_context($order,$record);
+                $context['draft'] = $allocation['draft']; $context['part'] = $part;
+                $context['logisticsEnabled'] = true;
+                if ($changed) { $context['changed'] = true; $context['reason'] = 'De bestelling is na de verdeling gewijzigd.'; }
+                return $context;
+            }
+            $input['draft'] = $allocation['draft'];
+        } elseif (isset($input['part'])) {
+            return strik_invoice_error('Deze bestelling heeft geen deelfacturen.');
+        }
         if (in_array($action,array('get-print','review-print','issue-print','archive-print'),true)) return strik_invoice_print_process($order,$record,$input,$today,$storage);
         if ($action === 'get') return strik_invoice_context($order,$record);
         if (($record['mode'] ?? '') === 'print' && $action !== 'download') return strik_invoice_error('Deze factuur wordt uitsluitend geprint; e-mailverzending staat uit.');
