@@ -35,7 +35,7 @@ export default function PresentationPreview() {
       <section className={`grid overflow-hidden rounded-3xl border border-[#d9d0c7] bg-white ${selected.photoUrl ? "sm:grid-cols-2" : ""}`}>
         {selected.photoUrl ? (
           <div className="relative min-h-72">
-            <Image src={selected.photoUrl} alt={selected.photoAlt} fill sizes="(min-width: 640px) 50vw, 100vw" className="object-cover" />
+            <Image unoptimized src={selected.photoUrl} alt={selected.photoAlt} fill sizes="(min-width: 640px) 50vw, 100vw" className="object-cover" />
           </div>
         ) : null}
         <div className="space-y-4 p-6">
@@ -48,7 +48,7 @@ export default function PresentationPreview() {
       {selected.additionalPhotos?.map((photo) => (
         <figure key={photo.url} className="overflow-hidden rounded-3xl border border-[#d9d0c7] bg-white">
           <div className="relative h-96">
-            <Image src={photo.url} alt={photo.alt} fill sizes="100vw" className="object-contain" />
+            <Image unoptimized src={photo.url} alt={photo.alt} fill sizes="100vw" className="object-contain" />
           </div>
           <figcaption className="p-4 text-sm font-bold text-[#49342d]">{photo.alt}</figcaption>
         </figure>

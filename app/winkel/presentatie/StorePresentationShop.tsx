@@ -169,7 +169,7 @@ export default function StorePresentationShop({ request = fetch, previewWeek }: 
             >
               <div className="grid sm:grid-cols-[12rem_minmax(0,1fr)_11rem]">
                 <div className="relative min-h-44 bg-[#eee7de] sm:min-h-full">
-                  {touchpoint.photoUrl ? (<Image src={touchpoint.photoUrl} alt={touchpoint.photoAlt} fill sizes="(min-width: 640px) 192px, 100vw" className="object-cover" />) : null}
+                  {touchpoint.photoUrl ? (<Image unoptimized src={touchpoint.photoUrl} alt={touchpoint.photoAlt} fill sizes="(min-width: 640px) 192px, 100vw" className="object-cover" />) : null}
                   <span className="absolute left-3 top-3 rounded-full bg-[#49342d] px-3 py-1.5 text-xs font-black text-white shadow-md">{touchpoint.code}</span>
                 </div>
                 <div className="p-4 sm:p-5">

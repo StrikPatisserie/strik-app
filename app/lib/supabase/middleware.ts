@@ -24,7 +24,6 @@ const PUBLIC_PATHS = new Set([
   "/oud-en-nieuw/oliebollen-eigen-bakkerij-v1.mp4",
   "/lettershop",
   "/oliebollenshop",
-  "/menu-preview",
   "/zakelijk",
   "/zakelijk/voorbeeld",
   "/bruidstaart",
@@ -62,7 +61,7 @@ const PUBLIC_API_PATHS = new Set([
   "/api/management-payment-requests/cron",
 ]);
 
-function isPublicPath(pathname: string) {
+export function isPublicPath(pathname: string) {
   return (
     (process.env.NODE_ENV === "development" && pathname === "/preview/oliebollen") ||
     (process.env.NODE_ENV === "development" && pathname === "/preview/lent-emballage") ||

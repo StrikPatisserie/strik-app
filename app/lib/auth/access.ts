@@ -294,6 +294,7 @@ function isWinkelPath(pathname: string) {
 
 function isUniversalTeamPath(pathname: string) {
   return (
+    pathname === "/menu-preview" ||
     pathname === "/nieuws" ||
     pathname.startsWith("/nieuws/") ||
     pathname === "/strik-agenda" ||
@@ -527,7 +528,9 @@ export function canAccessPath(
     return canAccessLogistiek(profile) || role === "winkel" || hasPermission(profile, "winkel.view");
   }
 
-  if (isWinkelPath(pathname)) {
+  if (pathname.startsWith("/klantlogos/") || pathname.startsWith("/61771%20-%20Gasterij%20de%20Arend/") || pathname.startsWith("/61771 - Gasterij de Arend/")) return canAccessLogistiek(profile);
+
+  if (isWinkelPath(pathname) || pathname.startsWith("/winkelpresentatie/")) {
     return role === "winkel" || hasPermission(profile, "winkel.view");
   }
 
