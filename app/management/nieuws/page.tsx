@@ -15,14 +15,8 @@ import {
   stripNewsTitleMarkers,
 } from "../../nieuws/newsState";
 
-const NEWS_API_KEY =
-  process.env.NEXT_PUBLIC_WORDPRESS_STRIK_API_KEY || "schoonmaak-ijs-strik";
-
 function getNewsUrl(id?: string | number) {
-  const url = new URL(id ? `${NEWS_API_URL}/${id}` : NEWS_API_URL);
-  url.searchParams.set("key", NEWS_API_KEY);
-
-  return url;
+  return id === undefined ? NEWS_API_URL : NEWS_API_URL + "/" + id;
 }
 
 function fileToDataUrl(file: File) {

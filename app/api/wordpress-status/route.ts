@@ -1,3 +1,4 @@
+import { staffWordPress } from "../../nieuws/wordpress.server";
 import { NextResponse } from "next/server";
 import { checkLeatConnection } from "@/app/management/leatInsightsServer";
 import { recipeStorageAuthHeaders } from "@/app/lib/recipeStorageAuth";
@@ -63,6 +64,7 @@ function wait(ms: number) {
 }
 
 async function fetchCheckUrl(check: WordPressCheck) {
+  if (check.id === "news") return staffWordPress("news");
   const requestInit = {
     cache: "no-store",
     headers: check.id === "recepturen"
