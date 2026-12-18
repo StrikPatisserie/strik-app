@@ -39,7 +39,21 @@ export function parseMatrix(pages: Cell[][]): MatrixSnapshot {
     requireMatrix(Number.isInteger(group) && group > 0, "Kolomgroep ontbreekt.");
 
     const body = cells.filter(c => !c.vertical && c.y > article.y + 2 && c.y < footer.y - 2);
-    const codes = body.filter(c => Math.abs(c.x - article.x) < 2).sort((a,b) => a.y - b.y);
+    const codeLines = body.filter(c => Math.abs(c.x - article.x) < 2).sort((a,b) => a.y - b.y);
+    const codes: Cell[] = [];
+    for (const [i, line] of codeLines.entries()) {
+      const previousLine = codeLines[i - 1];
+      // Bake-it wraps a long article number at the right edge of the code column.
+      const continuesCode = previousLine && previousLine.width >= 48 &&
+        line.y - previousLine.y > 10 && line.y - previousLine.y < 13 &&
+        !body.some(c => c.x > article.x + 5 && Math.abs(c.y - line.y) < 4);
+      if (continuesCode) {
+        requireMatrix(/^\d+$/.test(line.text), "Ongeldige voortzetting van het artikelnummer.");
+        codes[codes.length - 1].text += line.text;
+      } else {
+        codes.push({...line});
+      }
+    }
     requireMatrix(codes.length > 0 && codes.every(c => /^\d+(?:\.\d+)?$/.test(c.text)), "Artikelnummer ontbreekt.");
     const firstLine = body.filter(c => c.x >= total.x - 12 && Math.abs(c.y - codes[0].y) < 4).sort((a,b) => a.x - b.x);
     requireMatrix(firstLine.length >= 2, "Klantkolommen ontbreken.");

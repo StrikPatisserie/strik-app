@@ -22,3 +22,12 @@ test('onvolledige matrix en afwijkende som behouden de vorige stand',()=>{
   assert.throws(()=>parseMatrix([a]),/paginareeks/);
   assert.throws(()=>parseMatrix([a,page(2,2,['Gelijk'],['5,25','1'])]),/artikeltotaal/);
 });
+
+test('lang artikelnummer op twee regels hoort bij één artikel',()=>{
+  const wrapped = [a,b].map(cells => cells.flatMap(c => c.text === '10831'
+    ? [{...c,text:'999999999',width:50.4},cell('9',c.x,c.y+11.6)] : [c]));
+  const result = parseMatrix(wrapped);
+  assert.deepEqual(result.items,[{code:'9999999999',name:'Dessert (4st)',total:5.25,shop:1.25,named:4}]);
+  // A separately named row without quantities must still fail validation.
+  assert.throws(()=>parseMatrix([[...wrapped[0],cell('Ander artikel',82,159.6)],wrapped[1]]));
+});
