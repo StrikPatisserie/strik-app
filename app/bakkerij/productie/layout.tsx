@@ -17,6 +17,6 @@ export default async function ProductionLayout({children}:{children:ReactNode}) 
   // eslint-disable-next-line react-hooks/purity
   const showBirthday = Date.now() < BIRTHDAY_END && (wallScreen || canManageScreenMessages(profile));
   return <ProductionSessionProvider value={{accountId:profile.id,canManage:canManageProduction(profile),canManageData:hasFullAccess(profile),departments:productionDepartments(profile)}}><div data-production-workspace>{children}</div>
-    {showBirthday && <BirthdayScreensaver keepAwake={wallScreen} />}
+    {showBirthday && <BirthdayScreensaver wallScreen={wallScreen} />}
   </ProductionSessionProvider>;
 }

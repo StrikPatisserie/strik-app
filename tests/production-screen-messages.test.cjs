@@ -116,9 +116,9 @@ test('birthday belongs to the production layout before the planning loads, and e
     const tree = await layout({children: 'productiepagina'});
     return tree.props.children.find(child => child?.type === 'birthday');
   }
-  assert.equal((await screensaver()).props.keepAwake, true);
+  assert.equal((await screensaver()).props.wallScreen, true);
   profile = feline;
-  assert.equal((await screensaver()).props.keepAwake, false);
+  assert.equal((await screensaver()).props.wallScreen, false);
   profile = {...bakery, email: 'ander@example.org'};
   assert.equal(await screensaver(), undefined);
   profile = bakery;

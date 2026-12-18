@@ -7,7 +7,7 @@ import styles from "./birthdayScreensaver.module.css";
 const photoUrl = "/api/productie/verjaardagsfoto";
 const colors = ["#fed500", "#a27a8e", "#d75a48", "#fff9ec", "#55765b"];
 
-export default function BirthdayScreensaver({ keepAwake = false }: { keepAwake?: boolean }) {
+export default function BirthdayScreensaver({ wallScreen }: { wallScreen: boolean }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const photoRef = useRef<HTMLImageElement>(null);
 
@@ -19,6 +19,8 @@ export default function BirthdayScreensaver({ keepAwake = false }: { keepAwake?:
     let lastActivity = Date.now();
     let pointer: { x: number; y: number } | undefined;
     let previewPending = new URLSearchParams(location.search).get("felicitatie") === "riekie";
+    // A personal account only runs this in a tab explicitly opened for testing.
+    if (!wallScreen && !previewPending) return;
     let screenLock: WakeLockSentinel | undefined;
     let requestingLock = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -26,7 +28,7 @@ export default function BirthdayScreensaver({ keepAwake = false }: { keepAwake?:
     const capture = { capture: true, signal: listeners.signal };
 
     async function keepScreenOn() {
-      if (!keepAwake || !navigator.wakeLock || requestingLock || (screenLock && !screenLock.released)) return;
+      if (!wallScreen || !navigator.wakeLock || requestingLock || (screenLock && !screenLock.released)) return;
       requestingLock = true;
       try {
         const lock = await navigator.wakeLock.request("screen");
@@ -104,7 +106,7 @@ export default function BirthdayScreensaver({ keepAwake = false }: { keepAwake?:
       void screenLock?.release().catch(() => {});
       if (dialog.open) dialog.close();
     };
-  }, [keepAwake]);
+  }, [wallScreen]);
 
   return (
     <dialog ref={dialogRef} className={styles.screen} aria-labelledby="riekie-greeting">
