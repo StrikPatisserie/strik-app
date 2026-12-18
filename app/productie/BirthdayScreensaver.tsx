@@ -7,7 +7,7 @@ import styles from "./birthdayScreensaver.module.css";
 const photoUrl = "/api/productie/verjaardagsfoto";
 const colors = ["#fed500", "#a27a8e", "#d75a48", "#fff9ec", "#55765b"];
 
-export default function BirthdayScreensaver() {
+export default function BirthdayScreensaver({ keepAwake = false }: { keepAwake?: boolean }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const photoRef = useRef<HTMLImageElement>(null);
 
@@ -17,9 +17,27 @@ export default function BirthdayScreensaver() {
     if (!dialog || !photo || Date.now() >= BIRTHDAY_END) return;
 
     let lastActivity = Date.now();
+    let pointer: { x: number; y: number } | undefined;
+    let previewPending = new URLSearchParams(location.search).get("felicitatie") === "riekie";
+    let screenLock: WakeLockSentinel | undefined;
+    let requestingLock = false;
     let timer: ReturnType<typeof setTimeout>;
     const listeners = new AbortController();
     const capture = { capture: true, signal: listeners.signal };
+
+    async function keepScreenOn() {
+      if (!keepAwake || !navigator.wakeLock || requestingLock || (screenLock && !screenLock.released)) return;
+      requestingLock = true;
+      try {
+        const lock = await navigator.wakeLock.request("screen");
+        if (listeners.signal.aborted || document.hidden) await lock.release();
+        else screenLock = lock;
+      } catch {
+        // Some devices control sleep themselves. The idle timer still runs.
+      } finally {
+        requestingLock = false;
+      }
+    }
 
     function sync() {
       if (!dialog || !photo) return;
@@ -27,6 +45,7 @@ export default function BirthdayScreensaver() {
       const now = Date.now();
       if (now >= BIRTHDAY_END) {
         if (dialog.open) dialog.close();
+        void screenLock?.release().catch(() => {});
         photo.removeAttribute("src");
         listeners.abort();
         return;
@@ -36,17 +55,28 @@ export default function BirthdayScreensaver() {
         return;
       }
       if (!document.hidden) {
+        void keepScreenOn();
         // Retry a failed load on the next appearance if the screen was offline.
         if (!photo.hasAttribute("src") || (photo.complete && !photo.naturalWidth && !dialog.open)) {
           photo.src = photoUrl;
         }
-        if (now - lastActivity >= BIRTHDAY_IDLE_MS && !dialog.open) dialog.showModal();
+        if ((previewPending || now - lastActivity >= BIRTHDAY_IDLE_MS) && !dialog.open) {
+          dialog.showModal();
+          previewPending = false;
+        }
       }
       const next = document.hidden || dialog.open ? BIRTHDAY_END : Math.min(BIRTHDAY_END, lastActivity + BIRTHDAY_IDLE_MS);
       timer = setTimeout(sync, Math.max(0, next - now));
     }
 
     function activity(event: Event) {
+      if (!event.isTrusted) return;
+      if (event.type === "pointermove") {
+        const { clientX: x, clientY: y } = event as PointerEvent;
+        // A changing board or a stationary touchscreen can repeat the same coordinates.
+        if (pointer && Math.abs(x - pointer.x) < 2 && Math.abs(y - pointer.y) < 2) return;
+        pointer = { x, y };
+      }
       lastActivity = Date.now();
       if (!dialog?.open) return; // The existing timer will read the latest activity.
       event.stopImmediatePropagation();
@@ -71,9 +101,10 @@ export default function BirthdayScreensaver() {
     return () => {
       clearTimeout(timer);
       listeners.abort();
+      void screenLock?.release().catch(() => {});
       if (dialog.open) dialog.close();
     };
-  }, []);
+  }, [keepAwake]);
 
   return (
     <dialog ref={dialogRef} className={styles.screen} aria-labelledby="riekie-greeting">

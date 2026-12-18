@@ -95,3 +95,33 @@ test('dismissed welcome returns only after five quiet minutes, activity resets t
  h.setDialog(true);h.advance(1000);h.render();assert.equal(h.card(h.render()),undefined);h.setDialog(false);h.render();assert(h.card(h.render()));
  h.advance(20*60000);assert.equal(h.render(),null);
 });
+
+test('birthday belongs to the production layout before the planning loads, and expires for both permitted accounts', async () => {
+  let profile = bakery;
+  const dates = load('app/productie/birthdayWindow.ts');
+  let now = dates.BIRTHDAY_START;
+  const layout = load('app/bakkerij/productie/layout.tsx', {
+    'react/jsx-runtime': jsx,
+    'next/navigation': {notFound: () => { throw Error('not found'); }},
+    '@/app/lib/auth/session': {requireCurrentProfile: async () => profile},
+    '@/app/lib/auth/access': access,
+    '@/app/productie/ProductionSession': {ProductionSessionProvider: 'provider'},
+    '@/app/productie/access': {productionDepartments: () => ['dessert']},
+    '@/app/productie/BirthdayScreensaver': {__esModule: true, default: 'birthday'},
+    '@/app/productie/birthdayWindow': dates,
+    '@/app/productie/production-surfaces.css': {},
+  }, {Date: class extends Date { static now() { return now; } }}).default;
+
+  async function screensaver() {
+    const tree = await layout({children: 'productiepagina'});
+    return tree.props.children.find(child => child?.type === 'birthday');
+  }
+  assert.equal((await screensaver()).props.keepAwake, true);
+  profile = feline;
+  assert.equal((await screensaver()).props.keepAwake, false);
+  profile = {...bakery, email: 'ander@example.org'};
+  assert.equal(await screensaver(), undefined);
+  profile = bakery;
+  now = dates.BIRTHDAY_END;
+  assert.equal(await screensaver(), undefined);
+});
