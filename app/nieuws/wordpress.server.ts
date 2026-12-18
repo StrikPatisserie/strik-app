@@ -10,9 +10,17 @@ const serviceKey = cache(async () => {
 });
 
 export async function staffWordPress(path: string, init: RequestInit = {}) {
+  return fetchStaffWordPressUrl(new URL("https://strik-patisserie.nl/wp-json/strik/v1/" + path), init);
+}
+
+export async function fetchStaffWordPressUrl(input: string | URL, init: RequestInit = {}) {
+  const url = new URL(input);
+  if (url.origin !== "https://strik-patisserie.nl" || url.username || url.password || !url.pathname.startsWith("/wp-json/strik/v1/")) {
+    throw new Error("Onbekende bestemming voor de personeelskoppeling.");
+  }
   const headers = new Headers(init.headers);
   headers.set('X-Strik-Staff', await serviceKey());
-  return fetch('https://strik-patisserie.nl/wp-json/strik/v1/' + path, {
-    ...init, headers, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30000),
+  return fetch(url, {
+    ...init, headers, cache: 'no-store', redirect: 'error', signal: init.signal ?? AbortSignal.timeout(30000),
   });
 }

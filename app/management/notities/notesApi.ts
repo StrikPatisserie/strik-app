@@ -1,6 +1,3 @@
-export const NOTES_API_URL =
-  "https://strik-patisserie.nl/wp-json/strik/v1/notes";
-export const NOTES_API_KEY = "schoonmaak-ijs-strik";
 
 export type NoteShop = {
   slug: string;
@@ -41,11 +38,7 @@ export function getNoteShop(slug: string) {
 }
 
 export function getNotesUrl(winkel: string) {
-  const url = new URL(NOTES_API_URL);
-  url.searchParams.set("key", NOTES_API_KEY);
-  url.searchParams.set("winkel", winkel);
-
-  return url;
+  return "/api/teamgegevens/notes" + "?" + new URLSearchParams({winkel});
 }
 
 export function getEmptyNotesBoard(winkel: string): NotesBoardData {

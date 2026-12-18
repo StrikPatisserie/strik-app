@@ -44,7 +44,7 @@ export default function BruidstaartAgendaPage() {
   const [weekOffset, setWeekOffset] = useState(0);
 
   useEffect(() => {
-    fetch("https://strik-patisserie.nl/wp-json/strik/v1/bookings")
+    fetch("/api/teamgegevens/bookings")
       .then((res) => res.json())
       .then((data: Booking[]) => setBookings(data));
   }, []);

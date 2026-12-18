@@ -1,15 +1,19 @@
+import {fetchInternalRecord} from "@/app/lib/interneWordpress.server";
 import {readEditBase, retryConcurrentSave} from "@/app/productie/concurrentEditing.server";
 import {ConcurrentChangeError, assertUnchanged} from "@/app/productie/concurrentChanges";
 import { getCurrentProfile } from "@/app/lib/auth/session";
 import { canAccessBakkerijPatisserie, canManageProduction } from "@/app/lib/auth/access";
 import { ProductionStoreError, readDocument, saveDocument } from "@/app/productie/documents.server";
-import { getWeddingCakeStudioUrl, normalizeDraftList } from "@/app/bruidstaart-studio/studioApi";
+import { normalizeDraftList } from "@/app/bruidstaart-studio/studioApi";
 import { weddingOrders, scheduleWedding } from "@/app/productie/weddingPlanning";
 import { addDays, mondayOf, type PreviewState } from "@/app/productie/planning";
 const headers={"Cache-Control":"private, no-store"};
 export const dynamic="force-dynamic";
 async function readCakes(search?:string,date?:string){
-  const response=await fetch(getWeddingCakeStudioUrl(search,date),{cache:"no-store",signal:AbortSignal.timeout(15000)});
+  const params = new URLSearchParams();
+  if (search) params.set("search", search);
+  if (date) params.set("deliveryDate", date);
+  const response=await fetchInternalRecord("wedding-cakes",params,{cache:"no-store",signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw new ProductionStoreError("De bruidstaartgegevens zijn tijdelijk niet bereikbaar; controleer de Studio.");
   return normalizeDraftList(await response.json());
 }

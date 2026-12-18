@@ -1,3 +1,4 @@
+import {fetchStaffWordPressUrl} from "@/app/nieuws/wordpress.server";
 import "server-only";
 import { canCorrectDay, correctDay, type DayCountInput } from "./patisserieDayCorrection";
 
@@ -68,7 +69,7 @@ async function fetchWordPressRevenueResponse() {
   } as const;
 
   try {
-    const response = await fetch(getWordPressRevenueUrl(), requestInit);
+    const response = await fetchStaffWordPressUrl(getWordPressRevenueUrl(), requestInit);
     if (response.status < 500) return response;
   } catch {
     // Retry below for short WordPress/network hiccups.
@@ -76,7 +77,7 @@ async function fetchWordPressRevenueResponse() {
 
   await wait(300);
 
-  return fetch(getWordPressRevenueUrl(), requestInit);
+  return fetchStaffWordPressUrl(getWordPressRevenueUrl(), requestInit);
 }
 
 export async function getStoredRevenueData(): Promise<{
@@ -182,7 +183,7 @@ async function writeRevenueData(data: RevenueData) {
 }
 
 async function writeRevenuePayload(payload: unknown) {
-  const response = await fetch(getWordPressRevenueUrl(), {
+  const response = await fetchStaffWordPressUrl(getWordPressRevenueUrl(), {
     method: "PUT",
     headers: {
       Accept: "application/json",

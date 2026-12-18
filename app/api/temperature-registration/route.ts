@@ -1,3 +1,4 @@
+import {fetchStaffWordPressUrl} from "@/app/nieuws/wordpress.server";
 import { NextResponse } from "next/server";
 import { getCurrentProfile } from "../../lib/auth/session";
 import {
@@ -38,7 +39,7 @@ async function fetchWordPressTemperature() {
   } as const;
 
   try {
-    const response = await fetch(getWordPressTemperatureUrl(), requestInit);
+    const response = await fetchStaffWordPressUrl(getWordPressTemperatureUrl(), requestInit);
     if (response.status < 500) return response;
   } catch {
     // Retry below for short WordPress/network hiccups.
@@ -46,7 +47,7 @@ async function fetchWordPressTemperature() {
 
   await wait(300);
 
-  return fetch(getWordPressTemperatureUrl(), requestInit);
+  return fetchStaffWordPressUrl(getWordPressTemperatureUrl(), requestInit);
 }
 
 async function readWordPressResponse(response: Response) {
@@ -233,7 +234,7 @@ export async function POST(request: Request) {
       parsedBody = { ...payload, ...parsedBody as object, temperatuurRegistraties: [...existing.values()] };
     }
 
-    const response = await fetch(getWordPressTemperatureUrl(), {
+    const response = await fetchStaffWordPressUrl(getWordPressTemperatureUrl(), {
       method: "POST",
       headers: {
         Accept: "application/json",

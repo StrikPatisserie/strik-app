@@ -1,3 +1,4 @@
+import {fetchStaffWordPressUrl} from "@/app/nieuws/wordpress.server";
 import { NextResponse } from "next/server";
 import {
   getPersonnelMailOrderGroups,
@@ -68,7 +69,7 @@ export async function POST(request: Request) {
       });
     }
 
-    const response = await fetch(getWordPressPersonnelMailOrdersUrl("cupcake"), {
+    const response = await fetchStaffWordPressUrl(getWordPressPersonnelMailOrdersUrl("cupcake"), {
       method: "POST",
       headers: {
         Accept: "application/json",

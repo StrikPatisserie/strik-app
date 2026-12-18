@@ -12,6 +12,10 @@ function statusApi({ recipeStatus = 200, noSession = false, retry = false, recip
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const imports = {
+    '../../nieuws/wordpress.server': {
+      staffWordPress: async () => new Response('[]'),
+      fetchStaffWordPressUrl: async (url,options) => { calls.push({url,options}); return new Response('{}'); },
+    },
     'next/server': { NextResponse: Response },
     '@/app/management/leatInsightsServer': { checkLeatConnection: async () => true },
     '@/app/lib/recipeStorageAuth': { recipeStorageAuthHeaders: async () => {

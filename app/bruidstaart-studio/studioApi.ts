@@ -1,8 +1,5 @@
 import { WeddingCakeConfig } from "./types";
 
-export const WEDDING_CAKE_API_URL =
-  "https://strik-patisserie.nl/wp-json/strik/v1/wedding-cakes";
-export const WEDDING_CAKE_API_KEY = "schoonmaak-ijs-strik";
 
 const LOCAL_STORAGE_KEY = "strik-wedding-cake-drafts";
 const CHOCOLATE_INITIALS_TOPPER_ID = "chocolade-initialen-geschreven";
@@ -19,8 +16,7 @@ export type WeddingCakeDraft = {
 };
 
 export function getWeddingCakeStudioUrl(search?: string, deliveryDate?: string) {
-  const url = new URL(WEDDING_CAKE_API_URL);
-  url.searchParams.set("key", WEDDING_CAKE_API_KEY);
+  const url = new URL("/api/teamgegevens/wedding-cakes", window.location.origin);
 
   if (search?.trim()) {
     url.searchParams.set("search", search.trim());

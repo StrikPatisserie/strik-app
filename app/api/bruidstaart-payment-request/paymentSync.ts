@@ -1,8 +1,7 @@
+import {fetchInternalRecord} from "@/app/lib/interneWordpress.server";
 import "server-only";
 
 import {
-  WEDDING_CAKE_API_KEY,
-  WEDDING_CAKE_API_URL,
   normalizeDraft,
   normalizeDraftList,
   type WeddingCakeDraft,
@@ -57,12 +56,6 @@ function amountFromMollie(value: MollieMoney | undefined) {
   return Number.isFinite(amount) ? amount : 0;
 }
 
-function weddingCakeApiUrl(search?: string) {
-  const url = new URL(WEDDING_CAKE_API_URL);
-  url.searchParams.set("key", WEDDING_CAKE_API_KEY);
-  if (search) url.searchParams.set("search", search);
-  return url;
-}
 
 async function mollieGet<T>(url: string) {
   const apiKey = getMollieApiKey();
@@ -87,7 +80,7 @@ async function mollieGet<T>(url: string) {
 }
 
 async function loadWeddingCake(code: string) {
-  const response = await fetch(weddingCakeApiUrl(code), { cache: "no-store" });
+  const response = await fetchInternalRecord("wedding-cakes",new URLSearchParams({search:code}), { cache: "no-store" });
   if (!response.ok) throw new Error("Bruidstaart ophalen is mislukt.");
 
   return normalizeDraftList(await response.json()).find(
@@ -96,7 +89,7 @@ async function loadWeddingCake(code: string) {
 }
 
 async function saveWeddingCake(draft: WeddingCakeDraft) {
-  const response = await fetch(weddingCakeApiUrl(), {
+  const response = await fetchInternalRecord("wedding-cakes",new URLSearchParams(), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(draft),

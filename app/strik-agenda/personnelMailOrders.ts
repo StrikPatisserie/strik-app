@@ -1,3 +1,4 @@
+import {fetchStaffWordPressUrl} from "@/app/nieuws/wordpress.server";
 import {
   PersonnelAgendaEvent,
   PersonnelCupcakeDeliveryShift,
@@ -774,7 +775,7 @@ export async function sendPersonnelMailOrders(orders: PersonnelMailOrder[]) {
     };
   }
 
-  const response = await fetch(getWordPressPersonnelMailOrdersUrl(), {
+  const response = await fetchStaffWordPressUrl(getWordPressPersonnelMailOrdersUrl(), {
     method: "POST",
     headers: {
       Accept: "application/json",

@@ -1,3 +1,4 @@
+import {fetchStaffWordPressUrl} from "@/app/nieuws/wordpress.server";
 import { NextResponse } from "next/server";
 import { getCurrentProfile } from "../../lib/auth/session";
 import {
@@ -37,7 +38,7 @@ async function fetchWordPressCleaning(options: { includeDataUrl?: boolean } = {}
   } as const;
 
   try {
-    const response = await fetch(getWordPressCleaningUrl(options), requestInit);
+    const response = await fetchStaffWordPressUrl(getWordPressCleaningUrl(options), requestInit);
     if (response.status < 500) return response;
   } catch {
     // Retry below for short WordPress/network hiccups.
@@ -45,7 +46,7 @@ async function fetchWordPressCleaning(options: { includeDataUrl?: boolean } = {}
 
   await wait(300);
 
-  return fetch(getWordPressCleaningUrl(options), requestInit);
+  return fetchStaffWordPressUrl(getWordPressCleaningUrl(options), requestInit);
 }
 
 async function readWordPressResponse(response: Response) {
@@ -201,7 +202,7 @@ export async function POST(request: Request) {
       return forbiddenResponse();
     }
 
-    const response = await fetch(getWordPressCleaningUrl(), {
+    const response = await fetchStaffWordPressUrl(getWordPressCleaningUrl(), {
       method: "POST",
       headers: {
         Accept: "application/json",

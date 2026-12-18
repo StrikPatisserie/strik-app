@@ -1,4 +1,4 @@
-import { staffWordPress } from "../../nieuws/wordpress.server";
+import { staffWordPress, fetchStaffWordPressUrl } from "../../nieuws/wordpress.server";
 import { NextResponse } from "next/server";
 import { checkLeatConnection } from "@/app/management/leatInsightsServer";
 import { recipeStorageAuthHeaders } from "@/app/lib/recipeStorageAuth";
@@ -72,8 +72,9 @@ async function fetchCheckUrl(check: WordPressCheck) {
       : { Accept: "application/json" },
   } as const;
 
+  const read = check.id === "recepturen" ? fetch : fetchStaffWordPressUrl;
   try {
-    const response = await fetch(getCheckUrl(check), requestInit);
+    const response = await read(getCheckUrl(check), requestInit);
     if (response.status < 500) return response;
   } catch {
     // Retry below for short WordPress/network hiccups.
@@ -81,7 +82,7 @@ async function fetchCheckUrl(check: WordPressCheck) {
 
   await wait(300);
 
-  return fetch(getCheckUrl(check), requestInit);
+  return read(getCheckUrl(check), requestInit);
 }
 
 async function checkWordPressEndpoint(check: WordPressCheck) {

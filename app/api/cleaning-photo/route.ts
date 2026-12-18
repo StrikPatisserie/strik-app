@@ -1,3 +1,4 @@
+import {fetchStaffWordPressUrl} from "@/app/nieuws/wordpress.server";
 export const runtime = "nodejs";
 
 const WORDPRESS_MEDIA_URL =
@@ -64,7 +65,7 @@ async function uploadViaCleaningEndpoint(
     if (value) formData.set(key, value);
   });
 
-  const res = await fetch(url, {
+  const res = await fetchStaffWordPressUrl(url, {
     method: "POST",
     body: formData,
   });

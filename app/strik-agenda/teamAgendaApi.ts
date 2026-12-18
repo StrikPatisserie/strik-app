@@ -1,6 +1,3 @@
-export const TEAM_AGENDA_API_URL =
-  "https://strik-patisserie.nl/wp-json/strik/v1/team-agenda";
-export const TEAM_AGENDA_API_KEY = "schoonmaak-ijs-strik";
 
 export const teamAgendaEventTypes = [
   { value: "event", label: "Strik event" },
@@ -51,10 +48,7 @@ export type TeamAgendaData = {
 };
 
 export function getTeamAgendaUrl() {
-  const url = new URL(TEAM_AGENDA_API_URL);
-  url.searchParams.set("key", TEAM_AGENDA_API_KEY);
-
-  return url;
+  return "/api/teamgegevens/team-agenda";
 }
 
 export function getEmptyTeamAgenda(): TeamAgendaData {
