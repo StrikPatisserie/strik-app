@@ -9,7 +9,7 @@ export async function proxy(request: NextRequest) {
     if (source) {
       try {
         const imagePath = decodeURIComponent(new URL(source, origin).pathname);
-        if (/^\/(?:magazijn|winkelpresentatie|klantlogos|evaluaties|61771 - Gasterij de Arend)(?:\/|$)/i.test(imagePath)) {
+        if (/^\/(?:api\/teamnieuws|magazijn|winkelpresentatie|klantlogos|evaluaties|61771 - Gasterij de Arend)(?:\/|$)/i.test(imagePath)) {
           return new NextResponse(null, {status: 404, headers: {"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex"}});
         }
       } catch {
