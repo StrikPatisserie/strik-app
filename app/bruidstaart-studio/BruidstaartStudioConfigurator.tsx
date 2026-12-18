@@ -7332,8 +7332,7 @@ export default function BruidstaartStudioConfigurator() {
             <div className="space-y-2">
               {isFinalOrderReadOnly && (
                 <div className="rounded-[0.85rem] border border-[#d7e3d2] bg-[#f8faf6] p-3 text-xs font-black text-[#4c6842] shadow-sm">
-                  Deze bestelling is definitief. Je bekijkt hem zonder
-                  bestelgegevens te wijzigen.
+                  {config.completed ? "Definitieve bestelling" : "Conceptbestelling"} · alleen bekijken
                 </div>
               )}
               <div className="grid gap-2 sm:grid-cols-2">
@@ -7361,7 +7360,7 @@ export default function BruidstaartStudioConfigurator() {
                 </div>
                 {isFinalOrderReadOnly ? (
                   <div className="rounded-[0.85rem] border border-[#d7e3d2] bg-white p-2.5 text-xs font-black text-[#2d2a26]/70 shadow-sm">
-                    Status: definitief
+                    Status: {config.completed ? "definitief" : "concept"}
                   </div>
                 ) : (
                   <label className="flex items-center gap-2 rounded-[0.85rem] border border-[#e7e0d8] bg-white p-2.5 text-xs font-black shadow-sm">
@@ -7387,6 +7386,7 @@ export default function BruidstaartStudioConfigurator() {
                         const nextConfig = {
                           ...config,
                           completed: checked,
+                          productionReleasedForDate: undefined,
                         };
                         const updated = setConfig(nextConfig);
                         if (updated) {
@@ -7424,6 +7424,22 @@ export default function BruidstaartStudioConfigurator() {
                   </label>
                 )}
               </div>
+              {!isFinalOrderReadOnly && !config.completed && config.paid && config.contact.deliveryDate && (
+                <label className="flex items-center gap-2 rounded-xl border border-[#d7e3d2] p-3 text-xs font-bold">
+                  <input
+                    type="checkbox"
+                    checked={config.productionReleasedForDate === config.contact.deliveryDate}
+                    onChange={event => {
+                      const released = event.target.checked;
+                      setConfig(current => ({
+                        ...current,
+                        productionReleasedForDate: released ? current.contact.deliveryDate : undefined,
+                      }));
+                    }}
+                  />
+                  In weekplanning op {formatDutchShortDate(config.contact.deliveryDate)}
+                </label>
+              )}
               {config.paymentRequestEmailedAt && (
                 <div className="rounded-[0.85rem] border border-[#c8dbc2] bg-[#f3faf0] p-3 text-xs font-black text-[#275d35] shadow-sm">
                   ✓ Betaalverzoek gemaild op{" "}

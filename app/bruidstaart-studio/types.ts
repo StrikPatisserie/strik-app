@@ -109,6 +109,7 @@ export type WeddingCakeConfig = {
   paid: boolean;
   paidInStoreAt?: string;
   completed: boolean;
+  productionReleasedForDate?: string;
   paymentRequestEmailedAt?: string;
   paymentRequestEmail?: string;
   paymentRequestAmount?: number;

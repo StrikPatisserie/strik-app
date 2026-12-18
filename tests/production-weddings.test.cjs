@@ -12,6 +12,19 @@ test('definitive bridal orders are deduplicated by code with their latest design
  const orders=wedding.weddingOrders([old,latest,concept]);assert.equal(orders.length,1);assert.equal(orders[0].lines.find(l=>l.label==='Opmerking klant').value,'Laatste afspraak');assert.equal(orders[0].lines.find(l=>l.label==='Overige producten').value,'Extra gebak');assert.match(orders[0].lines.find(l=>l.label==='Levering').value,/ver/i);
  const text=JSON.stringify(orders);for(const secret of ['secret-link','private@invalid.example','paymentRequestAmount','123'])assert(!text.includes(secret));
 });
+test('a paid concept only enters production after release for its specific delivery date',()=>{
+ const order=draft();const config=order.config;config.completed=false;config.paid=true;config.contact.deliveryAddress='';
+ assert.equal(wedding.weddingOrders([order]).length,0);
+ config.productionReleasedForDate=config.contact.deliveryDate;
+ const [card]=wedding.weddingOrders([order,order]);assert.equal(card.code,order.code);
+ assert.equal(card.lines.find(line=>line.label==='Levering').value,'Overdracht nog te bevestigen');
+ assert.equal(config.completed,false);
+ const revoked=structuredClone(order);revoked.updatedAt='2026-10-29';delete revoked.config.productionReleasedForDate;
+ assert.equal(wedding.weddingOrders([revoked,order]).length,0);
+ config.paid=false;assert.equal(wedding.weddingOrders([order]).length,0);
+ config.paid=true;config.contact.deliveryDate='2026-11-02';assert.equal(wedding.weddingOrders([order]).length,0);
+ config.contact.weddingDate=config.productionReleasedForDate;config.contact.deliveryDate='';assert.equal(wedding.weddingOrders([order]).length,0);
+});
 test('bridal production can be moved and completed once without changing the agreed delivery date or duplicating orders',()=>{
  const order=wedding.weddingOrders([draft()])[0];let next=wedding.scheduleWedding(state(),order,'2026-10-30','planned');
  next=wedding.scheduleWedding(next,order,'2026-10-29','active');next=wedding.scheduleWedding(next,order,'2026-10-29','done');next=wedding.scheduleWedding(next,order,'2026-10-29','done');
