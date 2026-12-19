@@ -62,3 +62,18 @@ test('a day that cannot fit is rejected rather than clipping, shrinking indefini
  const many=Array.from({length:100},(_,i)=>order({id:String(i),customerName:`Klant-${i}`,textInstructions:'Een omvangrijke speciale opdracht '.repeat(40)+'LAATSTE INSTRUCTIE'}));
  await assert.rejects(()=>renderer.createDistributionPdf(days(many),options),/past.*niet leesbaar op één A4/);
 });
+
+
+test('customer slips in a future season group selected orders, counting an overlapping delivery period once', () => {
+ const range = { ...options, year: '2027', from: '2027-12-20', to: '2027-12-21', season: 'kerst' };
+ const sample = fields => workOverviewEntry(order({ year: '2027', season: 'kerst', deliveryDate: range.from, ...fields }));
+ const entries = [
+   sample({ id: 'a', customerName: 'Firma' }), sample({ id: 'b', customerName: ' firma ', deliveryDate: range.to }),
+   sample({ id: 'c', customerName: 'Andere', deliveryWindowType: 'range', deliveryDate: '2027-12-18', deliveryDateEnd: '2027-12-20' }),
+   sample({ id: 'outside', deliveryDate: '2027-12-22' }), sample({ id: 'sint', season: 'sint' }),
+   sample({ id: 'sent', delivered: true }), sample({ id: 'cancelled', cancelled: true }), sample({ id: 'unknown', deliveryDate: '' }),
+ ];
+ const groups = distribution.distributionCustomers([...entries, entries[0]], range);
+ assert.deepEqual(Array.from(groups, orders => Array.from(orders, item => item.reference)), [['c'], ['a', 'b']]);
+ assert.match(groups[0][0].delivery, /Leverperiode.*18.*20/);
+});

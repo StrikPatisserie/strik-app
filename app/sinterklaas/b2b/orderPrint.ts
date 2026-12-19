@@ -8,6 +8,10 @@ export type OrderPrintData = {
   customer: string;
   reference: string;
   delivery: string;
+  payment?: string;
+  invoiceInfo?: string;
+  contact?: string;
+  handoverNotes?: string[];
   location?: { label: string; address: string };
   lines: OrderPrintLine[];
   notes: string[];
@@ -52,8 +56,58 @@ function productDescription(row: OrderPrintLine) {
  * Physical page sizes are set separately in points, at 300 dpi for thermal print. */
 export async function createOrderPrint(data: OrderPrintData, options: OrderPrintOptions) {
   validatePrintOptions(options);
+  const result = await createPrintDocument([[data]], options,
+    `${data.customer} · ${options.format === "a4" ? "Verdeelvel" : "Omdoosetiket"}`, false);
+  return result.blob;
+}
+
+export function createCustomerSlips(customers: OrderPrintData[][], title: string, signal?: AbortSignal) {
+  return createPrintDocument(customers, { format: "a4", products: true, copies: 1 }, title, true, signal);
+}
+
+async function createPrintDocument(customers: OrderPrintData[][], options: OrderPrintOptions, title: string, preview: boolean, signal?: AbortSignal) {
   const { PDFDocument, PDFName } = await import("pdf-lib");
   const pdf = await PDFDocument.create();
+  const previews: string[] = [];
+  const logoResponse = options.format === "a4" ? await fetch("/STRIK_LOGO_2021_BW.png", { cache: "force-cache", signal }) : null;
+  if (logoResponse && !logoResponse.ok) throw Error("Het Strik-logo kon niet worden geladen. Probeer het printvel opnieuw te maken.");
+  const logo = logoResponse ? await pdf.embedPng(await logoResponse.arrayBuffer()) : null;
+  const canvas = document.createElement("canvas");
+  const size = PRINT_SIZES[options.format];
+  const width = size.width * mm, height = size.height * mm;
+  for (const orders of customers) {
+    signal?.throwIfAborted();
+    drawSheet(canvas, orders, options);
+    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(
+      value => value ? resolve(value) : reject(Error("PDF maken is mislukt.")), "image/png",
+    ));
+    const image = await pdf.embedPng(await blob.arrayBuffer());
+    if (preview) {
+      const thumbnail = document.createElement("canvas");
+      thumbnail.width = 794;
+      thumbnail.height = Math.round(thumbnail.width * height / width);
+      const ctx = thumbnail.getContext("2d");
+      if (!ctx) throw Error("Printvoorbeeld maken is mislukt.");
+      ctx.drawImage(canvas, 0, 0, thumbnail.width, thumbnail.height);
+      previews.push(thumbnail.toDataURL("image/jpeg", .85));
+    }
+    for (let copy = 0; copy < options.copies; copy++) {
+      const sheet = pdf.addPage([width, height]);
+      sheet.drawImage(image, { x: 0, y: 0, width, height });
+      if (logo) {
+        const logoSize = 23 * mm;
+        sheet.drawImage(logo, { x: (width - logoSize) / 2, y: 8 * mm, width: logoSize, height: logoSize });
+      }
+    }
+  }
+  pdf.setTitle(title);
+  pdf.setCreator("STRAK Gepland");
+  pdf.catalog.set(PDFName.of("ViewerPreferences"), pdf.context.obj({ PrintScaling: PDFName.of("None") }));
+  return { blob: new Blob([new Uint8Array(await pdf.save())], { type: "application/pdf" }), previews, pages: pdf.getPageCount() };
+}
+
+function drawSheet(canvas: HTMLCanvasElement, orders: OrderPrintData[], options: OrderPrintOptions) {
+  const data = orders[0];
   const size = PRINT_SIZES[options.format];
   const width = size.width * mm;
   const height = size.height * mm;
@@ -61,10 +115,6 @@ export async function createOrderPrint(data: OrderPrintData, options: OrderPrint
   const margin = (options.format === "a4" ? 12 : 3) * mm;
   const available = width - margin * 2;
   const topMargin = margin + (options.format === "a4" ? 10 * mm : 0);
-  const logoResponse = options.format === "a4" ? await fetch("/STRIK_LOGO_2021_BW.png", { cache: "force-cache" }) : null;
-  if (logoResponse && !logoResponse.ok) throw Error("Het Strik-logo kon niet worden geladen. Probeer het printvel opnieuw te maken.");
-  const logo = logoResponse ? await pdf.embedPng(await logoResponse.arrayBuffer()) : null;
-  const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(width * scale);
   canvas.height = Math.ceil(height * scale);
   const context = canvas.getContext("2d");
@@ -113,34 +163,35 @@ export async function createOrderPrint(data: OrderPrintData, options: OrderPrint
     while (wrap(data.customer).length > 2 && nameSize > 20) font(--nameSize, true);
     for (const text of wrap(data.customer)) line(text, nameSize * 1.15);
     y += 8;
-    font(13, true);
-    for (const text of wrap(`Levering · ${data.delivery || "In overleg"}`)) line(text, 17);
-    if (data.reference && !/^(?:folder-|b2b-)|[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}/i.test(data.reference)) {
-      font(8);
-      line(data.reference, 12);
-    }
-    y += 10;
-    const blockTop = y;
+    const bodyTop = y;
+    const checksTop = height - 38 * mm;
+    const blockBottom = checksTop - 8;
 
-    let addressFontSize = 11;
-    font(addressFontSize);
-    let addressLines = data.location ? wrap(data.location.address) : [];
-    while (addressLines.length * addressFontSize * 1.25 > 70 * mm) {
-      addressFontSize *= .9;
-      font(addressFontSize);
-      addressLines = wrap(data.location!.address);
-    }
-    const addressLeading = addressFontSize * 1.25;
-    const addressHeight = data.location ? 14 + addressLines.length * addressLeading : 0;
-    const addressTop = height - 36 * mm - addressHeight;
-    const bodySpace = addressTop - blockTop - 14;
-    const productLabels = new Set(data.lines.flatMap(lineAttention));
-    const hasRowDetails = data.lines.some(row => lineAttention(row).length || row.instructions?.some(Boolean));
-    const notes = [...new Set(data.notes.map(note => note.trim()).filter(Boolean))];
-
-    // Measuring and drawing share one layout, so the full order fits on one
-    // A4 page per copy, including its exceptions and delivery address.
-    function orderBlock(fontSize: number, draw: boolean) {
+    function orderBlock(order: OrderPrintData, start: number, fontSize: number, draw: boolean) {
+      let blockTop = start;
+      function detail(value: string, size: number, bold = false) {
+        if (!value) return;
+        font(size, bold);
+        for (const text of wrap(value)) {
+          if (draw) context!.fillText(text, margin, blockTop);
+          blockTop += size * 1.24;
+        }
+      }
+      detail(`Levering · ${order.delivery || "In overleg"}`, fontSize * 1.14, true);
+      if (order.location) {
+        detail(order.location.label.toLocaleUpperCase("nl-NL"), fontSize * .74, true);
+        detail(order.location.address, fontSize, true);
+      } else detail("Afhalen of bezorgen nog afspreken", fontSize);
+      if (order.payment) detail(`Betaling · ${order.payment}`, fontSize, true);
+      if (order.invoiceInfo) detail(`Factuurgegevens · ${order.invoiceInfo}`, fontSize * .85);
+      if (order.contact) detail(`Contact · ${order.contact}`, fontSize * .89);
+      if (order.reference && !/^(?:folder-|b2b-)|[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}/i.test(order.reference)) {
+        detail(order.reference, fontSize * .78);
+      }
+      blockTop += fontSize * .55;
+      const productLabels = new Set(order.lines.flatMap(lineAttention));
+      const hasRowDetails = order.lines.some(row => lineAttention(row).length || row.instructions?.some(Boolean));
+      const notes = [...new Set([...order.notes, ...(order.handoverNotes || [])].map(note => note.trim()).filter(Boolean))];
       const padding = fontSize * .35;
       const leading = fontSize * 1.2;
       const quantityWidth = fontSize * 3.4;
@@ -159,7 +210,7 @@ export async function createOrderPrint(data: OrderPrintData, options: OrderPrint
         context!.fillText("BESTELLING", descriptionX, blockTop + padding);
         if (hasRowDetails) context!.fillText("BIJZONDERHEDEN / VERPAKKING", detailX + padding, blockTop + padding);
       }
-      for (const row of data.lines) {
+      for (const row of order.lines) {
         font(fontSize, true);
         const description = wrap(productDescription(row), descriptionWidth);
         const labels = lineAttention(row);
@@ -231,28 +282,34 @@ export async function createOrderPrint(data: OrderPrintData, options: OrderPrint
         }
         cursor += textLines.length * leading + padding;
       }
-      return cursor - blockTop;
+      return cursor;
+    }
+
+    function allOrders(fontSize: number, draw: boolean) {
+      let cursor = bodyTop;
+      for (const order of orders) {
+        cursor = orderBlock(order, cursor, fontSize, draw) + fontSize;
+      }
+      return cursor;
     }
     let bodyFontSize = 11.5;
-    if (orderBlock(bodyFontSize, false) > bodySpace) {
-      let minimum = 0;
-      let maximum = bodyFontSize;
+    if (allOrders(bodyFontSize, false) > blockBottom) {
+      let minimum = 0, maximum = bodyFontSize;
       for (let attempt = 0; attempt < 12; attempt++) {
         const candidate = (minimum + maximum) / 2;
-        if (orderBlock(candidate, false) <= bodySpace) minimum = candidate;
+        if (allOrders(candidate, false) <= blockBottom) minimum = candidate;
         else maximum = candidate;
       }
       bodyFontSize = minimum;
     }
-    orderBlock(bodyFontSize, true);
-
-    if (data.location) {
-      y = addressTop;
-      context.fillRect(margin, y - 8, available, .7);
-      font(8, true);
-      line(data.location.label.toLocaleUpperCase("nl-NL"), 14);
-      font(addressFontSize);
-      for (const text of addressLines) line(text, addressLeading);
+    if (!bodyFontSize) throw Error(`De bestellingen van ${data.customer} passen niet op één A4. Kies een kortere periode.`);
+    allOrders(bodyFontSize, true);
+    font(9);
+    for (const [index, label] of ["Gecontroleerd", "Ingepakt", "Meegegeven / bezorgd"].entries()) {
+      const x = margin + index * available / 3;
+      context.strokeStyle = "#333";
+      context.strokeRect(x, checksTop, 9, 9);
+      context.fillText(label, x + 14, checksTop);
     }
   } else {
     let nameSize = 14;
@@ -285,20 +342,4 @@ export async function createOrderPrint(data: OrderPrintData, options: OrderPrint
       context.stroke();
     }
   }
-  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(
-    value => value ? resolve(value) : reject(Error("PDF maken is mislukt.")), "image/png",
-  ));
-  const image = await pdf.embedPng(await blob.arrayBuffer());
-  for (let copy = 0; copy < options.copies; copy++) {
-    const sheet = pdf.addPage([width, height]);
-    sheet.drawImage(image, { x: 0, y: 0, width, height });
-    if (logo) {
-      const logoSize = 23 * mm;
-      sheet.drawImage(logo, { x: (width - logoSize) / 2, y: 8 * mm, width: logoSize, height: logoSize });
-    }
-  }
-  pdf.setTitle(`${data.customer} · ${options.format === "a4" ? "Verdeelvel" : "Omdoosetiket"}`);
-  pdf.setCreator("STRAK Gepland");
-  pdf.catalog.set(PDFName.of("ViewerPreferences"), pdf.context.obj({ PrintScaling: PDFName.of("None") }));
-  return new Blob([new Uint8Array(await pdf.save())], { type: "application/pdf" });
 }

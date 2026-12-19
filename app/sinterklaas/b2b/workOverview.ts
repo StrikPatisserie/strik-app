@@ -1,4 +1,4 @@
-import { b2bNeedsInvoice, b2bPaymentLabel, b2bEntrySource, b2bNeedsEntry } from "./handling";
+import { b2bPaymentHint, b2bNeedsInvoice, b2bPaymentLabel, b2bEntrySource, b2bNeedsEntry } from "./handling";
 import { businessDeliveryWindow, validBusinessDate } from "../../lib/businessOrderDeliveries";
 import { formatBusinessDeliveryMoment } from "../../lib/businessDeliveryMoment";
 import { orderBelongsToSeason, seasonLabel, type BusinessSeason } from "../../lib/businessSeasons";
@@ -58,7 +58,11 @@ export function compactWorkRow(row: WorkOverviewRow, options: WorkOverviewOption
       group.quantity+=line.quantity; group.letters.set(letter[1],(group.letters.get(letter[1])||0)+line.quantity);
     } else products.push(`${line.quantity !== undefined ? `${line.quantity}× ` : ""}${clean(line.description)}${details.length ? ` · ${details.join(" · ")}` : ""}`);
   }
-  const notes = unique([...sharedInstructions, ...data.notes,
+  const handlingNotes: string[] = [];
+  if (order.invoiceViaApp) handlingNotes.push("Factuur via app.");
+  else if (order.fromWebshop) handlingNotes.push("Via webshop · niet opnieuw invoeren in Bake-it.");
+  if (!b2bNeedsInvoice(order)) handlingNotes.push(b2bPaymentHint(order));
+  const notes = unique([...sharedInstructions, ...handlingNotes, ...data.notes,
     ...(options.internalNotes && order.importantNotes.trim() ? [`Intern: ${order.importantNotes}`] : [])]);
   return {
     customer:clean(order.customerName),

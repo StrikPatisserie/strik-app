@@ -1,4 +1,6 @@
 import { businessDeliveryWindow } from "../../lib/businessOrderDeliveries";
+import type { OrderPrintData } from "./orderPrint";
+import { formatBusinessDeliveryMoment } from "../../lib/businessDeliveryMoment";
 import { b2bLetterInPackage } from "../b2bLetterLines";
 import { compactWorkRow, workOverviewRows, type WorkOverviewEntry, type WorkOverviewOptions, type WorkOverviewRow } from "./workOverview";
 
@@ -99,6 +101,23 @@ export function distributionDays(entries: WorkOverviewEntry[], options: Distribu
     days.get(row.window.start)!.push(distributionRow(row, options));
   }
   return [...days].map(([date, orders]) => ({ date, rows: orders }));
+}
+
+/** One slip per customer, retaining each order and its actual delivery window. */
+export function distributionCustomers(entries: WorkOverviewEntry[], options: DistributionOptions) {
+  const customers = new Map<string, OrderPrintData[]>();
+  const seen = new Set<string>();
+  for (const { order, data, window } of workOverviewRows(entries, { ...options, includeUndated: false })) {
+    if (!window || seen.has(order.id)) continue;
+    seen.add(order.id);
+    const customerKey = key(order.customerName) || order.id;
+    const orders = customers.get(customerKey) || [];
+    const delivery = window.type === "date" ? data.delivery
+      : `${window.type === "week" ? "Leverweek" : "Leverperiode"} · ${formatBusinessDeliveryMoment(window.start, window.end)}`;
+    orders.push({ ...data, delivery });
+    customers.set(customerKey, orders);
+  }
+  return [...customers.values()];
 }
 
 export function distributionExcludedCount(entries: WorkOverviewEntry[], options: DistributionOptions) {

@@ -144,7 +144,7 @@ test('whole-order wrapping and unique instructions survive with the actual deliv
   const customer = drawnText.find(row => row.text === data.customer);
   const address = drawnText.find(row => row.text === 'BEZORGADRES');
   const lastProduct = Math.max(...drawnText.filter(row => row.text.includes('wit spuit')).map(row => row.y));
-  assert(customer.y < lastProduct && lastProduct < address.y);
+  assert(customer.y < address.y && address.y < lastProduct);
   assert(drawnText.some(row => row.text === 'Raadhuisstraat 3A'));
 });
 
@@ -205,4 +205,28 @@ test('custom package labels count the gifts once and retain included letter prod
   assert.equal(data.lines.reduce((sum, line) => sum + line.quantity, 0), 22);
   assert(data.notes.some(note => /Inbegrepen in de pakketten: 21× S/.test(note)));
   assert(data.notes.some(note => /lactose-allergie.*niet standaard produceren/.test(note)));
+});
+
+
+test('batch prints all orders for a customer on one sheet with their own handover, payment and contact', async () => {
+  const pickup = printOrder({ customerName: 'Klant Een', contactName: 'Piet', phone: '0612345678', invoiceInfo: 'PO 1234', invoiceViaApp: true, appInvoiceState: 'sent' });
+  const delivery = printOrder({ customerName: 'Klant Een', deliveryMethod: 'Bezorgen', deliveryAddress: 'Voorbeeldweg 9', paymentMethod: 'store' },
+    { delivery: 'ma 20 dec' });
+  const paid = printOrder({ customerName: 'Klant Twee', paidInStore: true, importantNotes: 'Aanbellen bij de balie.' });
+  drawnText = [];
+  const result = await prints.createCustomerSlips([[pickup, delivery], [paid]], 'Klantbonnen');
+  const bytes = await result.blob.arrayBuffer();
+  const pdf = await PDFDocument.load(bytes);
+  assert.equal(pdf.getPageCount(), 2);
+  assert.equal(result.previews.length, 2);
+  const split = drawnText.findIndex(row => row.text === 'Klant Twee');
+  const first = drawnText.slice(0, split).map(row => row.text);
+  const second = drawnText.slice(split).map(row => row.text);
+  assert.equal(first.filter(text => text === 'Klant Een').length, 1);
+  for (const value of ['AFHAALADRES', 'BEZORGADRES', 'Voorbeeldweg 9', 'Betaling · Op factuur · factuur verstuurd', 'Factuurgegevens · PO 1234', 'Betaling · Nog betalen in winkel', 'Contact · Piet · 0612345678', 'Levering · ma 20 dec']) assert(first.includes(value), value);
+  assert(second.includes('Betaling · Al betaald'));
+  assert(second.includes('Aanbellen bij de balie.'));
+  assert(!second.includes('Voorbeeldweg 9'));
+  for (const page of pdf.getPages()) assert(Math.abs(page.getWidth() - 210 * 72 / 25.4) < .001 && Math.abs(page.getHeight() - 297 * 72 / 25.4) < .001);
+  if (process.env.PRINT_QA_OUTPUT) fs.writeFileSync('/tmp/strik-b2b-klantbonnen.pdf', new Uint8Array(bytes));
 });

@@ -1,4 +1,4 @@
-import { b2bNeedsInvoice, b2bPaymentHint } from "./handling";
+import { b2bNeedsInvoice, b2bPaymentLabel } from "./handling";
 import { businessProductLabel } from "../../lib/businessProductLabels";
 import { BUSINESS_PICKUP_LOCATIONS } from "../../lib/businessPickupLocations";
 import { b2bLetterInPackage, b2bLetterHasLogo, b2bLetterLineLabel } from "../b2bLetterLines";
@@ -49,7 +49,13 @@ function orderLocation(order: SinterklaasB2BOrder): OrderPrintData["location"] {
       const name = item.label.split(" · ")[0];
       return normalize(method).includes(item.id) || normalize(method).includes(normalize(name));
     });
-    return { label: "Afhaaladres", address: location?.label || method };
+    const address = order.deliveryAddress.trim();
+    if (!location) return { label: "Afhaaladres", address: address || method };
+    if (!address || normalize(location.label).includes(normalize(address))) {
+      return { label: "Afhaaladres", address: location.label };
+    }
+    const shopName = location.label.split(" · ")[0];
+    return { label: "Afhaaladres", address: normalize(address).includes(normalize(shopName)) ? address : `${shopName} · ${address}` };
   }
   if (order.deliveryAddress.trim() || /bezorg|lever|brengen/i.test(method)) {
     return { label: "Bezorgadres", address: order.deliveryAddress.trim() || "Adres nog afspreken" };
@@ -91,9 +97,6 @@ export function buildB2BOrderPrintData(order: SinterklaasB2BOrder, parsed: Parse
   const hasStructuredRows = entries.length > 0;
   if (!hasStructuredRows && order.orderText.trim()) entries.push({ row: { description: order.orderText } });
   const notes: string[] = [];
-  if (order.invoiceViaApp) notes.push("Factuur via app.");
-  else if (order.fromWebshop) notes.push("Via webshop · niet opnieuw invoeren in Bake-it.");
-  if (!b2bNeedsInvoice(order)) notes.push(b2bPaymentHint(order));
   const packageLetters = order.letterLines.filter(b2bLetterInPackage);
   if (packageLetters.length) notes.push(`Inbegrepen in de pakketten: ${packageLetters.map(b2bLetterLineLabel).join("; ")}. Geen extra bestelartikelen.`);
   for (const raw of (hasStructuredRows ? parsed.otherText : "").split(/\r?\n/)) {
@@ -127,6 +130,13 @@ export function buildB2BOrderPrintData(order: SinterklaasB2BOrder, parsed: Parse
     reference: order.id,
     delivery: parsed.delivery,
     location: orderLocation(order),
+    payment: order.invoiceViaApp && !order.paidInStore
+      ? (order.appInvoiceState === "sent" ? "Op factuur · factuur verstuurd" : "Op factuur via de app")
+      : [b2bPaymentLabel(order), order.fromWebshop ? "webshop" : ""].filter(Boolean).join(" · "),
+    invoiceInfo: order.invoiceViaApp || b2bNeedsInvoice(order) ? order.invoiceInfo?.trim() : undefined,
+    contact: [order.contactName, order.phone, order.customerEmail].map(value => value?.trim()).filter(Boolean).join(" · "),
+    handoverNotes: (order.importantNotes || "").split(/\r?\n|(?<=[.!?])\s+(?=[A-ZÀ-Ý])/)
+      .map(value => value.trim()).filter(value => /afhal|afhaal|ophal|bezorg|aanbell|receptie|ingang|balie|uiterlijk|\d[:.]\d{2}\s*uur|meegeven|meeleveren|allerg|apart verpak/i.test(value)),
     lines: entries.map(entry => ({ ...entry.row, description: businessProductLabel(entry.row.description), instructions: [...new Set(entry.row.instructions || [])] })),
     notes: [...new Set(notes.map(businessProductLabel))],
   };
