@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {parseMatrix} = require('../app/management/kerstmatrix/matrix.ts');
+const {shopSalesByArticle, forecastArticle} = require('../app/management/kerstmatrix/shopForecast.ts');
+const catalog = require('../app/data/strik-articles-2026.json');
 const cell = (text,x,y,vertical=false) => ({text,x,y,vertical,width:5});
 function page(pageNumber,group,headers,amounts) {
   return [cell('custom_verdeelmatrix 24-12',20,18),cell('24/12/2026',26,55),
@@ -30,4 +32,39 @@ test('lang artikelnummer op twee regels hoort bij één artikel',()=>{
   assert.deepEqual(result.items,[{code:'9999999999',name:'Dessert (4st)',total:5.25,shop:1.25,named:4}]);
   // A separately named row without quantities must still fail validation.
   assert.throws(()=>parseMatrix([[...wrapped[0],cell('Ander artikel',82,159.6)],wrapped[1]]));
+});
+
+const history = {
+  date: '2025-12-24',
+  stores: {
+    Ziekerstraat: {905: 2, '2523.209': 5, '2523.210': 12, '201.729': 8, '201.730': 3},
+    Heyendaal: {905: 3, 505: 10, 1301: 250},
+    Daalseweg: {905: 3, 114: 0},
+    Lent: {905: 8},
+    Wijchen: {905: 100},
+  },
+};
+
+test('winkelprognose rondt één keer af en telt de actuele bestellingen precies één keer', () => {
+  const sales = shopSalesByArticle(history, catalog);
+  const item = {code:'60103', name:'Worstenbroodje', shop: 6, named: 7, total: 13};
+  assert.deepEqual(forecastArticle(item, sales), {extra: 14, total: 27});
+  assert.deepEqual(forecastArticle({...item, named: 9, total: 15}, sales), {extra: 14, total: 29});
+  assert.deepEqual(forecastArticle({...item, code:'10100'}, sales), {extra: 0, total: 13});
+  assert.equal(forecastArticle({...item, code:'10602.617'}, sales), null);
+  assert.equal(forecastArticle({...item, name:'Bezorgkosten Standaard'}, sales), null);
+  assert.equal(shopSalesByArticle({...history, date:'2025-12-23'}, catalog), null);
+  assert.equal(shopSalesByArticle({...history, stores:{...history.stores, Lent:{}}}, catalog), null);
+});
+
+test('kerstmaten blijven gescheiden en de vervangende maat krijgt de verkoop maar één keer', () => {
+  const sales = shopSalesByArticle(history, catalog);
+  assert.equal(sales.get('25830.208'), 5);
+  assert.equal(sales.has('25830.209'), false);
+  assert.equal(sales.get('25830.210'), 12);
+  assert.equal(sales.get('20100.686'), 8);
+  assert.equal(sales.get('20100.687'), 3);
+  assert.equal(sales.get('10601'), 10);
+  const bonbons = {code:'70005', name:'Bonbons per 100 gr', shop:1.24, named:2, total:3.24};
+  assert.deepEqual(forecastArticle(bonbons, sales), {extra:2.25, total:5.49});
 });

@@ -1,0 +1,98 @@
+.scroll {
+  container-type: inline-size;
+  margin-top: .5rem;
+  max-height: min(26rem, 55dvh);
+  overflow: auto;
+}
+
+.scroll table {
+  width: 100%;
+  font-size: .75rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.scroll thead {
+  position: sticky;
+  top: 0;
+  background: #fffaf0;
+  vertical-align: bottom;
+}
+
+.scroll :is(th, td) {
+  padding: .32rem .35rem;
+}
+
+.scroll th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.scroll th[scope="row"] {
+  font-weight: normal;
+  overflow-wrap: anywhere;
+}
+
+.scroll small {
+  color: #655953;
+  white-space: nowrap;
+}
+
+.scroll tbody tr {
+  border-top: 1px solid #c3d3bc;
+}
+
+.forecast :is(td, th[scope="col"]):last-child {
+  background: #e5eddc;
+  color: #29482f;
+  font-weight: bold;
+}
+
+.forecast td.minimum:last-child {
+  color: #52654e;
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+@container (max-width: 34rem) {
+  .scroll :is(table, thead, tbody) {
+    display: block;
+  }
+
+  .forecast tr, .orders tr {
+    display: grid;
+    grid-template-columns: 1fr .95fr 1fr .95fr 1.2fr;
+    align-items: end;
+  }
+
+  .orders tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .scroll thead th:first-child {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .scroll tbody th {
+    grid-column: 1 / -1;
+    padding-bottom: 0;
+  }
+
+  .scroll :is(td, thead th) {
+    text-align: center;
+    padding-inline: .1rem;
+  }
+
+  .scroll thead th {
+    font-size: clamp(.625rem, 3.5cqi, .75rem);
+    overflow-wrap: anywhere;
+  }
+}
+
+@container (min-width: 37rem) {
+  .scroll thead th {
+    white-space: nowrap;
+  }
+}
