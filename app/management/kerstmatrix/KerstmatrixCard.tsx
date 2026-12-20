@@ -30,40 +30,44 @@ export default async function KerstmatrixCard({delivery}: {delivery:string}) {
       <span className="text-xs">Stand {stamp}</span>
     </div>
     <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
-      <span><strong className="mr-1 text-2xl tabular-nums">{snapshot.namedOrders}</strong> op naam</span>
+      <span><strong className="mr-1 text-2xl tabular-nums">{snapshot.namedOrders}</strong> bij ‘Besteld webshop’</span>
       <span><strong className="mr-1 text-2xl tabular-nums">{products.length}</strong> verschillende producten</span>
     </div>
-    <p className="mt-1 text-xs">Bestellingen op naam komen meestal via de webshop. {snapshot.distinctNames} verschillende namen.</p>
+    <p className="mt-1 text-xs">We tellen alle bestellingen op naam mee bij de webshop ({snapshot.distinctNames} verschillende namen).</p>
     <details className="mt-2">
       <summary className="w-fit cursor-pointer rounded-full bg-[#c3d3bc]/50 px-3 py-1 text-xs font-bold">Aantallen per artikel</summary>
-      {sales && <p className="mt-2 text-xs leading-relaxed">
-        We tellen {forecastPercent}% van de losse verkoop op 24 dec 2025 in onze vier winkels bij de bestellingen op.
-        Bij een streepje ontbreekt een vergelijkbaar cijfer en zie je alleen het minimum (≥).
+      {withForecast && <p className="mt-2 text-xs leading-relaxed">
+        Extra winkel is het totaal voor vier winkels. {sales
+          ? <>Zonder vast aantal per winkel rekenen we met {forecastPercent}% van de losse verkoop op 24 dec 2025.</>
+          : <span role="status">De verkoopcijfers van vorig jaar zijn tijdelijk niet beschikbaar.</span>}
+        {" "}Bij een streepje zie je alleen het minimum (≥).
       </p>}
-      {withForecast && !sales && <p className="mt-2 text-xs" role="status">De winkelprognose is tijdelijk niet beschikbaar.</p>}
       <div className={styles.scroll}>
-        <table className={sales ? styles.forecast : styles.orders}>
+        <table className={withForecast ? styles.forecast : styles.orders}>
           <thead><tr>
             <th scope="col">Artikel</th>
-            <th scope="col">Winkel&shy;lijsten</th>
-            <th scope="col">Op naam</th>
-            <th scope="col">{sales ? "Besteld" : "Totaal"}</th>
-            {sales && <>
+            <th scope="col">Besteld<br />winkel</th>
+            <th scope="col">Besteld<br />webshop</th>
+            <th scope="col">{withForecast ? <>Totaal<br />besteld</> : "Totaal"}</th>
+            {withForecast && <>
               <th scope="col">Extra<br />winkel</th>
               <th scope="col">Voorlopig<br />totaal</th>
             </>}
           </tr></thead>
           {[products, costs].map((rows,index) => <tbody key={index}>
-            {index === 1 && rows.length > 0 && <tr><th colSpan={sales ? 6 : 4} className="pt-3">Bezorgkosten</th></tr>}
+            {index === 1 && rows.length > 0 && <tr><th colSpan={withForecast ? 6 : 4} className="pt-3">Bezorgkosten</th></tr>}
             {rows.map(item => {
-              const estimate = forecastArticle(item, sales);
+              const estimate = withForecast ? forecastArticle(item, sales) : null;
               return <tr key={item.code}>
                 <th scope="row">{item.name} <small>{item.code}</small></th>
                 <td>{number.format(item.shop)}</td>
                 <td>{number.format(item.named)}</td>
                 <td className="font-bold">{number.format(item.total)}</td>
-                {sales && <>
-                  <td>{estimate ? number.format(estimate.extra) : "—"}</td>
+                {withForecast && <>
+                  <td>
+                    {estimate ? number.format(estimate.extra) : "—"}
+                    {estimate?.perShop !== undefined && <small className={styles.perShop}>{estimate.perShop} per winkel</small>}
+                  </td>
                   <td className={estimate ? undefined : styles.minimum}>
                     {estimate ? number.format(estimate.total) : index === 0 ? "≥ " + number.format(item.total) : "—"}
                   </td>

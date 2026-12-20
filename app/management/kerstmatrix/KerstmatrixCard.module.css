@@ -39,6 +39,13 @@
   white-space: nowrap;
 }
 
+.scroll .perShop {
+  display: block;
+  white-space: normal;
+  font-size: .625rem;
+  line-height: 1.15;
+}
+
 .scroll tbody tr {
   border-top: 1px solid #c3d3bc;
 }
@@ -62,8 +69,8 @@
 
   .forecast tr, .orders tr {
     display: grid;
-    grid-template-columns: 1fr .95fr 1fr .95fr 1.2fr;
-    align-items: end;
+    grid-template-columns: 1fr 1.1fr 1fr 1fr 1.2fr;
+    align-items: start;
   }
 
   .orders tr {

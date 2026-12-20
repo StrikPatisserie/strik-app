@@ -57,6 +57,26 @@ test('winkelprognose rondt één keer af en telt de actuele bestellingen precies
   assert.equal(shopSalesByArticle({...history, stores:{...history.stores, Lent:{}}}, catalog), null);
 });
 
+test('vaste winkelverdeling vervangt de kassaprognose en blijft staan bij nieuwe bestellingen', () => {
+  const cases = [
+    ['20831', 'Bûche Alaska', 25, 15, 85],
+    ['10829', 'Kerst Robijn', 38, 50, 238],
+    ['10831', 'Tiramisu Dessert (4st)', 31, 25, 131],
+    ['10402', 'Feest Parel', 27, 25, 127],
+    ['20833.658', 'Nougatine Ster Schuimtaart 6–8p', 25, 15, 85],
+    ['20833.660', 'Nougatine Ster Schuimtaart 10–12p', 4, 0, 4],
+  ];
+  for (const [code, name, total, perShop, expected] of cases) {
+    const item = {code, name, shop: 0, named: total, total};
+    const extra = perShop * 4;
+    for (const sales of [null, new Map([[code, 999]])]) {
+      assert.deepEqual(forecastArticle(item, sales), {extra, total: expected, perShop});
+      assert.equal(forecastArticle({...item, shop: 3, total: total + 3}, sales).total, expected + 3);
+    }
+  }
+  assert.equal(forecastArticle({code:'20203.658', name:'Nougatine', total: 4}, null), null);
+});
+
 test('kerstmaten blijven gescheiden en de vervangende maat krijgt de verkoop maar één keer', () => {
   const sales = shopSalesByArticle(history, catalog);
   assert.equal(sales.get('25830.208'), 5);

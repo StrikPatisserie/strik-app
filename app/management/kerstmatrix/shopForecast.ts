@@ -12,6 +12,17 @@ export type ShopSales = {
 type ArticleLink = { previousNumber: string | null; newNumber: string | null };
 const shops = ["Ziekerstraat", "Heyendaal", "Daalseweg", "Lent"];
 
+// 24 december 2026. Aantallen per winkel in de besteleenheid van de matrix.
+// Deze afspraken vervangen de historische schatting, ook bij een nieuwe import.
+const fixedPerShop = new Map<string, number>([
+  ["20831", 15], // Bûche Alaska
+  ["10829", 50], // Kerst Robijn
+  ["10831", 25], // Tiramisu, doosjes van vier
+  ["10402", 25], // Feest Parel
+  ["20833.658", 15], // Nougatine Ster Schuimtaart 6–8 personen
+  ["20833.660", 0], // 10–12 personen
+]);
+
 // Gewijzigde subcodes tussen de dagverkoop van 2025 en de verdeelmatrix.
 // Iedere oude maat krijgt één bestemming, ook als de oude maat nog op de lijst staat.
 const newFormats: Record<string, string> = {
@@ -49,8 +60,14 @@ export function shopSalesByArticle(sales: ShopSales | null, catalog: ArticleLink
 }
 
 export function forecastArticle(item: MatrixArticle, sales: Map<string, number> | null) {
+  if (/^bezorgkosten\b/i.test(item.name)) return null;
+  const perShop = fixedPerShop.get(item.code);
+  if (perShop !== undefined) {
+    const extra = perShop * shops.length;
+    return { extra, total: item.total + extra, perShop };
+  }
   const sold = sales?.get(item.code);
-  if (sold === undefined || /^bezorgkosten\b/i.test(item.name)) return null;
+  if (sold === undefined) return null;
   // De kassa registreert deze twee artikelen in grammen, de matrix per 100 g.
   const grams = item.code === "70005" || item.code === "70314";
   if (!grams && /(?:per\s*100\s*g|\/100gr)/i.test(item.name) && item.code !== "70313") return null;
