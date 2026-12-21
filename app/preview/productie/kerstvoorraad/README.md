@@ -86,8 +86,15 @@ yesterday or today if the stock reading already includes today's deliveries.
 Reimported daily snapshots replace older versions. The order list for
 24 December is shown separately and is never added to either forecast.
 
-Missing/unreadable days, unverified article/unit links, aggregate cake families
-and unresolved size variants return an explicit control marker instead of zero.
+Today's count dialog and the saved row use the same end-of-day cutoff and
+show the Christmas-week share even when the remaining season target is higher.
+If an old receipt has an unresolved size, try matching the week separately.
+When the article or variant still cannot be matched, a fresh count during
+Christmas week shows the week target minus stock with an explicit warning
+that dispatches have not been deducted. The season total and unknown dispatch
+stay unknown. Never roll that estimate forward across unverified movements.
+Missing or unreadable days mark the calculation provisional. An unconfirmed
+unit or an unreachable receipt source still blocks the calculation.
 Live matching requires a production stock link in pieces with factor 1. The
 subcode cake report gives forecast sizes but cannot split future receipts that
 only contain the common parent article number.

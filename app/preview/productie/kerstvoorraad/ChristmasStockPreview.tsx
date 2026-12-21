@@ -15,12 +15,12 @@ import { alsoInChristmasAssortment, cheesecakeSalesInPieces, christmasCakeVarian
 import { compareStockProducts } from "./productOrder";
 import { combineKruidcakes, combinePetitFours, combineWholeCakes, includeInStockOverview, isChristmasBakery, normalizeStockCategories, salesVolume, stockCategories } from "./assortment";
 import { CHRISTMAS_ROBIJN_START } from "../../../productie/inventory";
-import { campaignWindow, dispatchPaceAlert, exampleCampaignReceipts, isChristmasRobijn, robijnDispatch, remainingNeed, todayInAmsterdam, validCampaignDays, type CampaignReceipts, type CampaignWindow, type RemainingNeed } from "./campaignNeed";
+import { campaignWindow, dispatchPaceAlert, exampleCampaignReceipts, isChristmasRobijn, robijnDispatch, stockDemand, todayInAmsterdam, validCampaignDays, type CampaignReceipts, type CampaignWindow, type RemainingNeed } from "./campaignNeed";
 import { exampleProduction, productInventory, type ProductionReading, type StockRow, type StockOverview } from "./productionOverview";
 import { allocateAssortedSales } from "./assortedPastries";
 import { combineLargeFlans } from "./flanVariants";
 import { registerStockCount, type StockCountInput } from "./stockCount";
-import { bakeryBalance, countProductKey } from "./bakeryBalance";
+import { afterCount, bakeryBalance, countProductKey } from "./bakeryBalance";
 import { orderSignal, planningOrders, type OrderedArticle, type OrderStand } from "./ordered";
 import { TotalProductionEditor } from "./TotalProduction";
 import s from "./ChristmasStockPreview.module.css";
@@ -44,8 +44,18 @@ type OverviewRow = {
   stock: StockRow | null;
   recipeId: string;
   recipeIssue: string | null;
+  sharedStock?: boolean;
   bakery: ReturnType<typeof bakeryBalance>;
 };
+
+function countFormula(need: RemainingNeed, balance: number | null) {
+  const label = need.remaining === null ? "voor de kerstweek" : "nog te leveren";
+  return `${number(need.remaining ?? need.christmas?.remaining)} ${label} − ${number(balance)} op voorraad`;
+}
+
+function weekWarning(need: RemainingNeed) {
+  return need.christmas?.issued === null ? "Zonder aftrek van bonnen" : "Alleen kerstweek";
+}
 
 async function readCampaignReceipts(signal: AbortSignal): Promise<CampaignReceipts> {
   const response = await fetch("/api/preview/kerstvoorraad/bonnen", { cache: "no-store", signal });
@@ -180,12 +190,13 @@ function ProductDetails({ row, source, receipts, today, recipes, growth, shared,
       <section className={s.stockDetails} aria-label="Stand voor de bakkerij">
         <div><span>Uitgeleverd op bonnen</span><b>{number(row.bakery.need.issued)}</b><small>t/m {dateLabel(row.bakery.through)}</small></div>
         <div><span>Op voorraad</span><b>{number(row.bakery.balance)}</b><small>{row.bakery.count ? `${number(row.bakery.countedQuantity)} ${row.currentProduct.quantityLabel || "stuks"} geteld op ${dateLabel(row.bakery.count.date)}` : "Nog niet geteld"}</small></div>
-        <div><span>Nog te maken</span><b>{row.bakery.provisional && row.bakery.toMake !== null ? "ca. " : ""}{number(row.bakery.toMake)}</b><small>{row.bakery.toMake === null ? row.bakery.note : `${number(row.bakery.need.remaining)} nog te leveren − ${number(row.bakery.balance)} op voorraad`}</small></div>
+        <div><span>Nog te maken</span><b>{row.bakery.provisional && row.bakery.toMake !== null ? "ca. " : ""}{number(row.bakery.toMake)}</b><small>{row.bakery.toMake === null ? row.bakery.note : countFormula(row.bakery.need, row.bakery.balance)}</small></div>
       </section>
       {row.bakery.need.christmas && <p className={s.small}>
-        Kerstweek · {number(row.week52)} verwacht · {number(row.bakery.need.christmas.issued)} uitgeleverd sinds 21 dec
-        {" · "}{number(row.bakery.need.christmas.remaining)} nog te leveren.
-        {row.bakery.need.christmas.setsMinimum && " Leveringen vóór 21 december tellen alleen mee voor het seizoen."}
+        Kerstweek · {number(row.week52)} verwacht
+        {row.bakery.need.christmas.issued !== null && <> · {number(row.bakery.need.christmas.issued)} uitgeleverd sinds 21 dec</>}
+        {row.bakery.weekToMake !== null && <> · {number(row.bakery.weekToMake)} bijmaken voor de kerstweek</>}
+        {row.bakery.need.issued === null && <span className={s.orderSignal}>! {weekWarning(row.bakery.need)} · {row.bakery.need.note}</span>}
       </p>}
       {isChristmasRobijn(row.currentProduct) && <details className={s.countRegister}>
         <summary>Uitleveringen per dag en winkel</summary>
@@ -225,8 +236,8 @@ function ProductDetails({ row, source, receipts, today, recipes, growth, shared,
   </Dialog>;
 }
 
-function StockCountDialog({ row, today, directCountId, onSave, onClose }: {
-  row: OverviewRow; today: string; directCountId: string | null; onSave: (input: StockCountInput, row: OverviewRow, previousDirectId: string | null) => Promise<void>; onClose: () => void;
+function StockCountDialog({ row, today, receipts, directCountId, onSave, onClose }: {
+  row: OverviewRow; today: string; receipts: CampaignReceipts; directCountId: string | null; onSave: (input: StockCountInput, row: OverviewRow, previousDirectId: string | null) => Promise<void>; onClose: () => void;
 }) {
   const [date, setDate] = useState(today);
   const [amount, setAmount] = useState("");
@@ -237,9 +248,12 @@ function StockCountDialog({ row, today, directCountId, onSave, onClose }: {
   const startingRow = useRef(row);
   const initialCountId = useRef(row.stock?.count?.id || null);
   const priorDirect = useRef(directCountId);
+  const demand = useMemo(() => stockDemand(row.currentProduct, row.projection, row.week52, receipts, today,
+    campaignWindow(receipts, addDays(today, 1))), [row.currentProduct, row.projection, row.week52, receipts, today]);
+  const quantity = readAmount(amount);
+  const preview = afterCount(demand, quantity !== null && Number.isInteger(quantity) && quantity <= 1e6 ? quantity : null);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const quantity = readAmount(amount);
     if (quantity === null || !Number.isInteger(quantity) || quantity < 0 || quantity > 1e6) {
       setError("Vul het getelde aantal stuks in, ook als dit 0 is."); return;
     }
@@ -260,7 +274,17 @@ function StockCountDialog({ row, today, directCountId, onSave, onClose }: {
         <label>Getelde voorraad ({row.currentProduct.quantityLabel || "stuks"})<input inputMode="numeric" required value={amount} onChange={event => setAmount(event.target.value)} placeholder="Bijv. 300" /></label>
         <label>Jouw naam<input required maxLength={80} value={who} onChange={event => setWho(event.target.value)} autoComplete="name" /></label>
       </fieldset>
-      <p className={s.small}>Tel de voorraad na alle productie en uitleveringen van deze dag. {row.stock ? "Latere productie en bonnen tellen vanaf deze stand mee." : "Tel opnieuw wanneer je bijmaakt. De bonnen worden automatisch afgetrokken."}</p>
+      {date === today && demand.christmas && !row.sharedStock && <div className={s.countSummary} aria-live="polite">
+        <div><b>Kerstweek · {number(row.week52)} verwacht</b>
+          {demand.christmas.issued === null
+            ? <span className={s.orderSignal}>! {weekWarning(demand)} · Controleer de uitleveringen</span>
+            : <small>{number(demand.christmas.issued)} uitgeleverd · {number(demand.christmas.remaining)} nog te leveren</small>}
+        </div>
+        {preview.toMake !== null && <div><b>Nog te maken · {demand.provisional ? "ca. " : ""}{number(preview.toMake)}</b>
+          <small>{preview.weekOnly ? "Alleen kerstweek" : demand.christmas.setsMinimum ? "Kerstweek" : `Waarvan ${number(preview.weekToMake)} voor de kerstweek`}</small>
+        </div>}
+      </div>}
+      <p className={s.small}>Tel na de productie en uitleveringen van de gekozen dag. {!row.stock && "Tel opnieuw wanneer je bijmaakt."}</p>
       {row.bakery.count && <p className={s.small}>Vorige telling · {dateLabel(row.bakery.count.date)} · {number(row.bakery.countedQuantity)} {row.currentProduct.quantityLabel || "stuks"}</p>}
       {error && <p role="alert" className={s.formError}>{error}</p>}
       <footer className={s.dialogFooter}><button type="button" disabled={saving} className={s.secondary} onClick={onClose}>Annuleren</button><button type="submit" disabled={saving} className={s.primary}>{saving ? "Opslaan…" : "Telling opslaan"}</button></footer>
@@ -475,8 +499,7 @@ export default function ChristmasStockPreview({
       const projection = productProjection(product, choice, growth);
       const bakery = bakeryBalance(currentProduct, projection.period, viewDate, stock, stockCounts[product.id], through => {
         if (!stockWindows.has(through)) stockWindows.set(through, campaignWindow(receipts, addDays(through, 1)));
-        const period = projection.week52 ? projection.period : projection.period ?? 0;
-        return remainingNeed(currentProduct, period, receipts, addDays(through, 1), stockWindows.get(through), projection.week52);
+        return stockDemand(currentProduct, projection.period, projection.week52, receipts, viewDate, stockWindows.get(through)!);
       });
       return { product, currentProduct, choice, stock, bakery, recipeId, projection: projection.period,
         paceAlert: dispatchPaceAlert(projection.period, projection.week52, bakery.need),
@@ -485,7 +508,7 @@ export default function ChristmasStockPreview({
     const stockUses = new Map<string, number>();
     for (const row of result) if (row.stock && !hiddenStockProduct(row.product, row.choice) && includeInStockOverview(row.product, growth)) stockUses.set(row.stock.itemId, (stockUses.get(row.stock.itemId) || 0) + 1);
     return result.map(row => row.stock && (stockUses.get(row.stock.itemId) || 0) > 1
-      ? { ...row, bakery: { ...row.bakery, toMake: null, balance: null, note: "Voorraad over varianten verdelen" } } : row);
+      ? { ...row, sharedStock: true, bakery: { ...row.bakery, toMake: null, weekToMake: null, balance: null, note: "Voorraad over varianten verdelen" } } : row);
   }, [products, choices, source, recipes, growth, receipts, viewDate, stockCounts, coverage]);
   const orders = useMemo(() => {
     const active = rows.filter(row => !hiddenStockProduct(row.product, row.choice) && includeInStockOverview(row.product, growth));
@@ -644,7 +667,7 @@ export default function ChristmasStockPreview({
               <th scope="col">Seizoensprognose<small>16 nov – 31 dec</small></th>
               <th scope="col">Waarvan kerstweek<small>21–27 dec · week 52</small></th>
               {shared && <th scope="col">Tot nu toe besteld<small>Voor 24 dec</small></th>}
-              <th scope="col">Uitgeleverd<small>{coverage.through ? `t/m ${dateLabel(coverage.through)}` : "Dagstartbonnen"}</small></th>
+              <th scope="col">Uitgeleverd<small>{coverage.through ? `Standaard t/m ${dateLabel(coverage.through)}` : "Dagstartbonnen"}</small></th>
               <th scope="col">Voorraad<small>Aantal · teldatum</small></th>
               <th scope="col">Nog te maken<small>Vanaf {dateLabel(viewDate)} t/m 31 dec</small></th>
             </tr></thead>
@@ -683,8 +706,9 @@ export default function ChristmasStockPreview({
                   </button>
                   {balance !== null && count?.date !== through && <small>Stand {dateLabel(through)} · {provisional ? "ca. " : ""}{number(balance)} {unit}</small>}
                 </td>
-                <td className={s.workQuantity} data-label="Nog te maken">{toMake !== null ? <><strong title={`${number(need.remaining)} nog te leveren − ${number(balance)} op voorraad`}>{provisional ? "ca. " : ""}{number(toMake)}{unit !== "stuks" && ` ${unit}`}</strong>
-                  {need.christmas?.setsMinimum && <small>Kerstweek</small>}</>
+                <td className={s.workQuantity} data-label="Nog te maken">{toMake !== null ? <><strong title={countFormula(need, balance)}>{provisional ? "ca. " : ""}{number(toMake)}{unit !== "stuks" && ` ${unit}`}</strong>
+                  {row.bakery.weekOnly ? <span className={s.orderSignal} title={need.note}>! {weekWarning(need)}</span>
+                    : row.bakery.weekToMake !== null && <small>{need.christmas?.setsMinimum ? "Kerstweek" : `Waarvan ${number(row.bakery.weekToMake)} voor de kerstweek`}</small>}</>
                   : made && !count ? <><strong>0</strong><small>Hele doel afgevinkt</small></>
                   : checkNote ? <small>{checkNote}</small> : <span aria-label="Eerst voorraad tellen" title="Eerst voorraad tellen">—</span>}
                 </td>
@@ -707,7 +731,7 @@ export default function ChristmasStockPreview({
           <time dateTime={entry.date}>{dateLabel(entry.date)} {entry.date.slice(0,4)}</time><strong>{number(entry.quantity)} {entry.unit}</strong>
         </li>)}</ul> : <p>Er zijn nog geen tellingen opgehaald.</p>}
       </details>
-      <p className={s.sourceNote}>We nemen het hoogste resterende aantal voor het seizoen of de kerstweek en trekken de beschikbare voorraad één keer af. Bij onvolledige bonnen staat er ‘ca.’.</p>
+      <p className={s.sourceNote}>De hoogste resterende prognose geldt. De voorraad gaat er één keer af. ‘Ca.’ betekent dat het aantal een schatting is. Controleer bij ‘Zonder aftrek van bonnen’ eerst de uitleveringen.</p>
       <footer className={s.bottomBar}>
         <Link href={returnHref}><Icon name="back" size={17} />Feestdagen</Link>
         <span role="status">{error || message || (shared ? "Bijstellingen gedeeld · automatisch bijgewerkt" : "Klik op een product of prognose om bij te stellen · bijstellingen bewaard op deze browser")}</span>
@@ -721,7 +745,7 @@ export default function ChristmasStockPreview({
         onSave={async (choice, previous) => { await saveProduct(selected.product.id, choice, previous); setProductId(null); }} />
     </Dialog>}
     {selected && !selected.choice.adjustment?.totalOnly && <ProductDetails key={selected.product.id} row={selected} source={source} receipts={receipts} today={viewDate} recipes={recipes} growth={growth} shared={shared} onCount={() => { setProductId(null); setCountId(selected.product.id); }} onClose={() => setProductId(null)} onSave={async (choice, previous) => { await saveProduct(selected.product.id, choice, previous); setProductId(null); }} />}
-    {counting && <StockCountDialog key={counting.product.id} row={counting} today={viewDate} directCountId={stockCounts[counting.product.id]?.id ?? null} onSave={saveCount} onClose={() => setCountId(null)} />}
+    {counting && <StockCountDialog key={counting.product.id} row={counting} today={viewDate} receipts={receipts} directCountId={stockCounts[counting.product.id]?.id ?? null} onSave={saveCount} onClose={() => setCountId(null)} />}
     {removing && <Dialog title="Product weglaten?" onClose={() => setRemoveId(null)}><div className={s.editor}><p><b>{removing.currentProduct.name}</b></p><p className={s.small}>Dit product verdwijnt uit je kerstvoorraadoverzicht. Je kunt het via het filter ‘Weggelaten’ terugzetten.</p><footer className={s.dialogFooter}><button type="button" className={s.secondary} onClick={() => setRemoveId(null)}>Annuleren</button><button type="button" className={s.primary} disabled={saving} onClick={() => void hideProduct(removing.product.id, true)}>Product weglaten</button></footer></div></Dialog>}
   </main>;
 }

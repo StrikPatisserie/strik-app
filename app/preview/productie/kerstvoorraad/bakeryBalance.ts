@@ -9,6 +9,16 @@ export function countProductKey(product: SalesProduct) {
   return JSON.stringify([product.name, salesArticleCodes(product).sort(), product.unitsPerSale ?? 1, product.quantityLabel || "stuks"]);
 }
 
+/** Use the same gap for the count dialog and the saved row. A missing
+ * receipt match can only support a week estimate, never a season total. */
+export function afterCount(need: RemainingNeed, balance: number | null) {
+  const gap = (remaining: number | null | undefined) => remaining == null || balance === null
+    ? null : Math.max(0, Math.ceil(remaining - balance));
+  const weekToMake = gap(need.christmas?.remaining);
+  const weekOnly = need.remaining === null && weekToMake !== null;
+  return { toMake: weekOnly ? weekToMake : gap(need.remaining), weekToMake, weekOnly };
+}
+
 /** Stock and remaining demand must refer to the same end of day. A later
  * delivery reduces both, so it must never reduce the production gap twice. */
 export function bakeryBalance(product: SalesProduct, forecast: number | null, today: string,
@@ -41,7 +51,7 @@ export function bakeryBalance(product: SalesProduct, forecast: number | null, to
     }
     if (balance !== null && balance < 0) { balance = null; note = "Voorraad opnieuw tellen"; }
   }
-  const toMake = (forecast !== null || need.christmas) && need.remaining !== null && balance !== null ? Math.max(0, Math.ceil(need.remaining - balance)) : null;
+  const result = afterCount(need, (forecast !== null || need.christmas) && (need.remaining !== null || count?.date === through) ? balance : null);
   const countedQuantity = useLedger ? linked.stockUse?.countedQuantity ?? linked.quantity : local?.quantity ?? null;
-  return { need, count, countedQuantity, balance, toMake, provisional, note: need.remaining === null ? need.note : note, through };
+  return { need, count, countedQuantity, balance, ...result, provisional, note: need.remaining === null ? need.note : note, through };
 }

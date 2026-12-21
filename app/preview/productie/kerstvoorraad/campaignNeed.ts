@@ -20,7 +20,7 @@ export type CampaignReceipts = { mode: "example" | "live"; available: boolean; d
 export type RemainingNeed = {
   remaining: number | null; issued: number | null; through: string | null; note: string;
   provisional?: boolean; missingDays?: number; unresolvedLines?: number; assortedIssued?: number;
-  christmas?: { issued: number; remaining: number; setsMinimum: boolean };
+  christmas?: { issued: number | null; remaining: number; setsMinimum: boolean };
 };
 
 function daysThrough(start: string, end: string, through: string) {
@@ -54,6 +54,7 @@ export type CampaignWindow = DispatchTotals & {
   through: string | null; problem: string | null; unsplitArticles?: Set<string>;
   cakeVariants?: Map<string, Map<string, string | undefined>>; missingDays?: number;
   unresolvedLines?: number; assortedQuantities?: Map<string, number>; beforeChristmas?: DispatchTotals;
+  christmasWindow?: CampaignWindow;
 };
 export function todayInAmsterdam() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -85,12 +86,15 @@ export function campaignWindow(receipts: CampaignReceipts, today: string): Campa
   for (let date = CAMPAIGN_START; date <= through; date = addDays(date, 1)) if (!covered.has(date)) missing++;
   if (!days.length) return { through, problem: "Nog geen bonnen in deze periode", quantities };
   const window = summedDispatchWindow(days, through, missing);
-  if (through >= CHRISTMAS_WEEK_START && through < CHRISTMAS_WEEK_END) {
+  if (through >= CHRISTMAS_WEEK_START && through <= CHRISTMAS_WEEK_END) {
     // Use the same corrected days and cumulative allocation of assorted pastries
     // on both sides of the boundary. Never restart rounding on Monday.
     window.beforeChristmas = summedDispatchWindow(
       days.filter(day => day.date < CHRISTMAS_WEEK_START), addDays(CHRISTMAS_WEEK_START, -1),
     );
+    // Older receipts can lack a size even when this week's receipts are complete.
+    const week = days.filter(day => day.date >= CHRISTMAS_WEEK_START);
+    window.christmasWindow = summedDispatchWindow(week, through, daysThrough(CHRISTMAS_WEEK_START, CHRISTMAS_WEEK_END, through) - week.length);
   }
   return window;
 }
@@ -147,7 +151,7 @@ export function remainingNeed(product: SalesProduct, forecast: number | null, re
   const activeWeek = christmasTarget !== null && christmasTarget > 0
     && (forecast === null || christmasTarget <= forecast) && today <= CHRISTMAS_WEEK_END;
   if (forecast === null && !activeWeek) return unknown("Prognose controleren");
-  if (today <= CAMPAIGN_START) return { remaining: forecast ?? christmasTarget, issued: 0, through: null, note: "Start 16 nov" };
+  if (today <= CAMPAIGN_START && !window.through) return { remaining: forecast ?? christmasTarget, issued: 0, through: null, note: "Start 16 nov" };
   if (window.problem) return unknown(window.problem);
   if (product.members && product.articleAmbiguous !== false && !product.dispatchSizes) return unknown(product.combinedFlan ? "Vlaaiformaat op bon controleren" : "Varianten op bon koppelen");
   if (product.articleAmbiguous && !product.dispatchSizes && !product.dispatchUnitsPerPack && !product.dispatchSubcode) return unknown(product.combinedFlan ? "Vlaaiformaat op bon controleren" : "Artikel/formaat koppelen");
@@ -192,6 +196,23 @@ export function remainingNeed(product: SalesProduct, forecast: number | null, re
   const note = window.missingDays ? `${window.missingDays} bondag${window.missingDays === 1 ? "" : "en"} zonder gegevens · voorlopig aantal` : window.unresolvedLines ? `${window.unresolvedLines} bonregels controleren · voorlopig aantal`
     : forecast !== null && issued > forecast ? `${round(issued - forecast)} boven prognose` : "Afgeronde bondagen verwerkt";
   return { remaining, issued, christmas, through: window.through, note: assortedIssued ? `${note} · ${assortedIssued} uit gesorteerd gebak (geschat)` : note, provisional, missingDays: window.missingDays, unresolvedLines: window.unresolvedLines, assortedIssued };
+}
+
+/** A physical count includes the deliveries of its own date. The calendar
+ * date still determines whether Christmas week is active, even on Sunday. */
+export function stockDemand(product: SalesProduct, season: number | null, week: number | null,
+  receipts: CampaignReceipts, today: string, window: CampaignWindow): RemainingNeed {
+  const need = remainingNeed(product, week ? season : season ?? 0, receipts, today, window, week);
+  if (need.issued !== null || !window.christmasWindow || window.problem || product.unitUnconfirmed ||
+      !week || week < 0 || (season !== null && week > season) || today > CHRISTMAS_WEEK_END) return need;
+
+  // Never claim a season total or assign an ambiguous receipt to a variant.
+  // A fresh count still permits a separate, explicitly provisional week estimate.
+  const current = remainingNeed(product, week, receipts, today, window.christmasWindow);
+  return {
+    ...need, provisional: true, through: window.through,
+    christmas: { issued: current.issued, remaining: current.remaining ?? week, setsMinimum: true },
+  };
 }
 
 /** Deliberately future-dated fixtures for the preview date selector. */

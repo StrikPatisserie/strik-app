@@ -1705,6 +1705,83 @@ test('week is a floor until the week closes, never an addition or a replacement 
   assert.equal(bakery.bakeryBalance(product('a'),null,count.date,null,{...count,quantity:8},()=>need('2026-12-22',60,null)).toMake,42);
 });
 
+test('today’s count preview and saved calculation match in every category, including zero and recounts', () => {
+  const date = '2026-12-21';
+  const receipts = campaignReceipts(campaignDaysThrough(date, {'2026-12-20':110, [date]:12}));
+  const window = campaign.campaignWindow(receipts, '2026-12-22');
+  for (const {id:group} of assortment.stockCategories) {
+    const p = {...product('item'), group};
+    let settings = sharedForecast.emptySharedSettings();
+    for (const qty of [0, 7, 42, 0]) {
+      const count = {id:'test-'+settings.revision, date, quantity:qty, productKey:bakery.countProductKey(p), who:'Bakker'};
+      settings = sharedForecast.applyForecastCommand(settings, {kind:'count', count, productId:p.id,
+        previousId:settings.stockCounts?.[p.id]?.id ?? null},new Set([p.id]),'bakery',date+'T09:00:00Z');
+      for (const season of [100, 200, null]) {
+        const demand = through => {
+          assert.equal(through,date);
+          return campaign.stockDemand(p,season,50,receipts,date,window);
+        };
+        const preview = bakery.afterCount(demand(date),qty);
+        const direct = bakery.bakeryBalance(p,season,date,null,settings.stockCounts[p.id],demand);
+        const ledger = countedRow([counted(count.id,date,qty)],receipts.days,date);
+        const linked = bakery.bakeryBalance(p,season,date,ledger,undefined,demand);
+        for (const result of [preview,direct,linked]) {
+          assert.equal(result.weekToMake,Math.max(0,38-qty),group);
+          assert.equal(result.toMake,Math.max(0,(season === 200 ? 78 : 38)-qty),group);
+          assert.equal(result.weekOnly,false);
+        }
+      }
+    }
+  }
+});
+
+test('a fresh count shows a marked week estimate without inventing dispatches for an ambiguous variant', () => {
+  const date = '2026-12-21';
+  const receipts = campaignReceipts([receiptDay('2026-12-20',100),receiptDay(date,25)]);
+  const window = campaign.campaignWindow(receipts,'2026-12-22');
+  for (const p of [{...product('a'),articleAmbiguous:true}, {...product('a'),cashCode:''}, {...product('a'),members:[product('b')]}]) {
+    const need = campaign.stockDemand(p,100,50,receipts,date,window);
+    assert.equal(need.issued,null);
+    assert.equal(need.remaining,null);
+    assert.equal(need.christmas.issued,null);
+    const count = {date,quantity:8,productKey:bakery.countProductKey(p)};
+    const result = bakery.bakeryBalance(p,100,date,null,count,()=>need);
+    assert.equal(result.provisional,true);
+    assert.equal(result.weekOnly,true);
+    assert.equal(result.weekToMake,42);
+    assert.equal(result.toMake,42);
+    assert.equal(bakery.afterCount(need,0).toMake,50);
+    assert.equal(bakery.afterCount(need,null).toMake,null);
+    assert.equal(bakery.bakeryBalance(p,100,date,null,{...count,date:'2026-12-18'},()=>need).toMake,null);
+    for (const target of [0,null,101]) assert.equal(campaign.stockDemand(p,100,target,receipts,date,window).christmas,undefined);
+    assert.equal(campaign.stockDemand({...p,unitUnconfirmed:true},100,50,receipts,date,window).christmas,undefined);
+    assert.equal(campaign.stockDemand(p,100,50,receipts,'2026-12-28',window).christmas,undefined);
+  }
+});
+
+test('unclassified old receipts do not block corrected size-specific Christmas dispatches', () => {
+  const p = {...product('stol'),cashCode:'155830',dispatchSubcode:'951'};
+  const day = (date, subcodes, hour='08') => ({date,importedAt:date+'T'+hour+':00:00Z',unknownLines:0,
+    lines:[{article:'155830',description:'Stol',quantity:100,subcodes}]});
+  const receipts = campaignReceipts([day('2026-12-18'),day('2026-12-21',{950:20,951:80}),
+    day('2026-12-21',{950:65,951:35},'09'),day('2026-12-22',{950:0,951:100})]);
+  const need = campaign.stockDemand(p,699,270,receipts,'2026-12-21',campaign.campaignWindow(receipts,'2026-12-22'));
+  assert.equal(need.issued,null);
+  assert.equal(need.christmas.issued,35);
+  assert.equal(bakery.afterCount(need,5).toMake,230);
+  assert.equal(bakery.afterCount(need,5).weekOnly,true);
+});
+
+test('a count on the last Christmas Sunday still includes the week and its Sunday receipts until midnight', () => {
+  const receipts = campaignReceipts([receiptDay('2026-12-20',130),receiptDay('2026-12-21',8),receiptDay('2026-12-27',4)]);
+  const window = campaign.campaignWindow(receipts,'2026-12-28');
+  const demand = today => campaign.stockDemand(product('a'),100,50,receipts,today,window);
+  assert.equal(demand('2026-12-27').christmas.issued,12);
+  assert.equal(bakery.afterCount(demand('2026-12-27'),5).toMake,33);
+  assert.equal(bakery.afterCount(demand('2026-12-28'),5).toMake,0);
+  assert.equal(bakery.afterCount(demand('2026-12-28'),5).weekToMake,null);
+});
+
 test('a count without recipe or inventory item rolls forward once, including a corrected receipt day', () => {
   const apple = product('a');
   const saved = {id:'count-one',date:'2026-11-16',quantity:45,who:'Bakker',productKey:bakery.countProductKey(apple)};
