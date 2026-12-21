@@ -12,6 +12,34 @@ export type ShopSales = {
 type ArticleLink = { previousNumber: string | null; newNumber: string | null };
 const shops = ["Ziekerstraat", "Heyendaal", "Daalseweg", "Lent"];
 
+// Kerst verkoop 2025.xlsx, artikel 505, kolom Winkel op 23-12-25 en 24-12-25.
+// Voor kerst 2026 één op één overgenomen als vaste aantallen doosjes van zes.
+const boxDistribution = [
+  { shop: "Ziekerstraat", dec23: 4, dec24: 11 },
+  { shop: "Heyendaal", dec23: 6, dec24: 8 },
+  { shop: "Daalseweg", dec23: 2, dec24: 10 },
+  { shop: "Lent", dec23: 12, dec24: 11 },
+];
+export const xmasPetitGateau = {
+  code: "10601",
+  name: "XMAS Petit Gateau (doosje van 6)",
+  distribution: boxDistribution,
+  dec23: boxDistribution.reduce((total, row) => total + row.dec23, 0),
+  dec24: boxDistribution.reduce((total, row) => total + row.dec24, 0),
+};
+
+// Alleen de presentatie aanpassen. De ingelezen matrix blijft ongewijzigd.
+export function withPetitGateauBoxes(products: MatrixArticle[]) {
+  const { code, name } = xmasPetitGateau;
+  const existing = products.find(item => item.code === code);
+  const box = existing ? { ...existing, name } : { code, name, shop: 0, named: 0, total: 0 };
+  const rows = products.filter(item => item.code !== code);
+  const assorted = rows.findIndex(item => item.code === "10602.617");
+  const loose = assorted >= 0 ? assorted : rows.findIndex(item => item.code.startsWith("10602."));
+  rows.splice(loose >= 0 ? loose + 1 : rows.length, 0, box);
+  return rows;
+}
+
 // 24 december 2026. Aantallen per winkel in de besteleenheid van de matrix.
 // Deze afspraken vervangen de historische schatting, ook bij een nieuwe import.
 const fixedPerShop = new Map<string, number>([
@@ -61,6 +89,11 @@ export function shopSalesByArticle(sales: ShopSales | null, catalog: ArticleLink
 
 export function forecastArticle(item: MatrixArticle, sales: Map<string, number> | null) {
   if (/^bezorgkosten\b/i.test(item.name)) return null;
+  if (item.code === xmasPetitGateau.code) {
+    // De verdeelmatrix bevat uitsluitend de bestellingen voor de 24e.
+    const extra = xmasPetitGateau.dec24;
+    return { extra, total: item.total + extra };
+  }
   const perShop = fixedPerShop.get(item.code);
   if (perShop !== undefined) {
     const extra = perShop * shops.length;

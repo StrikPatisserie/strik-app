@@ -50,7 +50,7 @@
   border-top: 1px solid #c3d3bc;
 }
 
-.forecast :is(td, th[scope="col"]):last-child {
+.forecast :is(td:not([colspan]), th[scope="col"]):last-child {
   background: #e5eddc;
   color: #29482f;
   font-weight: bold;
@@ -60,6 +60,48 @@
   color: #52654e;
   font-weight: normal;
   white-space: nowrap;
+}
+
+.scroll .boxRow {
+  border-top: 0;
+}
+
+.scroll .boxRow td {
+  grid-column: 1 / -1;
+  text-align: left;
+  padding: 0 0 .4rem;
+}
+
+.boxRow details {
+  background: #e5eddc;
+  color: #29482f;
+  border-radius: .5rem;
+  padding: 0 .6rem;
+}
+
+.boxRow summary {
+  padding: .5rem 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.boxRow dl {
+  margin: .4rem 0;
+}
+
+.boxRow dl div {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  padding: .2rem 0;
+  border-top: 1px solid #c3d3bc;
+}
+
+.boxRow dd {
+  text-align: right;
+}
+
+.boxRow p:last-child {
+  padding-bottom: .6rem;
 }
 
 @container (max-width: 34rem) {

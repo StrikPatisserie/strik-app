@@ -1,10 +1,38 @@
+import { Fragment } from "react";
 import { readOperational } from "../../productie/operationalStore.server";
 import catalog from "../../data/strik-articles-2026.json";
 import { matrixKey, type MatrixSnapshot } from "./matrix";
-import { forecastArticle, forecastDelivery, forecastPercent, salesKey, shopSalesByArticle, type ShopSales } from "./shopForecast";
+import {
+  forecastArticle, forecastDelivery, forecastPercent, salesKey, shopSalesByArticle,
+  withPetitGateauBoxes, xmasPetitGateau, type ShopSales,
+} from "./shopForecast";
 import styles from "./KerstmatrixCard.module.css";
 
 const number = new Intl.NumberFormat("nl-NL", {maximumFractionDigits:3});
+
+function PetitGateauDistribution() {
+  const { distribution, dec23, dec24 } = xmasPetitGateau;
+  const boxes = dec23 + dec24;
+  return <tr className={styles.boxRow}>
+    <td colSpan={6}>
+      <details>
+        <summary>
+          Winkelverdeling · <span className="whitespace-nowrap">{dec23} doosjes op 23 dec</span>
+          {" · "}<span className="whitespace-nowrap">{dec24} doosjes op 24 dec</span>
+        </summary>
+        <p>Voor de losse winkelverkoop nemen we de aantallen van 2025 over.</p>
+        <dl>
+          {distribution.map(row => <div key={row.shop}>
+            <dt>{row.shop}</dt>
+            <dd>23 dec · <strong>{row.dec23}</strong></dd>
+            <dd>24 dec · <strong>{row.dec24}</strong></dd>
+          </div>)}
+        </dl>
+        <p>Voor beide dagen samen zijn dat <strong>{boxes} doosjes × 6 = {boxes * 6} stuks</strong>, exclusief voorbestellingen.</p>
+      </details>
+    </td>
+  </tr>;
+}
 
 export default async function KerstmatrixCard({delivery}: {delivery:string}) {
   const withForecast = delivery === forecastDelivery;
@@ -20,7 +48,8 @@ export default async function KerstmatrixCard({delivery}: {delivery:string}) {
   }
   if (!snapshot) return <p className="my-3 text-sm">Kerstbestellingen · 24 december · In afwachting van de eerste verdeelmatrix.</p>;
   const sales = shopSalesByArticle(history, catalog);
-  const products = snapshot.items.filter(a => !/^bezorgkosten\b/i.test(a.name));
+  const orderedProducts = snapshot.items.filter(a => !/^bezorgkosten\b/i.test(a.name));
+  const products = withForecast ? withPetitGateauBoxes(orderedProducts) : orderedProducts;
   const costs = snapshot.items.filter(a => /^bezorgkosten\b/i.test(a.name));
   const stamp = new Intl.DateTimeFormat("nl-NL", {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"UTC"})
     .format(new Date(snapshot.printed+"Z"));
@@ -31,14 +60,14 @@ export default async function KerstmatrixCard({delivery}: {delivery:string}) {
     </div>
     <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
       <span><strong className="mr-1 text-2xl tabular-nums">{snapshot.namedOrders}</strong> bij ‘Besteld webshop’</span>
-      <span><strong className="mr-1 text-2xl tabular-nums">{products.length}</strong> verschillende producten</span>
+      <span><strong className="mr-1 text-2xl tabular-nums">{orderedProducts.length}</strong> verschillende producten</span>
     </div>
     <p className="mt-1 text-xs">We tellen alle bestellingen op naam mee bij de webshop ({snapshot.distinctNames} verschillende namen).</p>
     <details className="mt-2">
       <summary className="w-fit cursor-pointer rounded-full bg-[#c3d3bc]/50 px-3 py-1 text-xs font-bold">Aantallen per artikel</summary>
       {withForecast && <p className="mt-2 text-xs leading-relaxed">
         Extra winkel is het totaal voor vier winkels. {sales
-          ? <>Zonder vast aantal per winkel rekenen we met {forecastPercent}% van de losse verkoop op 24 dec 2025.</>
+          ? <>Voor artikelen zonder vaste verdeling rekenen we met {forecastPercent}% van de losse verkoop op 24 dec 2025.</>
           : <span role="status">De verkoopcijfers van vorig jaar zijn tijdelijk niet beschikbaar.</span>}
         {" "}Bij een streepje zie je alleen het minimum (≥).
       </p>}
@@ -58,7 +87,7 @@ export default async function KerstmatrixCard({delivery}: {delivery:string}) {
             {index === 1 && rows.length > 0 && <tr><th colSpan={withForecast ? 6 : 4} className="pt-3">Bezorgkosten</th></tr>}
             {rows.map(item => {
               const estimate = withForecast ? forecastArticle(item, sales) : null;
-              return <tr key={item.code}>
+              return <Fragment key={item.code}><tr>
                 <th scope="row">{item.name} <small>{item.code}</small></th>
                 <td>{number.format(item.shop)}</td>
                 <td>{number.format(item.named)}</td>
@@ -72,7 +101,9 @@ export default async function KerstmatrixCard({delivery}: {delivery:string}) {
                     {estimate ? number.format(estimate.total) : index === 0 ? "≥ " + number.format(item.total) : "—"}
                   </td>
                 </>}
-              </tr>;
+              </tr>
+                {withForecast && item.code === xmasPetitGateau.code && <PetitGateauDistribution />}
+              </Fragment>;
             })}
           </tbody>)}
         </table>

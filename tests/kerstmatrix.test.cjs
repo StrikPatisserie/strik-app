@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {parseMatrix} = require('../app/management/kerstmatrix/matrix.ts');
-const {shopSalesByArticle, forecastArticle} = require('../app/management/kerstmatrix/shopForecast.ts');
+const {shopSalesByArticle, forecastArticle, withPetitGateauBoxes, xmasPetitGateau} = require('../app/management/kerstmatrix/shopForecast.ts');
 const catalog = require('../app/data/strik-articles-2026.json');
 const cell = (text,x,y,vertical=false) => ({text,x,y,vertical,width:5});
 function page(pageNumber,group,headers,amounts) {
@@ -75,6 +75,36 @@ test('vaste winkelverdeling vervangt de kassaprognose en blijft staan bij nieuwe
     }
   }
   assert.equal(forecastArticle({code:'20203.658', name:'Nougatine', total: 4}, null), null);
+});
+
+test('XMAS Petit Gateau houdt 23 en 24 december, stuks en doosjes gescheiden', () => {
+  const loose = {code:'10602.617', name:'Petit Gateau (p.s.) Gesorteerd', shop:51, named:82, total:133};
+  const frozen = {code:'10604', name:'Petit Gateau (6st) DIEPVRIES', shop:0, named:1, total:1};
+  const box = {code:'10601', name:'Petit Gateau (6st)', shop:0, named:3, total:3};
+  const sales = shopSalesByArticle({
+    date:'2025-12-24',
+    stores:{Ziekerstraat:{505:11}, Heyendaal:{505:8}, Daalseweg:{505:10}, Lent:{505:11}, Wijchen:{505:2}},
+  }, catalog);
+  const rows = withPetitGateauBoxes([loose, frozen, box]);
+  assert.deepEqual(rows, [loose, {...box, name:'XMAS Petit Gateau (doosje van 6)'}, frozen]);
+  assert.equal(box.name, 'Petit Gateau (6st)');
+  assert.deepEqual(withPetitGateauBoxes(rows), rows);
+  assert.deepEqual(xmasPetitGateau.distribution.map(s=>[s.shop, s.dec23, s.dec24]), [
+    ['Ziekerstraat',4,11], ['Heyendaal',6,8], ['Daalseweg',2,10], ['Lent',12,11],
+  ]);
+  assert.equal(xmasPetitGateau.dec23, 24);
+  assert.equal(xmasPetitGateau.dec24, 40);
+  assert.equal(sales.get('10601'), xmasPetitGateau.dec24);
+  assert.equal(forecastArticle(loose, sales), null);
+  assert.equal(forecastArticle(frozen, sales), null);
+  assert.deepEqual(forecastArticle(rows[1], sales), {extra:40, total:43});
+  assert.deepEqual(forecastArticle({...box,shop:5,total:8}, sales), {extra:40,total:48});
+});
+
+test('XMAS-doosje blijft zichtbaar zonder bestellingen of kassakoppeling', () => {
+  const [box] = withPetitGateauBoxes([]);
+  assert.deepEqual(box, {code:'10601',name:'XMAS Petit Gateau (doosje van 6)',shop:0,named:0,total:0});
+  assert.deepEqual(forecastArticle(box, null), {extra:40, total:40});
 });
 
 test('kerstmaten blijven gescheiden en de vervangende maat krijgt de verkoop maar één keer', () => {
