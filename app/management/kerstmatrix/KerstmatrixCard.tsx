@@ -29,7 +29,9 @@ function ShopDistribution({ code }: { code: string }) {
           Winkelverdeling · {plan.dec23 !== null && <span className="whitespace-nowrap">{plan.dec23} {unit} op 23 dec · </span>}
           <span className="whitespace-nowrap">{plan.dec24 ?? "–"} {unit} op 24 dec</span>
         </summary>
-        <p>{plan.source === "afspraak" ? "Afspraak voor 24 december." : plan.source === "vergelijkbaar"
+        <p>{plan.source === "afspraak"
+          ? (plan.dec23 === null ? "Afspraak voor 24 december." : "Afspraak voor 23 en 24 december.")
+          : plan.source === "vergelijkbaar"
           ? "Richtgetal op basis van het vergelijkbare artikel uit 2025." : "Losse winkelverkoop op dezelfde dag in 2025."}</p>
         <dl>{plan.shops.map(row => <div key={row.shop}>
           <dt>{row.shop}</dt>

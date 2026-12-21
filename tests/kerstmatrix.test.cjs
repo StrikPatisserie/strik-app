@@ -43,7 +43,7 @@ test('winkelprognose volgt Winkel per datum en vestiging zonder voorbestellingen
   const items = shopTargets('dec24');
   assert.equal(new Set(items.map(x=>x.code)).size,items.length);
   for(const [code,extra] of [
-    ['20831',8],['20830',17],['20833.658',3],['20833.660',1],['10402',35],
+    ['20831',8],['20830',17],['20833.658',3],['20833.660',1],
     ['20101.686',14],['20101.689',1],['20106.686',13],['20106.689',1],
     ['25830.208',12],['25830.210',3],['40843',26],['60100',228],['60103',297],
   ]){
@@ -62,8 +62,17 @@ test('winkelprognose volgt Winkel per datum en vestiging zonder voorbestellingen
   assert.equal(distributionFor('70005'),null);
 });
 
+test('Feest Parel heeft per winkel een eigen afspraak voor elk van de twee dagen', () => {
+  const plan = distributionFor('10402');
+  assert.equal(plan.source, 'afspraak');
+  assert.deepEqual(plan.shops.map(s=>[s.dec23,s.dec24]), [[25,35],[25,35],[25,35],[25,35]]);
+  assert.equal(shopTargets('dec23').find(item=>item.code==='10402').total, 100);
+  assert.equal(shopTargets('dec24').find(item=>item.code==='10402').total, 140);
+});
+
 test('alleen de afgesproken producten hebben een vaste hoeveelheid per winkel', () => {
   for (const [code, name, total, perShop, expected] of [
+    ['10402', 'Feest Parel', 12, 35, 152],
     ['10829', 'Kerst Robijn', 38, 50, 238],
     ['10831', 'Tiramisu Dessert (4st)', 31, 25, 131],
     ['160584', 'Zak afbak croissants (5st)', 38, 25, 138],

@@ -10,7 +10,7 @@
     "10303": {"name":"Goudappel Carré","dec23":[1,0,null,1],"dec24":[8,5,7,4],"source":"winkel"},
     "10400": {"name":"Passievol bombe","dec23":[6,3,3,5],"dec24":[17,17,6,15],"source":"winkel"},
     "10401": {"name":"Steventje","dec23":[3,7,2,5],"dec24":[13,13,4,12],"source":"winkel"},
-    "10402": {"name":"Feest Parel","dec23":[3,7,3,7],"dec24":[15,10,5,5],"source":"vergelijkbaar"},
+    "10402": {"name":"Feest Parel","dec23":[25,25,25,25],"dec24":[35,35,35,35],"source":"afspraak"},
     "10403": {"name":"Brownie Trésor","dec23":[8,2,1,13],"dec24":[22,9,6,16],"source":"winkel"},
     "10404": {"name":"Hazelino","dec23":[5,2,3,5],"dec24":[17,13,5,6],"source":"winkel"},
     "10405": {"name":"Hazelnootbol","dec23":[12,4,2,12],"dec24":[16,7,2,15],"source":"winkel"},
