@@ -1643,6 +1643,68 @@ test('completion settings reject invalid values rather than silently changing a 
 const bakery = load('app/preview/productie/kerstvoorraad/bakeryBalance.ts', {
   '../../../productie/planning': planning, './campaignNeed':campaign, './salesArticles':salesArticles,
 });
+test('Christmas week protects the small stol and tulband after a busy run-up, counting stock once', () => {
+  const [small, tulband] = forecast.mappedProductsFor2026([
+    {...product('small'), cashCode:'155830', salesVariant:'klein (±375gr)', cash:634, bake:1, week52:{cash:244,bake:1}},
+    {...product('tulband'), cashCode:'40841', cash:173, bake:36, week52:{cash:97,bake:6}},
+  ], {}, 10);
+  const day = (date, small, large, tulband, time='05:00') => ({
+    date, importedAt:date+'T'+time+':00Z', unknownLines:0, lines:[
+      {article:'155830', description:'Stol', quantity:small+large, subcodes:{950:large,951:small}},
+      {article:'40841', description:'Tulband', quantity:tulband},
+    ],
+  });
+  const monday = day('2026-12-21',35,72,21);
+  const receipts = campaignReceipts([
+    day('2026-12-19',549,600,229), monday, monday, day('2026-12-21',100,15,100,'04:00'),
+    day('2026-12-22',66,10,11),
+  ]);
+  for (const [p,qty,issued,weekIssued,remaining,toMake] of [[small,0,584,35,235,235],[tulband,50,250,21,93,43]]) {
+    const {period,week52} = forecast.productProjection(p,forecast.emptyChoice(),10);
+    const ledger = {count:{date:monday.date,quantity:qty},through:monday.date,checkpoint:false,made:0,used:0};
+    const demand = through => campaign.remainingNeed(p,period,receipts,planning.addDays(through,1),undefined,week52);
+    const result = bakery.bakeryBalance(p,period,monday.date,ledger,undefined,demand);
+    assert.equal(result.need.issued,issued);
+    assert.equal(result.need.christmas.issued,weekIssued);
+    assert.equal(result.need.christmas.setsMinimum,true);
+    assert.equal(result.need.remaining,remaining);
+    assert.equal(result.balance,qty);
+    assert.equal(result.toMake,toMake);
+    assert.equal(result.provisional,true);
+    assert.equal(bakery.bakeryBalance(p,period,monday.date,null,undefined,demand).toMake,null);
+    if (p === tulband) {
+      const rolled = bakery.bakeryBalance(p,period,'2026-12-23',ledger,undefined,demand);
+      assert.equal(rolled.need.remaining,82);
+      assert.equal(rolled.balance,39);
+      assert.equal(rolled.toMake,43);
+    }
+  }
+});
+
+test('week is a floor until the week closes, never an addition or a replacement for a higher season need', () => {
+  const receipts = campaignReceipts([receiptDay('2026-12-19',90),receiptDay('2026-12-21',10)]);
+  const need = (today,week=60,season=100,source=receipts) =>
+    campaign.remainingNeed(product('a'),season,source,today,undefined,week);
+  assert.equal(need('2026-12-21').remaining,60);
+  assert.equal(need('2026-12-22').remaining,50);
+  assert.equal(need('2026-12-27').remaining,50);
+  assert.equal(need('2026-12-28').remaining,0);
+  assert.equal(need('2026-12-22',60,250).remaining,150);
+  assert.equal(need('2026-12-22',60,250).christmas.setsMinimum,false);
+  assert.equal(need('2026-12-22',null).remaining,0);
+  assert.equal(need('2026-12-22',60,null).remaining,50);
+  assert.equal(need('2026-12-28',60,null).remaining,null);
+  assert.equal(need('2026-12-22',0).remaining,0);
+  assert.equal(need('2026-12-22',5).remaining,0);
+  assert.equal(need('2026-12-22',60,100,{...receipts,available:false}).remaining,null);
+  assert.equal(need('2026-12-22',60,100,campaignReceipts([receiptDay('2026-12-21',50)])).christmas.issued,50);
+  const packs = {...product('a'),unitsPerSale:4};
+  assert.equal(campaign.remainingNeed(packs,200,receipts,'2026-12-22',undefined,110).remaining,70);
+  const count = {date:'2026-12-21',quantity:65,productKey:bakery.countProductKey(product('a'))};
+  assert.equal(bakery.bakeryBalance(product('a'),100,count.date,null,count,()=>need('2026-12-22')).toMake,0);
+  assert.equal(bakery.bakeryBalance(product('a'),null,count.date,null,{...count,quantity:8},()=>need('2026-12-22',60,null)).toMake,42);
+});
+
 test('a count without recipe or inventory item rolls forward once, including a corrected receipt day', () => {
   const apple = product('a');
   const saved = {id:'count-one',date:'2026-11-16',quantity:45,who:'Bakker',productKey:bakery.countProductKey(apple)};

@@ -182,6 +182,11 @@ function ProductDetails({ row, source, receipts, today, recipes, growth, shared,
         <div><span>Op voorraad</span><b>{number(row.bakery.balance)}</b><small>{row.bakery.count ? `${number(row.bakery.countedQuantity)} ${row.currentProduct.quantityLabel || "stuks"} geteld op ${dateLabel(row.bakery.count.date)}` : "Nog niet geteld"}</small></div>
         <div><span>Nog te maken</span><b>{row.bakery.provisional && row.bakery.toMake !== null ? "ca. " : ""}{number(row.bakery.toMake)}</b><small>{row.bakery.toMake === null ? row.bakery.note : `${number(row.bakery.need.remaining)} nog te leveren − ${number(row.bakery.balance)} op voorraad`}</small></div>
       </section>
+      {row.bakery.need.christmas && <p className={s.small}>
+        Kerstweek · {number(row.week52)} verwacht · {number(row.bakery.need.christmas.issued)} uitgeleverd sinds 21 dec
+        {" · "}{number(row.bakery.need.christmas.remaining)} nog te leveren.
+        {row.bakery.need.christmas.setsMinimum && " Leveringen vóór 21 december tellen alleen mee voor het seizoen."}
+      </p>}
       {isChristmasRobijn(row.currentProduct) && <details className={s.countRegister}>
         <summary>Uitleveringen per dag en winkel</summary>
         <p className={s.small}>Alle bonregels van artikel 10829 vanaf 9 december tellen mee.</p>
@@ -470,7 +475,8 @@ export default function ChristmasStockPreview({
       const projection = productProjection(product, choice, growth);
       const bakery = bakeryBalance(currentProduct, projection.period, viewDate, stock, stockCounts[product.id], through => {
         if (!stockWindows.has(through)) stockWindows.set(through, campaignWindow(receipts, addDays(through, 1)));
-        return remainingNeed(currentProduct, projection.period ?? 0, receipts, addDays(through, 1), stockWindows.get(through));
+        const period = projection.week52 ? projection.period : projection.period ?? 0;
+        return remainingNeed(currentProduct, period, receipts, addDays(through, 1), stockWindows.get(through), projection.week52);
       });
       return { product, currentProduct, choice, stock, bakery, recipeId, projection: projection.period,
         paceAlert: dispatchPaceAlert(projection.period, projection.week52, bakery.need),
@@ -648,7 +654,7 @@ export default function ChristmasStockPreview({
               const ordered = orders.quantities.get(row.product.id);
               const signal = orders.signals.get(row.product.id);
               const made = totalProductionMade(row.choice, row.projection);
-              const checkNote = row.projection === null ? "Prognose invullen" : need.remaining === null || count ? note : null;
+              const checkNote = row.projection === null && !need.christmas ? "Prognose invullen" : need.remaining === null || count ? note : null;
               return <tr key={row.product.id}>
                 <td><button className={s.productButton} onClick={() => setProductId(row.product.id)}><b>{row.currentProduct.name}</b></button>
                   {row.choice.adjustment?.totalOnly && <label className={s.madeToggle}><input type="checkbox" checked={made} disabled={saving || row.projection === null}
@@ -677,7 +683,8 @@ export default function ChristmasStockPreview({
                   </button>
                   {balance !== null && count?.date !== through && <small>Stand {dateLabel(through)} · {provisional ? "ca. " : ""}{number(balance)} {unit}</small>}
                 </td>
-                <td className={s.workQuantity} data-label="Nog te maken">{toMake !== null ? <strong title={`${number(need.remaining)} nog te leveren − ${number(balance)} op voorraad`}>{provisional ? "ca. " : ""}{number(toMake)}{unit !== "stuks" && ` ${unit}`}</strong>
+                <td className={s.workQuantity} data-label="Nog te maken">{toMake !== null ? <><strong title={`${number(need.remaining)} nog te leveren − ${number(balance)} op voorraad`}>{provisional ? "ca. " : ""}{number(toMake)}{unit !== "stuks" && ` ${unit}`}</strong>
+                  {need.christmas?.setsMinimum && <small>Kerstweek</small>}</>
                   : made && !count ? <><strong>0</strong><small>Hele doel afgevinkt</small></>
                   : checkNote ? <small>{checkNote}</small> : <span aria-label="Eerst voorraad tellen" title="Eerst voorraad tellen">—</span>}
                 </td>
@@ -700,7 +707,7 @@ export default function ChristmasStockPreview({
           <time dateTime={entry.date}>{dateLabel(entry.date)} {entry.date.slice(0,4)}</time><strong>{number(entry.quantity)} {entry.unit}</strong>
         </li>)}</ul> : <p>Er zijn nog geen tellingen opgehaald.</p>}
       </details>
-      <p className={s.sourceNote}>Vanaf vandaag nog te maken = seizoensprognose − uitgeleverd − beschikbare voorraad. Bij onvolledige bonnen staat er ‘ca.’.</p>
+      <p className={s.sourceNote}>We nemen het hoogste resterende aantal voor het seizoen of de kerstweek en trekken de beschikbare voorraad één keer af. Bij onvolledige bonnen staat er ‘ca.’.</p>
       <footer className={s.bottomBar}>
         <Link href={returnHref}><Icon name="back" size={17} />Feestdagen</Link>
         <span role="status">{error || message || (shared ? "Bijstellingen gedeeld · automatisch bijgewerkt" : "Klik op een product of prognose om bij te stellen · bijstellingen bewaard op deze browser")}</span>

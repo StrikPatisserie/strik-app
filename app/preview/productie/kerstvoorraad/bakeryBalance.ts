@@ -41,7 +41,7 @@ export function bakeryBalance(product: SalesProduct, forecast: number | null, to
     }
     if (balance !== null && balance < 0) { balance = null; note = "Voorraad opnieuw tellen"; }
   }
-  const toMake = forecast !== null && need.remaining !== null && balance !== null ? Math.max(0, Math.ceil(need.remaining - balance)) : null;
+  const toMake = (forecast !== null || need.christmas) && need.remaining !== null && balance !== null ? Math.max(0, Math.ceil(need.remaining - balance)) : null;
   const countedQuantity = useLedger ? linked.stockUse?.countedQuantity ?? linked.quantity : local?.quantity ?? null;
   return { need, count, countedQuantity, balance, toMake, provisional, note: need.remaining === null ? need.note : note, through };
 }

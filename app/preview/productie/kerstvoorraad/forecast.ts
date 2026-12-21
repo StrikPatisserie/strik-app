@@ -120,8 +120,8 @@ export function mappedProductsFor2026(products: SalesProduct[], choices: Record<
   const counts = new Map<string, number>();
   for (const [index, product] of mapped.entries()) {
     if (hiddenStockProduct(product, choices[product.id])) continue;
-    const period = productProjection(products[index], choices[product.id] || emptyChoice(), growth).period;
-    if (period === null || period <= 0) continue;
+    const { period, week52 } = productProjection(products[index], choices[product.id] || emptyChoice(), growth);
+    if ((period ?? week52 ?? 0) <= 0) continue;
     for (const code of salesArticleCodes(product).filter(usableSalesArticle)) counts.set(code, (counts.get(code) || 0) + 1);
   }
   const sizes = mapped.map(forecastCakeSizes);

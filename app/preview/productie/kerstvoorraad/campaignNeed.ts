@@ -17,7 +17,11 @@ export function robijnDispatch(day: DispatchDay) {
   return { date: day.date, total: line?.quantity ?? 0, stores: line ? line.christmasByStore : {} };
 }
 export type CampaignReceipts = { mode: "example" | "live"; available: boolean; days: DispatchDay[]; checkedAt?: string; error?: string };
-export type RemainingNeed = { remaining: number | null; issued: number | null; through: string | null; note: string; provisional?: boolean; missingDays?: number; unresolvedLines?: number; assortedIssued?: number };
+export type RemainingNeed = {
+  remaining: number | null; issued: number | null; through: string | null; note: string;
+  provisional?: boolean; missingDays?: number; unresolvedLines?: number; assortedIssued?: number;
+  christmas?: { issued: number; remaining: number; setsMinimum: boolean };
+};
 
 function daysThrough(start: string, end: string, through: string) {
   const last = through < end ? through : end;
@@ -45,7 +49,12 @@ export function dispatchPaceAlert(season: number | null, christmas: number | nul
   if (difference < 10 || difference * 100 < expected * 10) return null;
   return { kind: "pace" as const, through, expected, difference };
 }
-export type CampaignWindow = { through: string | null; problem: string | null; quantities: Map<string, number>; unsplitArticles?: Set<string>; cakeVariants?: Map<string, Map<string, string | undefined>>; missingDays?: number; unresolvedLines?: number; assortedQuantities?: Map<string, number>; christmasRobijn?: number };
+type DispatchTotals = { quantities: Map<string, number>; christmasRobijn?: number };
+export type CampaignWindow = DispatchTotals & {
+  through: string | null; problem: string | null; unsplitArticles?: Set<string>;
+  cakeVariants?: Map<string, Map<string, string | undefined>>; missingDays?: number;
+  unresolvedLines?: number; assortedQuantities?: Map<string, number>; beforeChristmas?: DispatchTotals;
+};
 export function todayInAmsterdam() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
@@ -75,7 +84,15 @@ export function campaignWindow(receipts: CampaignReceipts, today: string): Campa
   let missing = 0;
   for (let date = CAMPAIGN_START; date <= through; date = addDays(date, 1)) if (!covered.has(date)) missing++;
   if (!days.length) return { through, problem: "Nog geen bonnen in deze periode", quantities };
-  return summedDispatchWindow(days, through, missing);
+  const window = summedDispatchWindow(days, through, missing);
+  if (through >= CHRISTMAS_WEEK_START && through < CHRISTMAS_WEEK_END) {
+    // Use the same corrected days and cumulative allocation of assorted pastries
+    // on both sides of the boundary. Never restart rounding on Monday.
+    window.beforeChristmas = summedDispatchWindow(
+      days.filter(day => day.date < CHRISTMAS_WEEK_START), addDays(CHRISTMAS_WEEK_START, -1),
+    );
+  }
+  return window;
 }
 
 /** Input dates are finalized, deduplicated and already limited to the requested window. */
@@ -124,10 +141,13 @@ export function summedDispatchWindow(days: DispatchDay[], through: string, missi
 /** Remaining dispatch demand, not a stock balance. Today's requirement is
  * still needed today. Recipe/stock links are independent of receipt articles.
  * Incomplete lines keep a visibly provisional total; incomplete day coverage marks the known subtotal as provisional. */
-export function remainingNeed(product: SalesProduct, forecast: number | null, receipts: CampaignReceipts, today: string, window = campaignWindow(receipts, today)): RemainingNeed {
+export function remainingNeed(product: SalesProduct, forecast: number | null, receipts: CampaignReceipts, today: string,
+  window = campaignWindow(receipts, today), christmasTarget: number | null = null): RemainingNeed {
   const unknown = (note: string): RemainingNeed => ({ remaining: null, issued: null, through: null, note });
-  if (forecast === null) return unknown("Prognose controleren");
-  if (today <= CAMPAIGN_START) return { remaining: forecast, issued: 0, through: null, note: "Start 16 nov" };
+  const activeWeek = christmasTarget !== null && christmasTarget > 0
+    && (forecast === null || christmasTarget <= forecast) && today <= CHRISTMAS_WEEK_END;
+  if (forecast === null && !activeWeek) return unknown("Prognose controleren");
+  if (today <= CAMPAIGN_START) return { remaining: forecast ?? christmasTarget, issued: 0, through: null, note: "Start 16 nov" };
   if (window.problem) return unknown(window.problem);
   if (product.members && product.articleAmbiguous !== false && !product.dispatchSizes) return unknown(product.combinedFlan ? "Vlaaiformaat op bon controleren" : "Varianten op bon koppelen");
   if (product.articleAmbiguous && !product.dispatchSizes && !product.dispatchUnitsPerPack && !product.dispatchSubcode) return unknown(product.combinedFlan ? "Vlaaiformaat op bon controleren" : "Artikel/formaat koppelen");
@@ -153,13 +173,25 @@ export function remainingNeed(product: SalesProduct, forecast: number | null, re
   }
   if (articles.includes(ASSORTED_ARTICLE)) return unknown("Verdeling gesorteerd controleren");
   const unitsPerDispatch = product.dispatchUnitsPerPack ?? product.unitsPerSale ?? 1;
-  const issued = isChristmasRobijn(product) ? (window.christmasRobijn ?? 0) : Math.round(articles.reduce((total, code) => total + (window.quantities.get(code) ?? 0) * unitsPerDispatch, 0) * 1e6) / 1e6;
-  const remaining = Math.max(0, Math.ceil(Math.round((forecast - issued) * 1e6) / 1e6));
+  const round = (n: number) => Math.round(n * 1e6) / 1e6;
+  const issuedFor = (totals: DispatchTotals) => isChristmasRobijn(product) ? (totals.christmasRobijn ?? 0)
+    : round(articles.reduce((total, code) => total + (totals.quantities.get(code) ?? 0) * unitsPerDispatch, 0));
+  const issued = issuedFor(window);
+  const seasonRemaining = forecast === null ? 0 : Math.max(0, Math.ceil(round(forecast - issued)));
+  // The week is part of the season. Protect it from early deliveries until
+  // the last day closes, then let bakeryBalance deduct available stock once.
+  let christmas: RemainingNeed["christmas"];
+  if (activeWeek) {
+    const weekIssued = window.beforeChristmas ? round(issued - issuedFor(window.beforeChristmas)) : 0;
+    const weekRemaining = Math.max(0, Math.ceil(round(christmasTarget - weekIssued)));
+    christmas = { issued: weekIssued, remaining: weekRemaining, setsMinimum: forecast === null || weekRemaining > seasonRemaining };
+  }
+  const remaining = Math.max(seasonRemaining, christmas?.remaining ?? 0);
   const assortedIssued = articles.reduce((total, article) => total + (window.assortedQuantities?.get(article) ?? 0), 0);
   const provisional = !!window.missingDays || !!window.unresolvedLines || assortedIssued !== 0;
   const note = window.missingDays ? `${window.missingDays} bondag${window.missingDays === 1 ? "" : "en"} zonder gegevens · voorlopig aantal` : window.unresolvedLines ? `${window.unresolvedLines} bonregels controleren · voorlopig aantal`
-    : issued > forecast ? `${Math.round((issued - forecast) * 1e6) / 1e6} boven prognose` : "Afgeronde bondagen verwerkt";
-  return { remaining, issued, through: window.through, note: assortedIssued ? `${note} · ${assortedIssued} uit gesorteerd gebak (geschat)` : note, provisional, missingDays: window.missingDays, unresolvedLines: window.unresolvedLines, assortedIssued };
+    : forecast !== null && issued > forecast ? `${round(issued - forecast)} boven prognose` : "Afgeronde bondagen verwerkt";
+  return { remaining, issued, christmas, through: window.through, note: assortedIssued ? `${note} · ${assortedIssued} uit gesorteerd gebak (geschat)` : note, provisional, missingDays: window.missingDays, unresolvedLines: window.unresolvedLines, assortedIssued };
 }
 
 /** Deliberately future-dated fixtures for the preview date selector. */

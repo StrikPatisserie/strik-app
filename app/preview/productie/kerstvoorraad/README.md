@@ -77,12 +77,14 @@ locally. Missing recipes and unit problems remain visible in the same table.
 
 ## Remaining campaign demand
 
-`campaignNeed.ts` subtracts finalized dispatch quantities from the uplifted
-period forecast, from 16 November through yesterday (never beyond 31 December).
-Today's requirement remains needed today. Reimported daily snapshots replace
-older versions; neither future orders nor deliveries before 16 November count.
-This is remaining dispatch demand, not remaining production: available stock is
-still shown separately and has not been deducted again.
+`campaignNeed.ts` compares the outstanding season forecast (16 November to
+31 December) with the outstanding Christmas week forecast (21–27 December).
+Earlier dispatches only reduce the season. Until the week closes, the larger
+remainder applies. A week-only forecast can also supply this minimum.
+`bakeryBalance.ts` deducts available stock once at the same cutoff, normally
+yesterday or today if the stock reading already includes today's deliveries.
+Reimported daily snapshots replace older versions. The order list for
+24 December is shown separately and is never added to either forecast.
 
 Missing/unreadable days, unverified article/unit links, aggregate cake families
 and unresolved size variants return an explicit control marker instead of zero.
