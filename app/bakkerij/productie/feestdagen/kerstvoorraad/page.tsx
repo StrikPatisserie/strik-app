@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireCurrentProfile } from "@/app/lib/auth/session";
+import { shopTargets } from "@/app/management/kerstmatrix/shopForecast";
 import { productionDepartments } from "@/app/productie/access";
 import ChristmasStockPreview from "@/app/preview/productie/kerstvoorraad/ChristmasStockPreview";
 import { christmasProductionSource } from "@/app/preview/productie/kerstvoorraad/liveSource.server";
@@ -16,6 +17,7 @@ export default async function ChristmasForecastPage() {
   ]);
   return <ChristmasStockPreview products={forecastProducts(sales?.products || [], settings)} today={todayInAmsterdam()}
     error={sales ? undefined : "De verkoopbasis voor kerst is nu niet bereikbaar. Ververs om opnieuw te proberen."}
+    shopPlan={{ dec23: shopTargets("dec23"), dec24: shopTargets("dec24") }}
     sharedSettings={settings} {...production}
     returnHref="/bakkerij/productie/feestdagen" planningHref="/bakkerij/productie" />;
 }

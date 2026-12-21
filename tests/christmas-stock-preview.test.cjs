@@ -2175,3 +2175,27 @@ test('Christmas bakery counts each stol size from its receipt lines, orders and 
   assert.equal(campaign.remainingNeed(small,100,campaignReceipts([legacy]),'2026-12-17').issued,null);
   assert.equal(stollen.stolSubcode('Luxe Kerst stol groot (±800gr)','951'),undefined);
 });
+
+test('winkelprognose blijft los van besteld en geeft geen nul voor een ontbrekende dag', () => {
+  const { shopTargets } = require('../app/management/kerstmatrix/shopForecast.ts');
+  const products = [
+    {id:'alaska',cashCode:'20831',name:'Bûche Alaska'},
+    {id:'tiramisu',cashCode:'10831',name:'Normaal',dispatchUnitsPerPack:2,articleAmbiguous:true},
+    {id:'pistache',cashCode:'10831',name:'Pistache',dispatchUnitsPerPack:2,articleAmbiguous:true},
+    {id:'petit',cashCode:'10601',name:'XMAS Petit Gâteau',unitsPerSale:6},
+    {id:'small',cashCode:'20833',name:'Nougatine Ster · 6–8p'},
+    {id:'big',cashCode:'20833',name:'Nougatine Ster · 10–12p'},
+  ];
+  const byDay = day => planningOrders(products,{items:shopTargets(day)},true).quantities;
+  const a=byDay('dec23'), b=byDay('dec24');
+  assert.equal(a.get('alaska').amount,10);
+  assert.equal(b.get('alaska').amount,8);
+  assert.equal(a.has('tiramisu'),false);
+  assert.equal(b.get('tiramisu').amount,200);
+  assert.equal(b.get('pistache').amount,200);
+  assert.equal(a.get('petit').amount,144);
+  assert.equal(b.get('petit').amount,240);
+  assert.equal(b.get('small').amount,3);
+  assert.equal(b.get('big').amount,1);
+  assert.equal(planningOrders(products,{items:[]}).quantities.get('alaska').amount,0);
+});

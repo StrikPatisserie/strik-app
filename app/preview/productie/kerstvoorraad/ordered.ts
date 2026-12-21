@@ -42,7 +42,9 @@ function matchVariant(product: SalesProduct, article: OrderedArticle, parent: st
 
 /** Resolve each order line once in the full planning selection, before UI filters.
  * The two flavours in a mixed dessert box are separate physical products. */
-export function planningOrders(products: SalesProduct[], stand: OrderStand | null) {
+export function planningOrders(products: SalesProduct[], stand: Pick<OrderStand, "items"> | null, sparse = false) {
+  // Bij de winkelprognose is een ontbrekende regel geen bestelling van nul.
+  const matched = new Set<string>();
   const quantities = new Map<string, OrderQuantity>();
   const other: OrderedArticle[] = [];
   const review: OrderedArticle[] = [];
@@ -67,6 +69,7 @@ export function planningOrders(products: SalesProduct[], stand: OrderStand | nul
     const mixedBox = certain.length > 1 && certain.every(({ product }) => !!product.dispatchUnitsPerPack);
     if ((certain.length === 1 || mixedBox) && certain.every(({product}) => !product.unitUnconfirmed)) {
       for (const { product } of certain) {
+        matched.add(product.id);
         const quantity = quantities.get(product.id)!;
         const factor = product.dispatchUnitsPerPack ?? product.unitsPerSale ?? 1;
         quantity.amount = Math.round((quantity.amount + article.total * factor) * 1000) / 1000;
@@ -77,6 +80,7 @@ export function planningOrders(products: SalesProduct[], stand: OrderStand | nul
       for (const { product, match } of matches) if (match !== false) quantities.get(product.id)!.complete = false;
     }
   }
+  if (sparse) for (const id of quantities.keys()) if (!matched.has(id)) quantities.delete(id);
   return { quantities, other, review };
 }
 

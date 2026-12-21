@@ -311,10 +311,11 @@ type Props = {
   productionError?: string;
   sharedSettings?: SharedForecastSettings;
   orderStand?: OrderStand | null;
+  shopPlan?: { dec23: OrderedArticle[]; dec24: OrderedArticle[] };
 };
 
 export default function ChristmasStockPreview({
-  products: sourceProducts, today, error, week52Error, production, campaignReceipts, productionError, sharedSettings, orderStand: initialOrderStand,
+  products: sourceProducts, today, error, week52Error, production, campaignReceipts, productionError, sharedSettings, shopPlan, orderStand: initialOrderStand,
   returnHref = "/preview/productie?view=feestdagen", planningHref = "/preview/productie",
 }: Props) {
   const products = useMemo(() => {
@@ -512,15 +513,18 @@ export default function ChristmasStockPreview({
   }, [products, choices, source, recipes, growth, receipts, viewDate, stockCounts, coverage]);
   const orders = useMemo(() => {
     const active = rows.filter(row => !hiddenStockProduct(row.product, row.choice) && includeInStockOverview(row.product, growth));
-    const { quantities, other, review } = planningOrders(active.map(row => row.currentProduct), orderStand);
+    const selected = active.map(row => row.currentProduct);
+    const { quantities, other, review } = planningOrders(selected, orderStand);
+    const shop23 = shopPlan ? planningOrders(selected, { items: shopPlan.dec23 }, true).quantities : null;
+    const shop24 = shopPlan ? planningOrders(selected, { items: shopPlan.dec24 }, true).quantities : null;
     const signals = new Map<string, NonNullable<ReturnType<typeof orderSignal>>>();
     for (const row of active) {
       const quantity = quantities.get(row.product.id);
       const signal = orderSignal(quantity?.amount ?? null, row.week52, row.choice.adjustment?.totalOnly || isChristmasRobijn(row.currentProduct) ? row.projection : null);
       if (signal) signals.set(row.product.id, signal);
     }
-    return { quantities, other, review, signals };
-  }, [rows, growth, orderStand]);
+    return { quantities, other, review, signals, shop23, shop24 };
+  }, [rows, growth, orderStand, shopPlan]);
   const [preparingDecorationPrint, setPreparingDecorationPrint] = useState(false);
   async function downloadDecorations() {
     setPreparingDecorationPrint(true);
@@ -640,7 +644,8 @@ export default function ChristmasStockPreview({
         <summary>Prognose 16 nov – 31 dec · basis 2025 {upliftLabel(growth)}</summary>
         <p><b>Seizoensprognose</b> is de verwachte afzet van 16 november t/m 31 december 2026. De kerstweek (21–27 december) zit al in dat totaal.</p>
         <p>De basis is de winkelverkoop (Cash-it, exclusief Wijchen) en verkoop op factuur (Bake-it) uit 2025, met {upliftLabel(growth)} verwachte groei. Bij een eigen doel staat ‘Handmatig’.</p>
-        {shared && <p>Tot nu toe besteld telt de winkellijsten en bestellingen op naam voor 24 december. Vanaf 80% van de kerstweekprognose verschijnt een signaal. Bij producten met alleen een seizoensdoel geldt dat doel.</p>}
+        {shared && <p>Winkelprognose toont de losse verkoop per dag uit de winkellijsten, in de productie-eenheid van het artikel. Deze aantallen vallen binnen de kerstweek. Ze tellen niet extra mee bij de bestellingen of bij ‘Nog te maken’.</p>}
+      {shared && <p>Tot nu toe besteld telt de winkellijsten en bestellingen op naam voor 24 december. Vanaf 80% van de kerstweekprognose verschijnt een signaal. Bij producten met alleen een seizoensdoel geldt dat doel.</p>}
       </details>
       <div className={s.sourceBar}><span>{source.mode === "example" ? "Voorbeeldbonnen" : "Dagstartbonnen per artikel"} · {coverage.problem || (coverage.through ? `16 nov t/m ${dateLabel(coverage.through)}` : "vanaf 16 nov")}</span>{source.mode === "example" && <label className={s.demoDate}>Proefdatum<input aria-label="Proefdatum voor bonnenteller" type="date" min="2026-11-01" max="2027-01-01" value={viewDate} onInput={event => { setDemoDate(event.currentTarget.value || null); setPage(0); }} onChange={event => { setDemoDate(event.target.value || null); setPage(0); }} /></label>}<span>{[week52Error, coverage.missingDays ? `${coverage.missingDays} dagen zonder bonnen` : "", coverage.unresolvedLines ? "bonregels zonder herkenbaar aantal of artikel" : ""].filter(Boolean).join(" · ")}</span></div>
       {shared && <div className={s.orderSource}>
@@ -675,6 +680,8 @@ export default function ChristmasStockPreview({
               const { need, count, balance, toMake, provisional, note, through } = row.bakery;
               const unit = row.currentProduct.quantityLabel || "stuks";
               const ordered = orders.quantities.get(row.product.id);
+              const shop23 = orders.shop23?.get(row.product.id);
+              const shop24 = orders.shop24?.get(row.product.id);
               const signal = orders.signals.get(row.product.id);
               const made = totalProductionMade(row.choice, row.projection);
               const checkNote = row.projection === null && !need.christmas ? "Prognose invullen" : need.remaining === null || count ? note : null;
@@ -689,6 +696,10 @@ export default function ChristmasStockPreview({
                   {row.choice.adjustment?.periodTotal !== undefined ? <small>Handmatig</small> : row.choice.adjustment?.growthPercent !== undefined && <small>{upliftLabel(row.choice.adjustment.growthPercent)}</small>}
                 </td>
                 <td data-label="Kerstweek"><b>{number(row.week52)}</b>
+                  {(shop23 || shop24) && <small><strong>Winkelprognose</strong>
+                    {shop23 && <span className="block">23 dec · {shop23.complete ? "" : "≥ "}{number(shop23.amount)} {unit}</span>}
+                    {shop24 && <span className="block">24 dec · {shop24.complete ? "" : "≥ "}{number(shop24.amount)} {unit}</span>}
+                  </small>}
                   {row.forecastIssue ? <small>Weekdoel controleren</small> : row.choice.adjustment?.week52Total !== undefined && <small>Handmatig</small>}
                 </td>
                 {shared && <td data-label="Besteld · 24 dec">

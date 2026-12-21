@@ -1,10 +1,8 @@
 import { Fragment } from "react";
 import { readOperational } from "../../productie/operationalStore.server";
-import catalog from "../../data/strik-articles-2026.json";
 import { matrixKey, type MatrixSnapshot } from "./matrix";
 import {
-  forecastArticle, forecastDelivery, forecastPercent, packBreakdown, salesKey, shopSalesByArticle,
-  withPetitGateauBoxes, xmasPetitGateau, type ShopSales,
+  christmasHighlights, distributionFor, forecastArticle, forecastDelivery, matrixWithShopPlan, packBreakdown,
 } from "./shopForecast";
 import styles from "./KerstmatrixCard.module.css";
 
@@ -20,25 +18,26 @@ function ArticleTotal({ name, amount, minimum = false }: { name: string; amount:
   </>;
 }
 
-function PetitGateauDistribution() {
-  const { distribution, dec23, dec24 } = xmasPetitGateau;
-  const boxes = dec23 + dec24;
+function ShopDistribution({ code }: { code: string }) {
+  const plan = distributionFor(code);
+  if (!plan) return null;
+  const unit = code === "10601" || code === "10831" ? "doosjes" : code.startsWith("16058") ? "zakken" : "stuks";
   return <tr className={styles.boxRow}>
     <td colSpan={6}>
       <details>
         <summary>
-          Winkelverdeling · <span className="whitespace-nowrap">{dec23} doosjes op 23 dec</span>
-          {" · "}<span className="whitespace-nowrap">{dec24} doosjes op 24 dec</span>
+          Winkelverdeling · {plan.dec23 !== null && <span className="whitespace-nowrap">{plan.dec23} {unit} op 23 dec · </span>}
+          <span className="whitespace-nowrap">{plan.dec24 ?? "–"} {unit} op 24 dec</span>
         </summary>
-        <p>Voor de losse winkelverkoop nemen we de aantallen van 2025 over.</p>
-        <dl>
-          {distribution.map(row => <div key={row.shop}>
-            <dt>{row.shop}</dt>
-            <dd>23 dec · <strong>{row.dec23}</strong></dd>
-            <dd>24 dec · <strong>{row.dec24}</strong></dd>
-          </div>)}
-        </dl>
-        <p>Voor beide dagen samen zijn dat <strong>{boxes} doosjes × 6 = {boxes * 6} stuks</strong>, exclusief voorbestellingen.</p>
+        <p>{plan.source === "afspraak" ? "Afspraak voor 24 december." : plan.source === "vergelijkbaar"
+          ? "Richtgetal op basis van het vergelijkbare artikel uit 2025." : "Losse winkelverkoop op dezelfde dag in 2025."}</p>
+        <dl>{plan.shops.map(row => <div key={row.shop}>
+          <dt>{row.shop}</dt>
+          <dd>23 dec · <strong>{row.dec23 ?? "–"}</strong></dd>
+          <dd>24 dec · <strong>{row.dec24 ?? "–"}</strong></dd>
+        </div>)}</dl>
+        {code === "10601" && plan.dec23 !== null && plan.dec24 !== null &&
+          <p>Beide dagen samen · <strong>{plan.dec23 + plan.dec24} doosjes × 6 = {(plan.dec23 + plan.dec24) * 6} stuks</strong></p>}
       </details>
     </td>
   </tr>;
@@ -47,19 +46,14 @@ function PetitGateauDistribution() {
 export default async function KerstmatrixCard({delivery}: {delivery:string}) {
   const withForecast = delivery === forecastDelivery;
   let snapshot: MatrixSnapshot | null;
-  let history: ShopSales | null;
   try {
-    [snapshot, history] = await Promise.all([
-      readOperational<MatrixSnapshot | null>(matrixKey(delivery), null),
-      withForecast ? readOperational<ShopSales | null>(salesKey, null).catch(() => null) : null,
-    ]);
+    snapshot = await readOperational<MatrixSnapshot | null>(matrixKey(delivery), null);
   } catch {
     return <p role="status" className="my-3 text-sm">Kerstbestellingen zijn tijdelijk niet beschikbaar.</p>;
   }
   if (!snapshot) return <p className="my-3 text-sm">Kerstbestellingen · 24 december · In afwachting van de eerste verdeelmatrix.</p>;
-  const sales = shopSalesByArticle(history, catalog);
   const orderedProducts = snapshot.items.filter(a => !/^bezorgkosten\b/i.test(a.name));
-  const products = withForecast ? withPetitGateauBoxes(orderedProducts) : orderedProducts;
+  const products = withForecast ? matrixWithShopPlan(orderedProducts) : orderedProducts;
   const costs = snapshot.items.filter(a => /^bezorgkosten\b/i.test(a.name));
   const stamp = new Intl.DateTimeFormat("nl-NL", {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"UTC"})
     .format(new Date(snapshot.printed+"Z"));
@@ -76,10 +70,8 @@ export default async function KerstmatrixCard({delivery}: {delivery:string}) {
     <details className="mt-2">
       <summary className="w-fit cursor-pointer rounded-full bg-[#c3d3bc]/50 px-3 py-1 text-xs font-bold">Aantallen per artikel</summary>
       {withForecast && <p className="mt-2 text-xs leading-relaxed">
-        Extra winkel is het totaal voor vier winkels. {sales
-          ? <>Voor artikelen zonder vaste verdeling rekenen we met {forecastPercent}% van de losse verkoop op 24 dec 2025.</>
-          : <span role="status">De verkoopcijfers van vorig jaar zijn tijdelijk niet beschikbaar.</span>}
-        {" "}Bij een streepje zie je alleen het minimum (≥).
+        Extra winkel telt alleen 24 december voor de vier winkels. De aantallen komen uit ‘Winkel’ in 2025 of uit de kerstafspraken.
+        Bij een streepje is er geen prognose en zie je alleen het bestelde minimum (≥).
       </p>}
       <div className={styles.scroll}>
         <table className={withForecast ? styles.forecast : styles.orders}>
@@ -96,7 +88,7 @@ export default async function KerstmatrixCard({delivery}: {delivery:string}) {
           {[products, costs].map((rows,index) => <tbody key={index}>
             {index === 1 && rows.length > 0 && <tr><th colSpan={withForecast ? 6 : 4} className="pt-3">Bezorgkosten</th></tr>}
             {rows.map(item => {
-              const estimate = withForecast ? forecastArticle(item, sales) : null;
+              const estimate = withForecast ? forecastArticle(item) : null;
               return <Fragment key={item.code}><tr>
                 <th scope="row">{item.name} <small>{item.code}</small></th>
                 <td>{number.format(item.shop)}</td>
@@ -112,7 +104,7 @@ export default async function KerstmatrixCard({delivery}: {delivery:string}) {
                   </td>
                 </>}
               </tr>
-                {withForecast && item.code === xmasPetitGateau.code && <PetitGateauDistribution />}
+                {withForecast && christmasHighlights.includes(item.code) && <ShopDistribution code={item.code} />}
               </Fragment>;
             })}
           </tbody>)}

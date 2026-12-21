@@ -1,8 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {parseMatrix} = require('../app/management/kerstmatrix/matrix.ts');
-const {shopSalesByArticle, forecastArticle, packBreakdown, withPetitGateauBoxes, xmasPetitGateau} = require('../app/management/kerstmatrix/shopForecast.ts');
-const catalog = require('../app/data/strik-articles-2026.json');
+const {distributionFor, forecastArticle, matrixWithShopPlan, packBreakdown, shopTargets} = require('../app/management/kerstmatrix/shopForecast.ts');
 const cell = (text,x,y,vertical=false) => ({text,x,y,vertical,width:5});
 function page(pageNumber,group,headers,amounts) {
   return [cell('custom_verdeelmatrix 24-12',20,18),cell('24/12/2026',26,55),
@@ -34,50 +33,47 @@ test('lang artikelnummer op twee regels hoort bij één artikel',()=>{
   assert.throws(()=>parseMatrix([[...wrapped[0],cell('Ander artikel',82,159.6)],wrapped[1]]));
 });
 
-const history = {
-  date: '2025-12-24',
-  stores: {
-    Ziekerstraat: {905: 2, '2523.209': 5, '2523.210': 12, '201.729': 8, '201.730': 3},
-    Heyendaal: {905: 3, 505: 10, 1301: 250},
-    Daalseweg: {905: 3, 114: 0},
-    Lent: {905: 8},
-    Wijchen: {905: 100},
-  },
-};
-
-test('winkelprognose rondt één keer af en telt de actuele bestellingen precies één keer', () => {
-  const sales = shopSalesByArticle(history, catalog);
-  const item = {code:'60103', name:'Worstenbroodje', shop: 6, named: 7, total: 13};
-  assert.deepEqual(forecastArticle(item, sales), {extra: 14, total: 27});
-  assert.deepEqual(forecastArticle({...item, named: 9, total: 15}, sales), {extra: 14, total: 29});
-  assert.deepEqual(forecastArticle({...item, code:'10100'}, sales), {extra: 0, total: 13});
-  assert.equal(forecastArticle({...item, code:'10602.617'}, sales), null);
-  assert.equal(forecastArticle({...item, name:'Bezorgkosten Standaard'}, sales), null);
-  assert.equal(shopSalesByArticle({...history, date:'2025-12-23'}, catalog), null);
-  assert.equal(shopSalesByArticle({...history, stores:{...history.stores, Lent:{}}}, catalog), null);
+test('winkelprognose volgt Winkel per datum en vestiging zonder voorbestellingen of opslag', () => {
+  const alaska = distributionFor('20831');
+  assert.deepEqual(alaska.shops.map(s=>[s.shop, s.dec23, s.dec24]), [
+    ['Ziekerstraat',2,1], ['Heyendaal',4,5], ['Daalseweg',2,1], ['Lent',2,1],
+  ]);
+  assert.equal(alaska.dec23,10);
+  assert.equal(alaska.dec24,8);
+  const items = shopTargets('dec24');
+  assert.equal(new Set(items.map(x=>x.code)).size,items.length);
+  for(const [code,extra] of [
+    ['20831',8],['20830',17],['20833.658',3],['20833.660',1],['10402',35],
+    ['20101.686',14],['20101.689',1],['20106.686',13],['20106.689',1],
+    ['25830.208',12],['25830.210',3],['40843',26],['60100',228],['60103',297],
+  ]){
+    const row = items.find(x=>x.code===code);
+    assert.equal(row.total,extra);
+    const item = {...row, shop: 6, named: 7, total: 13};
+    assert.deepEqual(forecastArticle(item), {extra, total: 13 + extra});
+    assert.equal(forecastArticle({...item, named:9, total:15}).total,15+extra);
+  }
+  assert.equal(forecastArticle({name:'Bezorgkosten Standaard',code:'60103',total:3}),null);
+  assert.equal(distributionFor('25830.209'),null);
+  assert.equal(distributionFor('20833.660').dec23,null);
+  assert.equal(distributionFor('20833.658').shops[0].dec24,0);
+  assert.equal(distributionFor('20833.658').shops[2].dec23,null);
+  assert.equal(shopTargets('dec23').some(x=>x.code==='10831'),false);
+  assert.equal(distributionFor('70005'),null);
 });
 
-test('vaste winkelverdeling vervangt de kassaprognose en blijft staan bij nieuwe bestellingen', () => {
-  const cases = [
-    ['20831', 'Bûche Alaska', 25, 15, 85],
+test('alleen de afgesproken producten hebben een vaste hoeveelheid per winkel', () => {
+  for (const [code, name, total, perShop, expected] of [
     ['10829', 'Kerst Robijn', 38, 50, 238],
     ['10831', 'Tiramisu Dessert (4st)', 31, 25, 131],
     ['160584', 'Zak afbak croissants (5st)', 38, 25, 138],
     ['160583', 'Zak luxe afbakbroodjes (5st)', 32, 25, 132],
     ['65302', 'Petit Four met logo', 29, 0, 29],
-    ['10402', 'Feest Parel', 27, 25, 127],
-    ['20833.658', 'Nougatine Ster Schuimtaart 6–8p', 25, 15, 85],
-    ['20833.660', 'Nougatine Ster Schuimtaart 10–12p', 4, 0, 4],
-  ];
-  for (const [code, name, total, perShop, expected] of cases) {
+  ]) {
     const item = {code, name, shop: 0, named: total, total};
-    const extra = perShop * 4;
-    for (const sales of [null, new Map([[code, 999]])]) {
-      assert.deepEqual(forecastArticle(item, sales), {extra, total: expected, perShop});
-      assert.equal(forecastArticle({...item, shop: 3, total: total + 3}, sales).total, expected + 3);
-    }
+    assert.deepEqual(forecastArticle(item), {extra: perShop*4, total: expected, perShop});
+    assert.equal(forecastArticle({...item, shop: 3, total: total + 3}).total, expected + 3);
   }
-  assert.equal(forecastArticle({code:'20203.658', name:'Nougatine', total: 4}, null), null);
 });
 
 test('zakken blijven de besteleenheid en alleen de totalen worden omgerekend', () => {
@@ -86,13 +82,13 @@ test('zakken blijven de besteleenheid en alleen de totalen worden omgerekend', (
     ['160583', 'Zak luxe afbakbroodjes (5st)', 23, 9, 660],
   ]) {
     const item = {code, name, shop, named, total: shop + named};
-    const estimate = forecastArticle(item, null);
+    const estimate = forecastArticle(item);
     assert.equal(estimate.extra, 100);
     assert.deepEqual(packBreakdown(name, item.total), {pieces: (shop + named) * 5, size: 5, unit: 'zakken'});
     assert.deepEqual(packBreakdown(name, estimate.total), {pieces, size: 5, unit: 'zakken'});
   }
-  assert.equal(forecastArticle({code:'160582', name:'Zak wit/bruin pistolet (5st)', total:14}, null), null);
-  assert.equal(forecastArticle({code:'65300', name:'Petit Four (p.s.)', total:2}, null), null);
+  assert.equal(forecastArticle({code:'160582', name:'Zak wit/bruin pistolet (5st)', total:14}), null);
+  assert.equal(forecastArticle({code:'65300', name:'Petit Four (p.s.)', total:2}), null);
 });
 
 test('vier en vijf per verpakking, zonder persoonsmaten of andere aantallen mee te nemen', () => {
@@ -115,40 +111,35 @@ test('XMAS Petit Gateau houdt 23 en 24 december, stuks en doosjes gescheiden', (
   const loose = {code:'10602.617', name:'Petit Gateau (p.s.) Gesorteerd', shop:51, named:82, total:133};
   const frozen = {code:'10604', name:'Petit Gateau (6st) DIEPVRIES', shop:0, named:1, total:1};
   const box = {code:'10601', name:'Petit Gateau (6st)', shop:0, named:3, total:3};
-  const sales = shopSalesByArticle({
-    date:'2025-12-24',
-    stores:{Ziekerstraat:{505:11}, Heyendaal:{505:8}, Daalseweg:{505:10}, Lent:{505:11}, Wijchen:{505:2}},
-  }, catalog);
-  const rows = withPetitGateauBoxes([loose, frozen, box]);
-  assert.deepEqual(rows, [loose, {...box, name:'XMAS Petit Gateau (doosje van 6)'}, frozen]);
+  const rows = matrixWithShopPlan([loose, frozen, box]);
+  const xmas = rows.find(row=>row.code==='10601');
+  assert.equal(xmas.name, 'XMAS Petit Gateau (doosje van 6)');
   assert.equal(box.name, 'Petit Gateau (6st)');
-  assert.deepEqual(withPetitGateauBoxes(rows), rows);
-  assert.deepEqual(xmasPetitGateau.distribution.map(s=>[s.shop, s.dec23, s.dec24]), [
+  assert.deepEqual(matrixWithShopPlan(rows), rows);
+  const plan = distributionFor('10601');
+  assert.deepEqual(plan.shops.map(s=>[s.shop, s.dec23, s.dec24]), [
     ['Ziekerstraat',4,11], ['Heyendaal',6,8], ['Daalseweg',2,10], ['Lent',12,11],
   ]);
-  assert.equal(xmasPetitGateau.dec23, 24);
-  assert.equal(xmasPetitGateau.dec24, 40);
-  assert.equal(sales.get('10601'), xmasPetitGateau.dec24);
-  assert.equal(forecastArticle(loose, sales), null);
-  assert.equal(forecastArticle(frozen, sales), null);
-  assert.deepEqual(forecastArticle(rows[1], sales), {extra:40, total:43});
-  assert.deepEqual(forecastArticle({...box,shop:5,total:8}, sales), {extra:40,total:48});
+  assert.equal(plan.dec23, 24);
+  assert.equal(plan.dec24, 40);
+  assert.equal(forecastArticle(loose), null);
+  assert.equal(forecastArticle(frozen), null);
+  assert.deepEqual(forecastArticle(xmas), {extra:40, total:43});
+  assert.deepEqual(forecastArticle({...box,shop:5,total:8}), {extra:40,total:48});
+  const empty = matrixWithShopPlan([loose]);
+  assert.equal(empty[1].code,'10601');
+  assert.deepEqual(forecastArticle(empty[1]), {extra:40,total:40});
+  assert.equal(empty.find(r=>r.code==='20831').total,0);
 });
 
-test('XMAS-doosje blijft zichtbaar zonder bestellingen of kassakoppeling', () => {
-  const [box] = withPetitGateauBoxes([]);
-  assert.deepEqual(box, {code:'10601',name:'XMAS Petit Gateau (doosje van 6)',shop:0,named:0,total:0});
-  assert.deepEqual(forecastArticle(box, null), {extra:40, total:40});
-});
-
-test('kerstmaten blijven gescheiden en de vervangende maat krijgt de verkoop maar één keer', () => {
-  const sales = shopSalesByArticle(history, catalog);
-  assert.equal(sales.get('25830.208'), 5);
-  assert.equal(sales.has('25830.209'), false);
-  assert.equal(sales.get('25830.210'), 12);
-  assert.equal(sales.get('20100.686'), 8);
-  assert.equal(sales.get('20100.687'), 3);
-  assert.equal(sales.get('10601'), 10);
-  const bonbons = {code:'70005', name:'Bonbons per 100 gr', shop:1.24, named:2, total:3.24};
-  assert.deepEqual(forecastArticle(bonbons, sales), {extra:2.25, total:5.49});
+test('gluten- en lactosevrij is één totaal zonder slagroomschuim, echte bonnen veranderen niet', () => {
+  const rows = ['10700.949','10700.991','10700.992','10700.993','10704'].map(code=>Object.freeze({code, name:code, shop:2, named:3, total:5}));
+  const display = matrixWithShopPlan(Object.freeze(rows));
+  assert.equal(display.filter(r=>r.code.startsWith('10700')).length,1);
+  assert.equal(display[1],rows[4]);
+  assert.deepEqual(display[0],{code:'10700',name:'Gluten- en lactosevrij gebak',shop:8,named:12,total:20});
+  assert.deepEqual(forecastArticle(display[0]),{extra:13,total:33});
+  assert.deepEqual(distributionFor('10700').shops.map(s=>[s.dec23,s.dec24]),[[2,5],[null,3],[12,2],[13,3]]);
+  assert.deepEqual(matrixWithShopPlan(display),display);
+  assert.equal(matrixWithShopPlan([{...rows[1],name:"Glutenvrij/Lactose-arm gebakje Aardbei"}])[0].name, "Glutenvrij / lactose-arm gebak");
 });
