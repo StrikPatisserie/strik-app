@@ -3,12 +3,22 @@ import { readOperational } from "../../productie/operationalStore.server";
 import catalog from "../../data/strik-articles-2026.json";
 import { matrixKey, type MatrixSnapshot } from "./matrix";
 import {
-  forecastArticle, forecastDelivery, forecastPercent, salesKey, shopSalesByArticle,
+  forecastArticle, forecastDelivery, forecastPercent, packBreakdown, salesKey, shopSalesByArticle,
   withPetitGateauBoxes, xmasPetitGateau, type ShopSales,
 } from "./shopForecast";
 import styles from "./KerstmatrixCard.module.css";
 
 const number = new Intl.NumberFormat("nl-NL", {maximumFractionDigits:3});
+
+function ArticleTotal({ name, amount, minimum = false }: { name: string; amount: number; minimum?: boolean }) {
+  const pack = packBreakdown(name, amount);
+  const prefix = minimum ? "≥ " : "";
+  if (!pack) return <>{prefix}{number.format(amount)}</>;
+  return <>
+    {prefix}{number.format(pack.pieces)} st.
+    <small className={styles.breakdown}>{number.format(amount)} {pack.unit} ×&nbsp;{pack.size}</small>
+  </>;
+}
 
 function PetitGateauDistribution() {
   const { distribution, dec23, dec24 } = xmasPetitGateau;
@@ -91,14 +101,14 @@ export default async function KerstmatrixCard({delivery}: {delivery:string}) {
                 <th scope="row">{item.name} <small>{item.code}</small></th>
                 <td>{number.format(item.shop)}</td>
                 <td>{number.format(item.named)}</td>
-                <td className="font-bold">{number.format(item.total)}</td>
+                <td className="font-bold"><ArticleTotal name={item.name} amount={item.total} /></td>
                 {withForecast && <>
                   <td>
                     {estimate ? number.format(estimate.extra) : "—"}
-                    {estimate?.perShop !== undefined && <small className={styles.perShop}>{estimate.perShop} per winkel</small>}
+                    {estimate?.perShop !== undefined && <small className={styles.breakdown}>{estimate.perShop} per winkel</small>}
                   </td>
                   <td className={estimate ? undefined : styles.minimum}>
-                    {estimate ? number.format(estimate.total) : index === 0 ? "≥ " + number.format(item.total) : "—"}
+                    {index === 0 ? <ArticleTotal name={item.name} amount={estimate?.total ?? item.total} minimum={!estimate} /> : "—"}
                   </td>
                 </>}
               </tr>

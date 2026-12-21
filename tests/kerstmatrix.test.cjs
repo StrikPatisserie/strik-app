@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {parseMatrix} = require('../app/management/kerstmatrix/matrix.ts');
-const {shopSalesByArticle, forecastArticle, withPetitGateauBoxes, xmasPetitGateau} = require('../app/management/kerstmatrix/shopForecast.ts');
+const {shopSalesByArticle, forecastArticle, packBreakdown, withPetitGateauBoxes, xmasPetitGateau} = require('../app/management/kerstmatrix/shopForecast.ts');
 const catalog = require('../app/data/strik-articles-2026.json');
 const cell = (text,x,y,vertical=false) => ({text,x,y,vertical,width:5});
 function page(pageNumber,group,headers,amounts) {
@@ -62,6 +62,9 @@ test('vaste winkelverdeling vervangt de kassaprognose en blijft staan bij nieuwe
     ['20831', 'Bûche Alaska', 25, 15, 85],
     ['10829', 'Kerst Robijn', 38, 50, 238],
     ['10831', 'Tiramisu Dessert (4st)', 31, 25, 131],
+    ['160584', 'Zak afbak croissants (5st)', 38, 25, 138],
+    ['160583', 'Zak luxe afbakbroodjes (5st)', 32, 25, 132],
+    ['65302', 'Petit Four met logo', 29, 0, 29],
     ['10402', 'Feest Parel', 27, 25, 127],
     ['20833.658', 'Nougatine Ster Schuimtaart 6–8p', 25, 15, 85],
     ['20833.660', 'Nougatine Ster Schuimtaart 10–12p', 4, 0, 4],
@@ -75,6 +78,37 @@ test('vaste winkelverdeling vervangt de kassaprognose en blijft staan bij nieuwe
     }
   }
   assert.equal(forecastArticle({code:'20203.658', name:'Nougatine', total: 4}, null), null);
+});
+
+test('zakken blijven de besteleenheid en alleen de totalen worden omgerekend', () => {
+  for (const [code, name, shop, named, pieces] of [
+    ['160584', 'Zak afbak croissants (5st)', 16, 22, 690],
+    ['160583', 'Zak luxe afbakbroodjes (5st)', 23, 9, 660],
+  ]) {
+    const item = {code, name, shop, named, total: shop + named};
+    const estimate = forecastArticle(item, null);
+    assert.equal(estimate.extra, 100);
+    assert.deepEqual(packBreakdown(name, item.total), {pieces: (shop + named) * 5, size: 5, unit: 'zakken'});
+    assert.deepEqual(packBreakdown(name, estimate.total), {pieces, size: 5, unit: 'zakken'});
+  }
+  assert.equal(forecastArticle({code:'160582', name:'Zak wit/bruin pistolet (5st)', total:14}, null), null);
+  assert.equal(forecastArticle({code:'65300', name:'Petit Four (p.s.)', total:2}, null), null);
+});
+
+test('vier en vijf per verpakking, zonder persoonsmaten of andere aantallen mee te nemen', () => {
+  assert.deepEqual(packBreakdown('Tiramisu Dessert (4st)', 50), {pieces:200, size:4, unit:'doosjes'});
+  assert.deepEqual(packBreakdown('Zak Cinnamon Buns (4st)', 1), {pieces:4, size:4, unit:'zak'});
+  assert.deepEqual(packBreakdown('Macaron koker 5st', 2), {pieces:10, size:5, unit:'kokers'});
+  assert.deepEqual(packBreakdown('Picasso bonbons 5 stuks', 1), {pieces:5, size:5, unit:'doosje'});
+  for (const name of ["Amarena's di pasticceria (4 st)", 'Mini gevulde koek per 4', 'Brammetjes 4st.', 'Doosje van 4']) {
+    assert.equal(packBreakdown(name, 3).pieces, 12);
+  }
+  for (const name of ['Cakes klein (5st) vanille Vanille cake', 'Chocolate Chip cookies (per 5)']) {
+    assert.equal(packBreakdown(name, 3).pieces, 15);
+  }
+  for (const name of ['Slagroomtaart 4-6 pers.', 'Petit Creme (15st)', 'Cupcakes (v.a. 25st)', 'Stoer Desem 5 granen 500gr', 'Doosje van 6', 'Per 500gr']) {
+    assert.equal(packBreakdown(name, 10), null);
+  }
 });
 
 test('XMAS Petit Gateau houdt 23 en 24 december, stuks en doosjes gescheiden', () => {

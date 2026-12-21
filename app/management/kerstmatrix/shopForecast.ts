@@ -46,10 +46,27 @@ const fixedPerShop = new Map<string, number>([
   ["20831", 15], // Bûche Alaska
   ["10829", 50], // Kerst Robijn
   ["10831", 25], // Tiramisu, doosjes van vier
+  ["160584", 25], // Afbakcroissants, zakken van vijf
+  ["160583", 25], // Luxe afbakbroodjes, zakken van vijf
+  ["65302", 0], // Petit Four met logo, uitsluitend op bestelling
   ["10402", 25], // Feest Parel
   ["20833.658", 15], // Nougatine Ster Schuimtaart 6–8 personen
   ["20833.660", 0], // 10–12 personen
 ]);
+
+// Bestellingen en prognoses blijven in verkoopeenheden. Reken alleen voor
+// de weergave van de totalen expliciete vier- en vijfverpakkingen om.
+export function packBreakdown(name: string, packs: number) {
+  const match = name.match(/(?:^|[\s(])([45])\s*st(?:uks?)?\b/i)
+    ?? name.match(/\b(?:per|(?:zakje|zak|doosje|doos|koker|verpakking)\s+(?:van|à))\s*([45])(?=\s*(?:\)|$))/i);
+  if (!match || !Number.isSafeInteger(packs) || packs < 0) return null;
+  const size = Number(match[1]);
+  const unit = /\bzak(?:je)?\b/i.test(name) ? (packs === 1 ? "zak" : "zakken")
+    : /\bkoker\b/i.test(name) ? (packs === 1 ? "koker" : "kokers")
+    : /\b(?:doos(?:je)?|tiramisu|bonbons?)\b/i.test(name) ? (packs === 1 ? "doosje" : "doosjes")
+    : "verp.";
+  return { pieces: packs * size, size, unit };
+}
 
 // Gewijzigde subcodes tussen de dagverkoop van 2025 en de verdeelmatrix.
 // Iedere oude maat krijgt één bestemming, ook als de oude maat nog op de lijst staat.

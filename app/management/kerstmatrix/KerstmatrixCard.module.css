@@ -39,11 +39,12 @@
   white-space: nowrap;
 }
 
-.scroll .perShop {
+.scroll .breakdown {
   display: block;
   white-space: normal;
+  font-weight: normal;
   font-size: .625rem;
-  line-height: 1.15;
+  line-height: 1.25;
 }
 
 .scroll tbody tr {
