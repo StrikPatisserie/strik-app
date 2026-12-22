@@ -1,3 +1,5 @@
+export const MAX_CHRISTMAS_LETTER_LENGTH = 100_000;
+
 export type ChristmasLetterStage =
   | "Notities nodig"
   | "Notities compleet"
@@ -234,7 +236,9 @@ function normalizeStage(value: unknown): ChristmasLetterStage | undefined {
 
 function normalizeDraft(value: unknown): ChristmasLetterDraft | null {
   if (!isRecord(value)) return null;
-  const draftText = text(value.text, 12000);
+  // The entire collection is normalized on every save. Never shorten an
+  // existing letter when another employee's record is updated.
+  const draftText = typeof value.text === "string" ? value.text.trim() : "";
   if (!draftText) return null;
 
   return {

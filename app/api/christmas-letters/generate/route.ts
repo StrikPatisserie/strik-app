@@ -14,6 +14,7 @@ import type {
   HistoricalChristmasLetter,
 } from "../../../management/kerstbrieven/christmasLettersTypes";
 import {
+  MAX_CHRISTMAS_LETTER_LENGTH,
   canUseGeneralChristmasTemplate,
   christmasEmployeeProfile,
   findChristmasEmployee,
@@ -265,10 +266,13 @@ export async function POST(request: Request) {
     );
   }
 
-  const draftText = removeDashCharacters(extractOutputText(responseBody)).slice(
-    0,
-    12000
-  );
+  const draftText = removeDashCharacters(extractOutputText(responseBody));
+  if (draftText.length > MAX_CHRISTMAS_LETTER_LENGTH) {
+    return NextResponse.json(
+      { message: "Het AI-concept is te lang. De vorige versie is bewaard." },
+      { status: 502 }
+    );
+  }
   if (!draftText) {
     return NextResponse.json(
       { message: "De AI-schrijver gaf geen brief terug. Probeer het opnieuw." },

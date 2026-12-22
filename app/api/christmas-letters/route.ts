@@ -14,6 +14,7 @@ import {
 import { prepareLetterBatch, confirmLetterBatch } from "../../management/kerstbrieven/christmasLetterBatch";
 import { historicalLettersForEmployee } from "../../lib/historicalChristmasLetters";
 import {
+  MAX_CHRISTMAS_LETTER_LENGTH,
   canUseGeneralChristmasTemplate,
   emptyChristmasLettersState,
   christmasEmployeeProfile,
@@ -555,6 +556,16 @@ export async function POST(request: Request) {
   }
 
   const action = cleanText(body.action, 80);
+  const letterText = typeof body.text === "string" ? body.text.trim() : "";
+  if (
+    (action === "save-draft" || action === "mark-printed" || action === "save-category-template") &&
+    letterText.length > MAX_CHRISTMAS_LETTER_LENGTH
+  ) {
+    return NextResponse.json(
+      { message: `Deze brief is langer dan ${MAX_CHRISTMAS_LETTER_LENGTH.toLocaleString("nl-NL")} tekens. Je tekst is niet opgeslagen.` },
+      { status: 400 }
+    );
+  }
   let nextState: ChristmasLettersState = state;
 
   if (action === "prepare-print-batch" || action === "confirm-print-batch") {
@@ -655,7 +666,7 @@ export async function POST(request: Request) {
     const category = isChristmasLetterCategory(body.category)
       ? body.category
       : null;
-    const templateText = cleanText(body.text, 12000);
+    const templateText = letterText;
     if (
       !Number.isInteger(year) ||
       !category ||
@@ -841,10 +852,7 @@ export async function POST(request: Request) {
     };
   } else if (action === "save-draft" || action === "mark-printed") {
     const employeeId = cleanText(body.employeeId, 180);
-    if (typeof body.text === "string" && body.text.trim().length > 12000) {
-      return NextResponse.json({ message: "Deze brief is langer dan 12.000 tekens. Kort hem in om op te slaan." }, { status: 400 });
-    }
-    const draftText = cleanText(body.text, 12000);
+    const draftText = letterText;
     const year = Number(body.year);
     if (!employeeId || !draftText || !Number.isInteger(year)) {
       return NextResponse.json({ message: "Brief is niet compleet." }, { status: 400 });

@@ -63,10 +63,20 @@ test("correcting a profile preserves personal notes and separates letters for th
   }));
   const firstSave = await (await saveDraft("Eerste versie.", "")).json();
   assert.equal(firstSave.savedDraft.text, "Eerste versie.");
-  const secondSave = await (await saveDraft("Bewerkte versie.", firstSave.savedDraft.updatedAt)).json();
-  assert.equal(secondSave.savedDraft.text, "Bewerkte versie.");
+  const longLetter = "Lieve collega,\n\n" + "Dank je wel! ".repeat(1200) + "\n\nOok de laatste alinea blijft staan. 🎄";
+  const secondSave = await (await saveDraft(longLetter, firstSave.savedDraft.updatedAt)).json();
+  assert.equal(secondSave.savedDraft.text, longLetter);
   assert.equal((await saveDraft("Verouderd tabblad", "")).status, 409);
-  assert.equal((await saveDraft("x".repeat(12001), secondSave.savedDraft.updatedAt)).status, 400);
+  const tooLong = "x".repeat(types.MAX_CHRISTMAS_LETTER_LENGTH + 1);
+  assert.equal((await saveDraft(tooLong, secondSave.savedDraft.updatedAt)).status, 400);
+  const saveTemplate = text => api.POST(new Request(base, {
+    method: "POST",
+    body: JSON.stringify({ action: "save-category-template", year: 2026, category: "hulp-winkel", text }),
+  }));
+  const template = longLetter.padEnd(types.MAX_CHRISTMAS_LETTER_LENGTH, "x");
+  assert.equal((await saveTemplate(template)).status, 200);
+  assert.equal((await saveTemplate(tooLong)).status, 400);
+  assert.equal(state.categoryTemplatesByYear[2026]["hulp-winkel"].text, template);
   const reopened = await (await api.GET(new Request(base + "&draftFor=chocolatier"))).json();
   assert.deepEqual(reopened.draft, secondSave.savedDraft);
   const employee = types.findChristmasEmployee(state, "chocolatier");
@@ -83,6 +93,7 @@ test("correcting a profile preserves personal notes and separates letters for th
   assert.equal((await postGroup("confirm-print-batch", receipts)).status, 200);
   assert.equal((await postGroup("confirm-print-batch", receipts)).status, 409);
   assert.equal(state.draftsByYear[2026][employee.id].printCount, 1);
+  assert.equal(state.draftsByYear[2026][employee.id].text, longLetter);
   const renamed = await (await edit("shop", { name: "Lysanne", location: "Lent" })).json();
   assert.equal(state.knownTamigoEmployees[0].name, "Lysanne Rutten");
   assert.equal(renamed.employees.find((e) => e.id === "shop").location, "Lent");
