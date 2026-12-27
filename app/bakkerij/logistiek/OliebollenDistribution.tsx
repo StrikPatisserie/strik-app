@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { piecesPerCrate, pickupDateLabel, pickupDates } from '../../oliebollenshop/model';
+import { shopCrateLabel, pickupDateLabel, pickupDates } from '../../oliebollenshop/model';
 import type { ShopDistribution } from '../../oliebollenshop/shopDistribution';
 import { PRODUCTS, supplyLabels } from '../../oliebollenshop/business/rounds';
 import { packing, crateText, type Dispatch } from '../../oliebollenshop/business/dispatch';
@@ -15,7 +15,7 @@ function ShopTable({ data }: { data: Day }) {
   const totals = data.products.map((_, i) => data.stores.reduce((n, store) => n + store.lines[i].ordered + store.lines[i].extra, 0));
   return <>
     <div className={styles.legend}>
-      <p>Klantbestellingen inclusief gratis stuks, plus extra winkelvoorraad.</p>
+      <p>Geef het totaal per winkel en soort mee. De klantbestellingen zitten er al in.</p>
       <a href={'/api/bakkerij-logistiek/oliebollen?pdf=1&date='+data.date} className="font-bold underline">Krattenlijst (PDF)</a>
       <label><input type="checkbox" checked={detail} onChange={event => setDetail(event.target.checked)} /> Toon uitsplitsing</label>
     </div>
@@ -40,11 +40,11 @@ function ShopTable({ data }: { data: Day }) {
           <th scope="row">{store.name.replace(/^Strik /, '')}</th>
           {store.lines.map(line => {
             const pieces = line.ordered + line.extra;
-            const crates = piecesPerCrate(line.id) ? packing(line.id, line.ordered).crates + packing(line.id, line.extra).crates : null;
+            const crates = shopCrateLabel(line.id, pieces);
             return <td key={line.id}>
               <strong>{pieces}</strong>
-              {crates !== null && crates > 0 && <small>{crates.toLocaleString('nl-NL')} {crates === 1 || !Number.isInteger(crates) ? 'krat' : 'kratten'}</small>}
-              {detail && <small>{line.ordered} besteld + {line.extra} extra</small>}
+              {crates && pieces > 0 && <small>{crates}</small>}
+              {detail && <small>{line.ordered} besteld · {line.extra} losse verkoop</small>}
             </td>;
           })}
           <td><strong>{store.lines.reduce((n, line) => n + line.ordered + line.extra, 0)}</strong></td>

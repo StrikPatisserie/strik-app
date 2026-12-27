@@ -1,11 +1,11 @@
-import { SHOPS, storeForDate, type Product, type StoreState } from './model';
+import { SHOPS, shopPlanForDate, type Product, type StoreState } from './model';
 
 export function shopDistribution(states: StoreState[], products: Product[], date: string) {
   const productNames = new Map(products.filter(p => p.active).map(p => [p.id, p.name]));
   const shops = SHOPS.map(shop => {
     const state = states.find(s => s.store === shop.id);
     if (!state) throw new Error('Afhaallijst ontbreekt.');
-    const { orders, extra } = storeForDate(state, date);
+    const { orders, extra } = shopPlanForDate(state, date);
     const ordered = new Map<string, number>();
     for (const order of orders) {
       if (order.status === 'cancelled' || order.movedTo) continue;

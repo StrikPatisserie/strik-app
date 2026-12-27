@@ -1,4 +1,4 @@
-import { pickupDates, piecesPerCrate, SHOPS, ShopError, slotsForDate, storeForDate, type Product, type StoreState } from '../model';
+import { fillToHalfCrate, pickupDates, piecesPerCrate, SHOPS, ShopError, slotsForDate, shopPlanForDate, type Product, type StoreState } from '../model';
 import { PICKUP_STARTS } from '../reminders';
 
 type Counts = Record<string, number>;
@@ -34,7 +34,7 @@ export function tripDemand(states: StoreState[], products: Product[], date: stri
   const shops = SHOPS.map(shop => {
     const state = states.find(s => s.store === shop.id);
     if (!state) throw new ShopError('De afhaallijst van ' + shop.name + ' ontbreekt.');
-    const { orders, extra } = storeForDate(state, date);
+    const { orders, extra } = shopPlanForDate(state, date);
     const ordered: Record<string, Counts> = {};
     for (const order of orders) {
       if (order.status === 'cancelled' || order.movedTo) continue;
@@ -67,13 +67,16 @@ export function tripDemand(states: StoreState[], products: Product[], date: stri
 export type TripDemand = ReturnType<typeof tripDemand>;
 export type TripShop = TripDemand['shops'][number];
 
-// Later trips have explicit allocations. Anything left from the daily forecast goes on the first trip.
+// Fill later pickups from the same day's loose stock, never by increasing
+// the shop total. An explicit split (including everything on trip one) wins.
 export function looseStock(shop: TripShop, product: string, demand: TripDemand, book: TripBook) {
   const plan = book.plans.find(p => p.shop === shop.id && p.product === product);
   let unassigned = shop.extra[product] ?? 0;
   const counts: Counts = {};
   for (const { start } of demand.windows.slice(1)) {
-    const qty = Math.min(unassigned, plan?.later[start] ?? 0);
+    const orders = shop.ordered[start]?.[product] ?? 0;
+    const topUp = fillToHalfCrate(product, orders);
+    const qty = plan ? Math.min(unassigned, plan.later[start] ?? 0) : topUp <= unassigned ? topUp : 0;
     counts[start] = qty;
     unassigned -= qty;
   }
@@ -90,9 +93,7 @@ export function tripRows(demand: TripDemand, book: TripBook, product: string, st
     const ordered = shop.ordered[start]?.[product] ?? 0;
     const loose = looseStock(shop, product, demand, book)[start] ?? 0;
     const remaining = Math.max(0, ordered + loose - sent);
-    // The orders are labelled separately. Allocate earlier handoffs to those first.
-    const customerLeft = Math.max(0, ordered - sent);
-    const cratesNeeded = capacity ? Math.ceil(customerLeft / capacity) + Math.ceil((remaining - customerLeft) / capacity) : null;
+    const cratesNeeded = capacity ? Math.ceil(remaining / capacity) : null;
     return { shop, ordered, loose, sent, sentCrates, legacyPieces, remaining, cratesNeeded, last: entries.at(-1) };
   });
 }
@@ -144,6 +145,6 @@ export function applyTripChange(book: TripBook, demand: TripDemand, change: Trip
     throw new ShopError('Verdeel precies de huidige losse dagvoorraad over de ritten.');
   const plans = book.plans.filter(p => p.shop !== shop.id || p.product !== change.product);
   const later = Object.fromEntries(starts.slice(1).filter(s => change.quantities[s] > 0).map(s => [s, change.quantities[s]]));
-  if (Object.keys(later).length) plans.push({ shop: shop.id, product: change.product, later });
+  plans.push({ shop: shop.id, product: change.product, later });
   return { ...next, plans };
 }

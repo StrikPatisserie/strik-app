@@ -1,7 +1,7 @@
 import { dispatchRows, packing } from './business/dispatch';
 import { PRODUCTS, ZERO, sumAmounts, supplyLabels, type Amounts, type Round } from './business/rounds';
 import { shopDistribution } from './shopDistribution';
-import { piecesPerCrate, type Product, type StoreState } from './model';
+import { shopCrateLabel, type Product, type StoreState } from './model';
 
 export const COLUMNS = [
   { id: 'rozijnen', title: 'MET', detail: 'rozijnen' },
@@ -19,15 +19,12 @@ export type CrateRow = {
 };
 export const crateCount = (n: number) => n === 1 ? '1 krat' : n + ' kratten';
 export const totalCrates = (row: CrateRow) => crateCount(COLUMNS.reduce((n, p) => n + row.crates[p.id], 0));
-// A half-full crate takes one physical crate on the van. Show the fill level
-// separately, without changing either the transport count or manual corrections.
-export function stockLabel(id: keyof Amounts, pieces: number) {
-  if (!pieces) return '–';
-  const { full, rest } = packing(id, pieces);
-  const label = pieces + ' st.';
-  if (!rest) return label + ' · ' + crateCount(full);
-  return rest * 2 === piecesPerCrate(id) ? label + ' · ' + (full || '') + '½ krat' : label;
+// Show the fill level per shop and product. For transport a half-full crate
+// still occupies one crate, as do partial crates for business orders.
+export function crateRowLabel(row: CrateRow, id: keyof Amounts) {
+  return row.stock || row.reserved ? shopCrateLabel(id, row.amounts[id]) : crateCount(row.crates[id]);
 }
+export const stockLabel = (pieces: number) => pieces ? pieces + ' st.' : '–';
 function cratesFor(amounts: Amounts) {
   const crates = { ...ZERO };
   for (const { id } of COLUMNS) crates[id] = packing(id, amounts[id]).crates;
@@ -35,7 +32,6 @@ function cratesFor(amounts: Amounts) {
 }
 
 // One source for the email, attachment and day logistics printout.
-// Pack reserved orders separately before adding up crates, even for the same store.
 export function crateOverview(states: StoreState[], products: Product[], date: string, rounds: Round[]) {
   const rows: CrateRow[] = dispatchRows(rounds, date).map(d => ({
     name: d.company,
@@ -49,10 +45,10 @@ export function crateOverview(states: StoreState[], products: Product[], date: s
       if (product) { ordered[product.id] = line.ordered; extra[product.id] = line.extra; }
       else if (line.ordered || line.extra) throw new Error('Controleer de kratinhoud van ' + line.id);
     }
+    const amounts = sumAmounts([ordered, extra]);
     rows.push({
       name: store.name.replace(/^Strik /, ''), detail: '', extras: [],
-      amounts: sumAmounts([ordered, extra]),
-      crates: sumAmounts([cratesFor(ordered), cratesFor(extra)]),
+      amounts, crates: cratesFor(amounts),
       reserved: COLUMNS.some(p => ordered[p.id]) ? ordered : undefined,
       stock: COLUMNS.some(p => extra[p.id]) ? extra : undefined,
     });

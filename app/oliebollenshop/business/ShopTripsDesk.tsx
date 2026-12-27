@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { pickupDateLabel, piecesPerCrate } from '../model';
+import { pickupDateLabel, piecesPerCrate, shopCrateLabel } from '../model';
 import { saveShopTrip } from './shopTripActions';
 import { crateLabel, handoffLabel, looseStock, tripRows, type TripBook, type TripChange, type TripDemand } from './shopTrips';
 import ShopTripHistory from './ShopTripHistory';
@@ -112,7 +112,7 @@ export default function ShopTripsDesk({ year, dates, demand, initial, navigation
           <th scope="col">Al mee voor dit vak</th><th scope="col">Nog mee</th></tr></thead>
         <tbody>{rows.map(row=><tr key={row.shop.id}><th scope="row">{row.shop.name}</th>
           <td>{row.ordered}</td><td>{row.loose}</td><td>{row.sent}{registeredCrates(row.sentCrates,row.legacyPieces)}</td><td><strong>{row.remaining} stuks</strong>
-            {row.cratesNeeded !== null && <small>{crateLabel(row.cratesNeeded)}</small>}</td>
+            {row.cratesNeeded !== null && <small>{shopCrateLabel(product.id, row.remaining)}</small>}</td>
         </tr>)}</tbody>
         <tfoot><tr><th scope="row">Alle winkels</th><td>{totals.ordered}</td><td>{totals.loose}</td>
           <td>{totals.sent}{registeredCrates(totals.sentCrates,totals.legacyPieces)}</td><td><strong>{totals.remaining} stuks</strong>{capacity && <small>{crateLabel(totalCrates)}</small>}</td></tr></tfoot>
@@ -123,7 +123,7 @@ export default function ShopTripsDesk({ year, dates, demand, initial, navigation
           <label>Winkel<select disabled={busy} value={shopId} onChange={e=>{reset();setShop(e.target.value);}}>
             {demand.shops.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
           {capacity ? <>
-            <div className={styles.crateField}><label htmlFor="trip-crates">Kratten deze rit</label>
+            <div className={styles.crateField}><label htmlFor="trip-crates">Kratten deze rit (ook halfvolle)</label>
               <div className={styles.crateStepper}>
                 <button type="button" aria-label="Eén krat minder" disabled={busy || editPlan || !(crateCount > 0)}
                   onClick={()=>setCrateInput(String(Math.max(0, Math.ceil(crateCount) - 1)))}>−</button>
@@ -136,7 +136,7 @@ export default function ShopTripsDesk({ year, dates, demand, initial, navigation
               <input id="trip-pieces" type="number" inputMode="numeric" min={validCrates ? crateCount : 1}
                 max={validCrates ? crateCount * capacity : undefined} step="1" required disabled={busy || editPlan || !validCrates}
                 value={pieces ?? defaultPieces} onChange={e=>{setDraft(String(crateInput)); setRevision(revision ?? book.revision); setPieces(e.target.value); setNotice('');}}/>
-              <small>Maximaal {capacity} per krat. Houd klantbestellingen apart.</small>
+              <small>Maximaal {capacity} per krat. Bestellingen zitten al in het totaal.</small>
             </label>
             <button disabled={busy || editPlan || !validCount} className={styles.primary}>Meegegeven ✓</button>
           </> : <p>Voor dit product is geen kratinhoud ingesteld.</p>}
@@ -155,7 +155,7 @@ export default function ShopTripsDesk({ year, dates, demand, initial, navigation
           <button type="button" disabled={busy} onClick={reset}>Annuleren</button></div>
       </form> : <section className={styles.card}>
         <h2>Losse winkelvoorraad · {selected.shop.name}</h2>
-        <p>{selected.shop.extra[product.id] ?? 0} stuks {product.name.toLowerCase()} voor deze dag. De dagvoorraad staat standaard op de eerste rit.</p>
+        <p>{selected.shop.extra[product.id] ?? 0} stuks {product.name.toLowerCase()} voor deze dag. We vullen de latere ritten waar mogelijk aan tot een halve krat. De rest gaat met de eerste rit mee.</p>
         {(selected.shop.extra[product.id] ?? 0)>0 && <div className={styles.buttons}><button disabled={busy} onClick={()=>{reset();setRevision(book.revision);setEditPlan(true);}}>Verdelen over ritten</button></div>}
       </section>}
     </> : <p className={styles.empty}>Er zijn nog geen producten voor deze dag.</p>}

@@ -166,6 +166,42 @@ export function piecesPerCrate(productId: string) {
   return crateCapacities.get(productId) ?? null;
 }
 
+export function fillToHalfCrate(productId: string, pieces: number) {
+  const capacity = piecesPerCrate(productId);
+  if (!capacity) return 0;
+  const half = capacity / 2;
+  return Math.ceil(pieces / half) * half - pieces;
+}
+
+// Keep the editable forecast independent of the current mix of orders.
+// Only the loose stock absorbs the difference to the next half crate.
+export function shopPlanForDate(state: StoreState, date: string): StoreState {
+  const day = storeForDate(state, date);
+  const extra = { ...day.extra };
+  const ordered = new Map<string, number>();
+  for (const order of day.orders) {
+    if (order.movedTo || order.status === 'cancelled') continue;
+    for (const { productId, quantity } of order.lines) {
+      ordered.set(productId, (ordered.get(productId) ?? 0) + quantity);
+    }
+  }
+  for (const [id, forecast] of Object.entries(day.extra)) {
+    const reserved = ordered.get(id) ?? 0;
+    extra[id] = forecast + fillToHalfCrate(id, reserved + forecast);
+  }
+  return { ...day, extra };
+}
+
+export function shopCrateLabel(productId: string, pieces: number) {
+  const capacity = piecesPerCrate(productId);
+  if (!capacity) return null;
+  const full = Math.floor(pieces / capacity);
+  const rest = pieces % capacity;
+  if (rest === capacity / 2) return (full || '') + '½ krat';
+  const count = Math.ceil(pieces / capacity);
+  return count === 1 ? '1 krat' : count + ' kratten';
+}
+
 export function estimatedReservedCrates(productId: string, reservedPieces: number) {
   const capacity = piecesPerCrate(productId);
   if (!capacity) return null;

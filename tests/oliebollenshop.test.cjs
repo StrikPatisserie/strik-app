@@ -575,14 +575,45 @@ test('winkelritten use the actual shop, date and pickup window, including bonus 
   const demand = t.tripDemand(stores, config().products, date, book);
   assert.deepEqual(Array.from(demand.windows, w=>w.arrival), ['09:00','11:00','13:00']);
   const rows = start => t.tripRows(demand,book,'rozijnen',start).find(r=>r.shop.id==='lent');
-  assert.equal(rows('10:00').remaining,40);
+  assert.equal(rows('10:00').remaining,0);
+  assert.equal(rows('12:00').remaining,30);
+  assert.equal(rows('14:00').remaining,30);
   assert.equal(rows('12:00').ordered,6);
   assert.equal(rows('14:00').ordered,6);
   assert.equal(t.tripRows(demand,book,'rozijnen','12:00')[0].remaining,0);
   const oldYear = t.tripDemand(stores, config().products, '2026-12-31',book);
   assert.deepEqual(Array.from(oldYear.windows,w=>w.arrival),['07:00','09:00','11:00','13:00']);
-  assert.equal(t.tripRows(oldYear,book,'rozijnen','08:00').find(r=>r.shop.id==='lent').remaining,105);
+  assert.equal(t.tripRows(oldYear,book,'rozijnen','08:00').find(r=>r.shop.id==='lent').remaining,120);
   assert.throws(()=>t.tripBookKey(2026,'2026-12-27'),/afhaaldag/);
+});
+
+test('Heyendaal rounds the daily shop total once and keeps the original forecast, exact orders and explicit trip splits', () => {
+  const trips = loader('app/oliebollenshop/business/shopTrips.ts');
+  const date = '2026-12-28', product = 'rozijnen';
+  const stores = m.SHOPS.map(s => m.emptyStore(2026, s.id));
+  const shop = stores.find(s => s.store === 'heyendaal');
+  shop.extraByDate = { [date]: { rozijnen:165 } };
+  const order = (slot, quantity) => ({ pickupDate:date, slot, status:'open', lines:[{productId:product, quantity}] });
+  shop.orders.push(order('10-12',11), order('after12',22));
+  const summary = () => {
+    const state = m.shopPlanForDate(shop, date);
+    const row = m.inventory(state, config().products).find(r=>r.id===product);
+    return [row.ordered, row.extra, row.total, m.shopCrateLabel(product,row.total)];
+  };
+  assert.deepEqual(summary(),[33,177,210,'3½ krat']);
+  const book = trips.emptyTripBook(), demand = trips.tripDemand(stores, config().products, date, book);
+  const loads = b => Array.from(demand.windows, w =>
+    trips.tripRows(demand,b,product,w.start).find(r => r.shop.id===shop.store).remaining);
+  assert.deepEqual(loads(book), [180,30]);
+  const override = trips.applyTripChange(book,demand,{kind:'plan',shop:shop.store,product,quantities:{'10:00':177,'12:00':0}},'Test',at);
+  assert.deepEqual(loads(override), [188,22]);
+  shop.orders.push(order('after12',12));
+  assert.deepEqual(summary(),[45,165,210,'3½ krat']);
+  shop.orders.push(order('10-12',1));
+  assert.deepEqual(summary(),[46,194,240,'4 kratten']);
+  shop.orders.at(-1).status='cancelled';
+  assert.deepEqual(summary(),[45,165,210,'3½ krat']);
+  assert.equal(m.storeForDate(shop,date).extra.rozijnen,165);
 });
 
 test('one daily forecast across trips, partial and extra handoffs, retry and undo do not affect production or B2B', () => {
@@ -592,11 +623,11 @@ test('one daily forecast across trips, partial and extra handoffs, retry and und
   const empty = t.emptyTripBook();
   const demand = t.tripDemand(stores,config().products,'2026-12-31',empty);
   const base = {shop:stores[0].store, product:'naturel'};
-  const plan = {...base,kind:'plan',quantities:{'08:00':40,'10:00':0,'12:00':60,'14:00':0}};
+  const plan = {...base,kind:'plan',quantities:{'08:00':60,'10:00':0,'12:00':60,'14:00':0}};
   const apply = (book,cmd) => t.applyTripChange(book,demand,cmd,'Bakker',at);
   let book = apply(empty,plan);
   const dayTotal = () => demand.windows.reduce((sum,w)=>sum+t.tripRows(demand,book,'naturel',w.start)[0].loose,0);
-  assert.equal(dayTotal(),100);
+  assert.equal(dayTotal(),120);
   assert.throws(()=>apply(book,{...plan,quantities:{...plan.quantities,'08:00':50}}),/precies/);
   const legacy = {...base,id:randomUUID(),start:'12:00',quantity:24,by:'Bakker',at};
   book = {...book, handoffs:[legacy]};
@@ -611,8 +642,8 @@ test('one daily forecast across trips, partial and extra handoffs, retry and und
   assert.equal(row().legacyPieces,24);
   assert.equal(row().remaining,0);
   assert.equal(row().cratesNeeded,0);
-  assert.equal(t.tripRows(demand,book,'naturel','08:00')[0].remaining,40);
-  assert.equal(dayTotal(),100);
+  assert.equal(t.tripRows(demand,book,'naturel','08:00')[0].remaining,60);
+  assert.equal(dayTotal(),120);
   book = apply(book,{...base,kind:'undo',id:second.id});
   assert.equal(row().sent,24);
   assert.equal(row().remaining,36);
@@ -704,7 +735,7 @@ test('edit, remove and restore an earlier trip by ID and recalculate both shops 
   assert.throws(()=>apply({...undo,kind:'restore'}),/niet verwijderd/);
   assert.equal(book.handoffs[1].id,second.id);
 });
-test('winkelritten count partial crates separately and register actual quantities even after edits',()=>{
+test('winkelritten combine stock and reservations and register actual quantities even after edits',()=>{
   const t=loader('app/oliebollenshop/business/shopTrips.ts');
   const stores=m.SHOPS.map(s=>m.emptyStore(2026,s.id));
   const shop=stores[0].store;
@@ -712,12 +743,13 @@ test('winkelritten count partial crates separately and register actual quantitie
   stores[0].orders.push({pickupDate:'2026-12-28',slot:'10-12',status:'open',lines:[{productId:'naturel',quantity:6}]});
   const empty=t.emptyTripBook(), demand=t.tripDemand(stores,config().products,'2026-12-28',empty);
   const row=book=>t.tripRows(demand,book,'naturel','10:00')[0];
-  assert.equal(row(empty).cratesNeeded,2);
+  assert.equal(row(empty).cratesNeeded,1);
+  assert.equal(row(empty).remaining,30);
   const cmd={id:randomUUID(),kind:'dispatch',shop,product:'naturel',start:'10:00',crates:2,pieces:26};
   const book=t.applyTripChange(empty,demand,cmd,'Test',at);
-  assert.equal(row(book).sent,26);assert.equal(row(book).remaining,0);
+  assert.equal(row(book).sent,26);assert.equal(row(book).remaining,4);
   const revised=t.applyTripChange(book,demand,{...cmd,kind:'edit',pieces:25},'Test',at);
-  assert.equal(row(revised).remaining,1);
+  assert.equal(row(revised).remaining,5);
   for(const pieces of [0,1,1.1,121]) assert.throws(()=>t.applyTripChange(empty,demand,{...cmd,pieces},'Test',at),/werkelijke/);
 });
 

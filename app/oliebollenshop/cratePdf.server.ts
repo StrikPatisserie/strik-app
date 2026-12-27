@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { PDFDocument, StandardFonts, rgb, type PDFPage } from 'pdf-lib';
 import { localDate, pickupDateLabel, piecesPerCrate, type Product, type StoreState } from './model';
 import type { Round } from './business/rounds';
-import { crateOverview, crateCount, stockLabel, totalCrates, COLUMNS, type CrateRow } from './crateOverview';
+import { crateOverview, crateRowLabel, stockLabel, totalCrates, COLUMNS, type CrateRow } from './crateOverview';
 
 const ink = rgb(.10, .12, .10), grey = rgb(.29, .30, .29), sage = rgb(195/255,211/255,188/255);
 const left = 32, right = 563, width = right - left, height = 842;
@@ -87,7 +87,7 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
     info.forEach((s,i) => text(s,left,sub+14+i*13,10.5,true));
     COLUMNS.forEach(({id},i) => {
       text(String(row.amounts[id]),centers[i],base+1,19,true,'center');
-      text(crateCount(row.crates[id]),centers[i],base+17,11.5,false,'center',grey);
+      text(crateRowLabel(row,id) ?? '–',centers[i],base+17,11.5,false,'center',grey);
     });
     let extraY = base + content + 1;
     const reserved = row.reserved;
@@ -99,7 +99,7 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
     const stock = row.stock;
     if (stock) {
       text('Losse verkoop',left,extraY,10.5);
-      COLUMNS.forEach(({id},i) => text(stockLabel(id,stock[id]),centers[i],extraY,10.5,false,'center'));
+      COLUMNS.forEach(({id},i) => text(stockLabel(stock[id]),centers[i],extraY,10.5,false,'center'));
       extraY += 18;
     }
     extras.forEach((s,i) => text(s,left,extraY+i*15,11,true));
@@ -108,8 +108,8 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
   doc.getPages().forEach((p,i) => {
     page=p;
     rule(756);
-    text('Zet klantbestellingen apart met de winkelnaam en KLANTBESTELD op de krat.',left,777,11,true);
-    text('Klantbestellingen zitten al in het totaal. Een halfvolle krat telt voor vervoer als één krat.',left,794,10,false,'left',grey);
+    text('Schrijf de winkelnaam op de kratten. De winkel houdt de bestelde stuks apart.',left,777,11,true);
+    text('Klantbestellingen zijn inbegrepen. Het aantal kratten voor vervoer geldt bij één rit per winkel.',left,794,10,false,'left',grey);
     text('STRIK PATISSERIE',left,816,9,true,'left',grey);
     text((i+1)+' / '+doc.getPageCount(),right,816,9,true,'right',grey);
   });

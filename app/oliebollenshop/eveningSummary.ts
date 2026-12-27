@@ -1,6 +1,6 @@
 import type { Round } from './business/rounds';
 import { localDate, pickupDateLabel, pickupDates, type Product, type StoreState } from './model';
-import { COLUMNS, crateCount, crateOverview, stockLabel, totalCrates, type CrateRow } from './crateOverview';
+import { COLUMNS, crateRowLabel, crateOverview, stockLabel, totalCrates, type CrateRow } from './crateOverview';
 
 export function eveningPickupDate(now: Date) {
   const day = localDate(now);
@@ -20,14 +20,14 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
     const border = row === total ? '2px solid #342e29' : '1px solid #c3d3bc';
     const cell = 'vertical-align:top;padding:10px 2px 6px;border-top:' + border;
     const counts = COLUMNS.map(({ id }) =>
-      `<td align="center" style="${cell}"><strong style="font-size:19px">${row.amounts[id]}</strong><br><span style="${small}">${crateCount(row.crates[id])}</span></td>`
+      `<td align="center" style="${cell}"><strong style="font-size:19px">${row.amounts[id]}</strong><br><span style="${small}">${crateRowLabel(row,id) ?? '–'}</span></td>`
     ).join('');
     const reserved = row.reserved;
     const split = reserved ? `<tr><td style="${small};padding-bottom:8px">Waarvan klantbesteld</td>${COLUMNS.map(({ id }) =>
       `<td align="center" style="${small};padding-bottom:8px">${reserved[id]} st.</td>`).join('')}</tr>` : '';
     const stock = row.stock;
     const loose = stock ? `<tr><td style="${small};padding-bottom:8px">Losse verkoop</td>${COLUMNS.map(({ id }) =>
-      `<td align="center" style="${small};padding-bottom:8px">${stockLabel(id, stock[id])}</td>`).join('')}</tr>` : '';
+      `<td align="center" style="${small};padding-bottom:8px">${stockLabel(stock[id])}</td>`).join('')}</tr>` : '';
     const supplies = row.extras.length ? `<tr><td colspan="4" style="padding:0 2px 10px"><b>Ook meegeven</b> · ${row.extras.join(' · ')}</td></tr>` : '';
     return `<tr><th scope="row" align="left" style="${cell};overflow-wrap:anywhere">${escape(row.name)}<br><span style="${small}">${totalCrates(row)}${row.detail ? '<br>' + escape(row.detail) : ''}</span></th>${counts}</tr>${split}${loose}${supplies}`;
   };
@@ -37,13 +37,13 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
       ${test ? '<p><strong>TEST · Voorlopige aantallen. Gebruik voor het inpakken de definitieve avondmail.</strong></p>' : ''}
       <h2 style="margin:0 0 12px;font-size:23px">Oliebollen voor ${dateLabel}</h2>
       <p>Hoi allemaal,</p>
-      <p><strong>Print de pdf in de bijlage</strong> en gebruik die bij het verdelen. Zet de klantbestellingen per winkel apart. Schrijf de winkelnaam en <strong>KLANTBESTELD</strong> op de kratten en geef ze mee met de juiste winkelrit.</p>
+      <p><strong>Print de pdf in de bijlage</strong> en geef per winkel en per soort het vetgedrukte totaal mee. Schrijf de winkelnaam op de kratten. De winkel houdt de bestelde stuks apart.</p>
       <p>In totaal gaan er <strong>${total.amounts.rozijnen} oliebollen met rozijnen, ${total.amounts.naturel} zonder rozijnen en ${total.amounts.appelbeignet} appelbeignets</strong> mee. De klantbestellingen zitten al in de winkeltotalen.</p>
       <table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;table-layout:fixed;font-family:Arial,sans-serif">
         <thead><tr><th width="34%" align="left">Bestemming</th>${COLUMNS.map(p => `<th width="22%" align="center" style="font-size:15px;padding:8px 0">${p.title}</th>`).join('')}</tr></thead>
         <tbody>${rows.map(render).join('')}${render(total)}</tbody>
       </table>
-      <p style="${small}">Per krat passen er 60 oliebollen of 90 appelbeignets. Een halfvolle krat telt voor vervoer als één krat.</p>
+      <p style="${small}">Per krat passen er 60 oliebollen of 90 appelbeignets. Een halfvolle krat telt voor vervoer als één krat. De krattentotalen gelden bij één rit per winkel.</p>
       <p style="${small}">Stand van ${pickupDateLabel(localDate(capturedAt))} om ${clock} uur</p>
     </div></body></html>`,
   };
