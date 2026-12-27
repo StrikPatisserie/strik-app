@@ -38,6 +38,7 @@ function Actions({ date }: { date: string }) {
 function ShopTable({ data }: { data: Day }) {
   const { columns, rows, totals, total } = oliebollenDayTable(data);
   return <div className={styles.scroll}>
+    {data.checks?.map((message,i) => <p role="status" key={i} className={styles.message}>Controleer · {message}</p>)}
     <table aria-label="Oliebollen per klant in stuks">
       <thead><tr>
         <th scope="col">Klant</th>

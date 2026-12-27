@@ -283,7 +283,8 @@ test('the plus inserts an empty round directly after the chosen round of the sam
 test('Gennep goes first without Bake-it, exactly once with the same bon, and survives a saved draft',()=>{
  const model=load('app/oliebollenshop/model.ts',{'../lettershop/shops':{LETTERSHOP_SHOPS:[]}});
  const business=load('app/oliebollenshop/business/rounds.ts',{'../model':model});
- const {dispatchRows,mergeDispatch,packing}=load('app/oliebollenshop/business/dispatch.ts',{'../model':model,'./rounds':business});
+ const bonRules=load('app/oliebollenshop/business/bon.ts',{'./rounds':business});
+ const {dispatchRows,mergeDispatch,packing}=load('app/oliebollenshop/business/dispatch.ts',{'../model':model,'./rounds':business,'./bon':bonRules});
  const date='2026-12-28', plan={date,isFuture:true};
  const company='Ah Gennep',amounts={naturel:400,rozijnen:500,appelbeignet:400};
  const input={date,company,before:'09:00',round:1,amounts,supplies:{bags:0,sugar:0,sticks:1}};

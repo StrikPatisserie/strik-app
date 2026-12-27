@@ -2,8 +2,9 @@ import type { ShopDistribution } from '../../oliebollenshop/shopDistribution';
 import type { Dispatch } from '../../oliebollenshop/business/dispatch';
 import { supplyLabels } from '../../oliebollenshop/business/rounds';
 import { COLUMNS } from '../../oliebollenshop/crateOverview';
+import type { LogisticsOrders } from '../../oliebollenshop/business/bon';
 
-export type DistributionDay = ShopDistribution & { deliveries: Dispatch[] };
+export type DistributionDay = ShopDistribution & { deliveries: Dispatch[] } & Partial<LogisticsOrders>;
 
 export function oliebollenDayTable(data: DistributionDay) {
   // Use the print order throughout, even if a product is absent in the shops.
@@ -30,7 +31,14 @@ export function oliebollenDayTable(data: DistributionDay) {
       extras: [], missingAddress: false, quantities: ids.map(id => pieces.get(id) ?? 0),
     };
   });
-  const rows = [...customers, ...shops];
+  const receipts = (data.bonOrders ?? []).map(bon => {
+    const pieces = new Map(Object.entries(bon.amounts));
+    return {
+      id: bon.id, name: bon.company + ' · ' + bon.detail, round: null,
+      extras: supplyLabels(bon.supplies), missingAddress: false, quantities: ids.map(id => pieces.get(id) ?? 0),
+    };
+  });
+  const rows = [...customers, ...receipts, ...shops];
   const totals = ids.map((_, i) => rows.reduce((sum, row) => sum + row.quantities[i], 0));
   return { columns: [...columns.values()], rows, totals, total: totals.reduce((sum, n) => sum + n, 0) };
 }

@@ -25,10 +25,21 @@ function state(store = 'lent', patch = {}) {
   Object.assign(s.orders[0], patch); return s;
 }
 class StoreError extends Error { constructor(status) { super('Storage unavailable'); this.status = status; } }
+function logistics(options={}) {
+  return {
+    getLogisticsBatchForDate: async date => ({ date, status:'definitief', receipts:[], ...options.batch }),
+    readLogisticsReceiptOverridesState: async strict => {
+      assert.equal(strict,true);
+      if (options.correctionsFail) throw Error('Onbereikbaar');
+      return { overrides: options.overrides ?? [] };
+    },
+  };
+}
 function harness(initial = [state()], options = {}) {
   const data = new Map(initial.map(s => [`oliebollen:orders:2026:${s.store}`, structuredClone(s)]));
   const calls = [], receipts = new Map(); let delivered = 0, collisions = 0;
   const stubs = {
+    '../lib/bakeryLogisticsStorage': logistics(options),
     '../lib/supabase/admin': { createAdminClient: () => { throw Error('Must use mocked storage'); } },
     '../productie/documents.server': { ProductionStoreError: StoreError },
     '../productie/operationalStore.server': {
@@ -220,6 +231,7 @@ test('logistics distribution requires logistics access, accepts only pickup date
   let states = m.SHOPS.map(shop => m.emptyStore(2026, shop.id));
   let reads = 0;
   const { GET } = loader('app/api/bakkerij-logistiek/oliebollen/route.ts', {
+    '../lib/bakeryLogisticsStorage': logistics(),
     '../../../lib/auth/session': { getCurrentProfile: async () => profile },
     '../../../productie/operationalStore.server': {readOperational:async(_k,empty)=>empty},
     '../../../oliebollenshop/server': {
@@ -602,4 +614,112 @@ test('AH Gennep reports only delivered packages and waits for an outstanding pac
   const report=dayReport(date,[round]);
   assert.match(report.html,/1 doos oliebolzakken · 1 zak losse poedersuiker · 1 doos poedersuikerzakjes/);
   assert.doesNotMatch(report.html,/5 dozen/);
+});
+
+function bon(n, customer, lines, changes = {}) {
+  return { id:String(n), receiptNumber:String(n), customer, tags:['bezorgen'], fulfillment:'bezorgen',
+    lines:lines.map(([articleNumber,quantity,description=''])=>({articleNumber,quantity:String(quantity),description})),
+    address:'Straat 1', deliveryAddress:'Straat 1', ...changes };
+}
+
+test('the final logistics receipts reach both PDFs, the email and day start with identical piece totals, without new stops', async()=>{
+  const date='2026-12-28', now=new Date('2026-12-27T20:00:00Z');
+  const stores=m.SHOPS.map(s=>m.emptyStore(2026,s.id));
+  const b=loader('app/oliebollenshop/business/rounds.ts');
+  const book=b.changeBook(b.emptyBook(),2026,{kind:'confirmed',rows:[{company:'AH Gennep',date,round:1,before:'09:00',
+    amounts:{naturel:400,rozijnen:500,appelbeignet:400},supplies:{sticks:1,bags:0,sugar:0}}]},'Test',date);
+  const external=bon(101,'RU & <test>',[['909002','60,00','Oliebollen gevuld'],['90401',10],['909004',2],
+    ['90405',21],['90407',1],['4050',2],['90409',3],['90100',44,'Slagroomtaart']]);
+  const options={evening:true,batch:{receipts:[
+    bon(100,'Albert Heijn Gennep',[['90400',500],['909003',400],['909201',400],['90408',1]]),
+    external,structuredClone(external),
+    bon(102,'Ander adres',[['','6','Oliebollen naturel'],['',5,'Oliebollen gevuld'],['',1,'Oliebollen gemixt (10st)'],['',2,'Appelbeignets']]),
+    bon(103,'Winkel Lent',[['90400',500]]), bon(104,'Intern',[['90402',3]],{tags:['intern']}),
+    bon(105,'Verwijderd',[['90402',7]]),
+  ]},overrides:[{id:date+':105',date,removed:true},{id:date+':102',date,fulfillment:'afhalen',pickupLocation:'Heyendaalseweg'}]};
+  const h=harness(stores,options);
+  h.data.set(b.bookKey(2026),book);
+  assert.equal(await h.api.sendEveningSummary(now),'sent');
+  const {html,oliebollenPdf,verdeelvellenPdf}=h.calls[0];
+  const table=readTable(html);
+  assert.equal(table.filter(([name])=>name.includes('Gennep')).length,1);
+  assert.deepEqual(table[3],['RU &amp; &lt;test&gt; Bon 101','70 2 kratten','20 1 krat','21 1 krat']);
+  assert.match(table[4][0],/1 doos oliebolzakken · 3 zakken losse poedersuiker · 2 dozen poedersuikerzakjes/);
+  assert.deepEqual(table[5],['Ander adres Bon 102 · Afhalen Heyendaal','10 1 krat','11 1 krat','2 1 krat']);
+  assert.deepEqual(table.at(-1),['Dagtotaal 28 kratten','580 12 kratten','431 9 kratten','423 7 kratten']);
+  assert.doesNotMatch(html,/Straat 1|Verwijderd|<test>|Controleer ·/);
+  const readPdf=pdf=>require('pdf-lib').PDFDocument.load(Buffer.from(pdf,'base64'));
+  assert.equal((await readPdf(oliebollenPdf)).getPageCount(),1);
+  assert.equal((await readPdf(verdeelvellenPdf)).getPageCount(),7);
+  const {GET}=loader('app/api/bakkerij-logistiek/oliebollen/route.ts',{
+    '../lib/bakeryLogisticsStorage':logistics(options),
+    '../../../lib/auth/session':{getCurrentProfile:async()=>({active:true,role:'logistiek'})},
+    '../../../productie/operationalStore.server':{readOperational:async()=>book},
+    '../../../oliebollenshop/server':{readConfig:async()=>config,readStoreSnapshot:async()=>stores},
+  });
+  const result=await GET(new Request('https://example.test/?date='+date));
+  const day=await result.json();
+  assert.equal(day.deliveries.length,1,'Bake-it receipts remain existing stops');
+  assert.equal(day.bonOrders.length,2);
+  const overview=loader('app/bakkerij/logistiek/oliebollenDayTable.ts').oliebollenDayTable(day);
+  assert.deepEqual(Array.from(overview.totals),[580,431,423]);
+  assert.equal(overview.total,1434);
+});
+
+test('one-to-one matches preserve separate receipts, shop bonuses and closed rounds',async()=>{
+  const date='2026-12-28', stores=[state('lent',{pickupDate:date})];
+  const lent={fulfillment:'afhalen',pickupLocation:'Lent',tags:['afhalen']};
+  const items=[['90400',5],['90401',5],['90405',4]];
+  const receipts=[
+    bon(1,'Testklant <test>',items,lent),bon(2,'Testklant <test>',items,lent),
+    bon(3,'Testklant <test>',items,{...lent,pickupLocation:'Daalseweg'}),
+    bon(4,'Externe klant',[['90405',15],['90408',1]]),bon(5,'Externe klant',[['90405',15]]),
+    bon(6,'Al bezorgd',[['90405',15]]),bon(7,'Ander bedrijf',[['90405',15]]),
+  ];
+  const amounts={naturel:0,rozijnen:0,appelbeignet:15};
+  const rounds=[{date,round:1,company:'Externe klant',confirmed:amounts},
+    {date,round:2,company:'Al bezorgd',confirmed:amounts,receipt:{amounts}},
+    {date:'2026-12-29',round:1,company:'Ander bedrijf',confirmed:amounts}];
+  const {packingOrders}=loader('app/oliebollenshop/logistics.server.ts',{'../lib/bakeryLogisticsStorage':logistics({batch:{receipts}})});
+  const result=await packingOrders(date,stores,rounds);
+  assert.deepEqual(Array.from(result.bonOrders,r=>r.id),['bon:2','bon:3','bon:5','bon:7']);
+  assert.equal(result.rounds[0].confirmedSupplies.sticks,1);
+  assert.equal(rounds[0].confirmedSupplies,undefined,'never change source orders');
+  assert.equal(stores[0].orders[0].lines.find(l=>l.productId==='rozijnen').quantity,6);
+});
+
+test('ambiguous receipt lines get a check, never a guessed quantity, and failed reads are retried',async()=>{
+  const now=new Date('2026-12-27T20:00:00Z');
+  const receipts=[bon(710,'Nieuwe klant',[['','2,5','Oliebollen gevuld'],['',14,'Oliebol'],['90401','1.250,00'],['90403',6,'Oliebollen voucher Coef (10st)']])];
+  const h=harness([],{evening:true,batch:{receipts}});
+  assert.equal(await h.api.sendEveningSummary(now),'sent');
+  assert.match(h.calls[0].html,/Bon 710 · Nieuwe klant · 2,5 × Oliebollen gevuld niet meegeteld/);
+  assert.match(h.calls[0].html,/14 × Oliebol niet meegeteld/);
+  assert.match(h.calls[0].html,/0 oliebollen met rozijnen, 1250 zonder rozijnen/);
+  assert.doesNotMatch(h.calls[0].html,/voucher/i);
+  for(const batch of [{status:'prognose',receipts},{date:'2026-12-29',receipts}]) {
+    const wrong=harness([],{evening:true,batch});
+    await wrong.api.sendEveningSummary(now);
+    assert.doesNotMatch(wrong.calls[0].html,/Nieuwe klant/);
+    assert.match(wrong.calls[0].html,/definitieve dagbonnen ontbreken/);
+  }
+  const fail=harness([],{evening:true,correctionsFail:true});
+  await assert.rejects(fail.api.sendEveningSummary(now));
+  assert.equal(fail.calls.length,0);
+  assert(!fail.data.has('oliebollen:avondoverzicht:2026-12-28'));
+});
+
+test('different counts for a known customer stay visible as two loads with a warning',async()=>{
+  const date='2026-12-28';
+  const receipts=[bon(723,'Albert Heijn Malden',[['90400',90]]),bon(724,'Eigen bon',[['90402',3]])];
+  const rounds=[{date,round:1,company:'AH Malden',confirmed:{naturel:0,rozijnen:60,appelbeignet:0}}];
+  const {packingOrders}=loader('app/oliebollenshop/logistics.server.ts',{'../lib/bakeryLogisticsStorage':logistics({batch:{receipts}})});
+  const result=await packingOrders(date,[],rounds);
+  assert.equal(result.checks.length,1);
+  assert.match(result.checks[0],/Bon 723.*Beide bestellingen zijn meegeteld/);
+  assert.equal(result.bonOrders.length,2);
+  assert.equal(result.bonOrders[0].amounts.rozijnen,90);
+  assert.equal(result.rounds[0].confirmed.rozijnen,60);
+  assert.equal(result.bonOrders[1].amounts.naturel,15);
+  assert.equal(result.bonOrders[1].amounts.rozijnen,15);
 });

@@ -1,6 +1,7 @@
 import type { LogisticsReceipt } from '../../bakkerij/logistiek/logisticsTypes';
 import { piecesPerCrate } from '../model';
-import { PRODUCTS, SUPPLIES, NO_SUPPLIES, hasLoad, planned, plannedSupplies, supplyLabels, type Amounts, type Round } from './rounds';
+import { bonLoad, customerKey, sameLoad } from './bon';
+import { PRODUCTS, SUPPLIES, hasLoad, planned, plannedSupplies, supplyLabels, type Amounts, type Round } from './rounds';
 
 export function packing(id: string, count: number) {
   const size = piecesPerCrate(id);
@@ -37,25 +38,7 @@ export function loadLabel(amounts: Amounts) {
 
 function matchesOrder(bon: LogisticsReceipt, row: Dispatch) {
   if (bon.fulfillment === 'afhalen' || bon.tags.includes('intern') || bon.tags.includes('winkel')) return false;
-  const same = row.company.toLowerCase() === bon.customer.trim().toLowerCase() || (isGennep(row.company) && isGennep(bon.customer));
-  if (!same) return false;
-  const quantities = { naturel: 0, rozijnen: 0, appelbeignet: 0 };
-  const supplies = { ...NO_SUPPLIES };
-  for (const line of bon.lines) {
-    const n = Number(line.quantity.replace(',', '.'));
-    if (/oliebol(?:len)?\s*zak|\b90407\b/i.test(line.description)) supplies.bags += n;
-    else if (/poedersuiker\s*(?:sticks|zakjes)|\b90408\b/i.test(line.description)) supplies.sticks += n;
-    else if (/poedersuiker|\b90409\b/i.test(line.description)) supplies.sugar += n;
-    else if (/appel\s*beignet/i.test(line.description)) quantities.appelbeignet += n;
-    else if (/oliebol/i.test(line.description)) {
-      if (/naturel|zonder/i.test(line.description)) quantities.naturel += n;
-      else if (/rozijn|krent|\bmet\b/i.test(line.description)) quantities.rozijnen += n;
-    }
-  }
-  if (!PRODUCTS.some(p => row.amounts[p.id])) {
-    return PRODUCTS.every(p => !quantities[p.id]) && SUPPLIES.every(p => supplies[p.id] === row.supplies[p.id]);
-  }
-  return PRODUCTS.every(p => quantities[p.id] === row.amounts[p.id]);
+  return customerKey(row.company) === customerKey(bon.customer) && sameLoad(row, bonLoad(bon));
 }
 
 // One receipt per delivery. Match an existing Bake-it bon only once and only

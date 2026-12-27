@@ -8,6 +8,7 @@ import { canAccessLogistiek, isWinkelIpadAccount } from '../../../lib/auth/acces
 import { beforePickupCutoff, pickupDates } from '../../../oliebollenshop/model';
 import { readConfig, readStoreSnapshot } from '../../../oliebollenshop/server';
 import { shopDistribution } from '../../../oliebollenshop/shopDistribution';
+import { packingOrders } from '../../../oliebollenshop/logistics.server';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -26,14 +27,16 @@ export async function GET(request: Request) {
   }
   try {
     const [states, config, book] = await Promise.all([readStoreSnapshot(year), readConfig(year), readOperational(bookKey(year), emptyBook())]);
+    const orders = await packingOrders(date, states, book.rounds);
     if (format === '1' || format === 'verdeelvellen') {
       const now = new Date();
       const render = format === '1' ? createCratePdf : createDistributionPdf;
       const name = format === '1' ? 'Krattenlijst' : 'Verdeelvellen';
-      const pdf = await render(states, config.products, date, book.rounds, now, beforePickupCutoff(date, now));
+      const pdf = await render(states, config.products, date, orders.rounds, now, beforePickupCutoff(date, now), orders);
       return new Response(new Uint8Array(pdf), { headers: {...headers, 'Content-Type':'application/pdf', 'Content-Disposition':'attachment; filename="'+name+'-'+date+'.pdf"'} });
     }
-    return Response.json({ ...shopDistribution(states, config.products, date), deliveries: dispatchRows(book.rounds,date) }, { headers });
+    return Response.json({ ...shopDistribution(states, config.products, date),
+      deliveries: dispatchRows(orders.rounds,date), bonOrders: orders.bonOrders, checks: orders.checks }, { headers });
   } catch {
     return Response.json({ message: 'De winkelverdeling kon niet worden opgehaald.' }, { status: 503, headers });
   }

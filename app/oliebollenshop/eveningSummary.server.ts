@@ -7,6 +7,7 @@ import { readOperational, saveOperational } from '../productie/operationalStore.
 import { bookKey, emptyBook } from './business/rounds';
 import { pickupDates, ShopError } from './model';
 import { eveningMail, eveningPickupDate } from './eveningSummary';
+import { packingOrders } from './logistics.server';
 import { readConfig, readStoreSnapshot, sendShopMail, type ShopMail } from './server';
 
 type SummaryJob = ShopMail & { recipient?:string; id: string; revision: number; status: 'pending' | 'sent' | 'failed' | 'uncertain' };
@@ -30,10 +31,11 @@ async function sendSummary(date: string, now: Date, key: string, test: boolean) 
   return deliverSnapshot(key, 'info@strik-patisserie.nl', 'INTERNAL_CONFIRMATION', async () => {
     const year = Number(date.slice(0, 4));
     const [states, config, business] = await Promise.all([readStoreSnapshot(year), readConfig(year), readOperational(bookKey(year), emptyBook())]);
-    const args = [states, config.products, date, business.rounds, now, test] as const;
+    const orders = await packingOrders(date, states, business.rounds);
+    const args = [states, config.products, date, orders.rounds, now, test, orders] as const;
     const [overview, sheets] = await Promise.all([createCratePdf(...args), createDistributionPdf(...args)]);
     return {
-      ...eveningMail(states, config.products, date, now, business.rounds, test),
+      ...eveningMail(states, config.products, date, now, orders.rounds, test, orders),
       oliebollenPdf: overview.toString('base64'), verdeelvellenPdf: sheets.toString('base64'),
     };
   });

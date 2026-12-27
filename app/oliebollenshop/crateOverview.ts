@@ -1,4 +1,5 @@
 import { dispatchRows, packing } from './business/dispatch';
+import type { BonOrder } from './business/bon';
 import { PRODUCTS, ZERO, sumAmounts, supplyLabels, type Amounts, type Round } from './business/rounds';
 import { shopDistribution } from './shopDistribution';
 import { shopCrateLabel, type Product, type StoreState } from './model';
@@ -33,12 +34,16 @@ function cratesFor(amounts: Amounts) {
 }
 
 // One source for the email, attachment and day logistics printout.
-export function crateOverview(states: StoreState[], products: Product[], date: string, rounds: Round[]) {
+export function crateOverview(states: StoreState[], products: Product[], date: string, rounds: Round[], bonOrders: BonOrder[] = []) {
   const rows: CrateRow[] = dispatchRows(rounds, date).map(d => ({
     kind: 'customer', name: d.company,
     detail: ['Ronde ' + d.round, d.before && 'vóór ' + d.before, !d.confirmed && 'prognose', !d.address && 'adres ontbreekt'].filter(Boolean).join(' · '),
     amounts: d.amounts, crates: cratesFor(d.amounts), extras: supplyLabels(d.supplies),
   }));
+  for (const bon of bonOrders) {
+    rows.push({ kind: 'customer', name: bon.company, detail: bon.detail,
+      amounts: bon.amounts, crates: cratesFor(bon.amounts), extras: supplyLabels(bon.supplies) });
+  }
   for (const store of shopDistribution(states, products, date).stores) {
     const ordered = { ...ZERO }, extra = { ...ZERO };
     for (const line of store.lines) {

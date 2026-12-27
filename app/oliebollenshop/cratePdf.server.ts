@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { localDate, pickupDateLabel, piecesPerCrate, type Product, type StoreState } from './model';
 import type { Round } from './business/rounds';
+import type { LogisticsOrders } from './business/bon';
 import { crateOverview, crateRowLabel, stockLabel, totalCrates, COLUMNS, type CrateRow } from './crateOverview';
 import { destinationIcon, packingIcons } from './packingIcons.server';
 
@@ -14,8 +15,8 @@ const suppliesOffset = 140, supplyLeading = 14;
 const clean = (s: string) => s.normalize('NFC').replace(/[^\x20-\x7e\xa0-\xff–—’]/g,' ').trim();
 
 export async function createCratePdf(states: StoreState[], products: Product[], date: string, rounds: Round[],
-  now: Date, test = false) {
-  const { rows, total } = crateOverview(states, products, date, rounds);
+  now: Date, test = false, logistics?: LogisticsOrders) {
+  const { rows, total } = crateOverview(states, products, date, rounds, logistics?.bonOrders);
   const doc = await PDFDocument.create();
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const normal = await doc.embedFont(StandardFonts.Helvetica);
@@ -144,6 +145,13 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
     }
     if (barHeight) drawSupplies(extras, extraY-7, barHeight, supplySize);
     y += h + pad;
+  }
+  for (const message of logistics?.checks ?? []) {
+    for (const line of wrap('Controleer · ' + message, width, 11, true)) {
+      if (y + 18 > bottom) { page = doc.addPage(); header(); y = top; }
+      text(line,left,y+14,11,true);
+      y += 18;
+    }
   }
   doc.getPages().forEach((p,i) => {
     page=p;

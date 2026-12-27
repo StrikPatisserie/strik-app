@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { PDFDocument, PageSizes, StandardFonts, rgb, type PDFPage } from 'pdf-lib';
 import { crateText } from './business/dispatch';
 import type { Round } from './business/rounds';
+import type { LogisticsOrders } from './business/bon';
 import { COLUMNS, crateOverview, crateRowLabel, type CrateRow } from './crateOverview';
 import { localDate, pickupDateLabel, piecesPerCrate, type Product, type StoreState } from './model';
 import { destinationIcon, packingIcons } from './packingIcons.server';
@@ -26,8 +27,8 @@ function byDestination(rows: CrateRow[]) {
 }
 
 export async function createDistributionPdf(states: StoreState[], products: Product[], date: string,
-  rounds: Round[], now: Date, test = false) {
-  const { rows } = crateOverview(states, products, date, rounds);
+  rounds: Round[], now: Date, test = false, logistics?: LogisticsOrders) {
+  const { rows } = crateOverview(states, products, date, rounds, logistics?.bonOrders);
   const doc = await PDFDocument.create();
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const normal = await doc.embedFont(StandardFonts.Helvetica);

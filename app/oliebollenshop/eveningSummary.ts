@@ -1,4 +1,5 @@
 import type { Round } from './business/rounds';
+import type { LogisticsOrders } from './business/bon';
 import { localDate, pickupDateLabel, pickupDates, type Product, type StoreState } from './model';
 import { COLUMNS, crateRowLabel, crateOverview, stockLabel, totalCrates, type CrateRow } from './crateOverview';
 
@@ -10,8 +11,8 @@ export function eveningPickupDate(now: Date) {
   return pickupDates(2026).includes(tomorrow) ? tomorrow : null;
 }
 
-export function eveningMail(states: StoreState[], products: Product[], date: string, capturedAt: Date, rounds: Round[] = [], test = false) {
-  const { rows, total } = crateOverview(states, products, date, rounds);
+export function eveningMail(states: StoreState[], products: Product[], date: string, capturedAt: Date, rounds: Round[] = [], test = false, logistics?: LogisticsOrders) {
+  const { rows, total } = crateOverview(states, products, date, rounds, logistics?.bonOrders);
   const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const dateLabel = pickupDateLabel(date);
   const clock = new Intl.DateTimeFormat('nl-NL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' }).format(capturedAt);
@@ -43,6 +44,7 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
       ${test ? '<p><strong>TEST · Voorlopige aantallen. Gebruik voor het inpakken de definitieve avondmail.</strong></p>' : ''}
       <h2 style="margin:0 0 12px;font-size:23px">Oliebollen voor ${dateLabel}</h2>
       <p>Hoi allemaal,</p>
+      ${logistics?.checks.map(message => '<p><strong>Controleer · ' + escape(message) + '</strong></p>').join('') ?? ''}
       <p><strong>Print beide pdf’s enkelzijdig.</strong> Bewaar de krattenlijst als totaaloverzicht. Leg bij de kratten van elke winkel of zakelijke klant het eigen verdeelvel.</p>
       <p>In totaal gaan er <strong>${total.amounts.rozijnen} oliebollen met rozijnen, ${total.amounts.naturel} zonder rozijnen en ${total.amounts.appelbeignet} appelbeignets</strong> mee.</p>
       <table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;table-layout:fixed;font-family:Arial,sans-serif">
