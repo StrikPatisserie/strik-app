@@ -19,6 +19,17 @@ function routeInput() {
   ] } };
 }
 const { render } = load(dashboard, {}, {}, 'exports.render = createBusRoutePrintHtml;');
+test('the route sheet prints the complete oliebollen load once below the delivery address', () => {
+  const input = routeInput();
+  const load = 'Oliebollen · ronde 1 · 21 kratten · 400 naturel · 500 met rozijnen · 400 appelbeignets · 1 doos poedersuikerzakjes';
+  input.routeGroup.routes[0].stops[0] = {
+    ...stop('AH Gennep','receipt:olie'), badges:['oliebollen'],learningTarget:'Wilhelminaplein 4, 6591 GX Gennep',
+    detail:'vóór 09:00 · Wilhelminaplein 4, 6591 GX Gennep · ' + load,
+  };
+  const html = render(input);
+  assert(html.includes('<p><b>' + load + '</b></p>'));
+  assert.equal(html.match(/1 doos poedersuikerzakjes/g)?.length,1);
+});
 test('an initial, loading, failed or importing batch never enables route printing', () => {
   const { getRoutePrintBlockedReason } = load('app/bakkerij/logistiek/routePrintWindow.ts');
   for (const state of ['idle', 'loading', 'error']) assert(getRoutePrintBlockedReason(state, false));

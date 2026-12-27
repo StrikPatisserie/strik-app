@@ -97,20 +97,26 @@ test('reset invalidates queued concepts and waits for in-flight writes before de
 });
 
 // Execute the actual client save function with a controlled network and setters.
-function saveHarness() {
+function saveHarness(pendingOliebollen=false) {
  const file='app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',source=fs.readFileSync(file,'utf8');
  const ast=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);let node;
  function visit(n){if(ts.isFunctionDeclaration(n)&&n.name?.text==='saveRouteDraft')node=n;ts.forEachChild(n,visit);}visit(ast);
  const code=ts.transpileModule(source.slice(node.pos,node.end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  const calls=[],changes=[],requests=[],dateRef={current:{selectedDate:'2026-11-04'}},pending={current:''};
  const context={batchLoadState:'ready',activeBusinessData:{available:true},loadProfile:{deliveryReceipts:1,deliveryStops:1,largeReceipts:0,pastryUnits:0,criticalReceipts:0},selectedPlan:{date:'2026-11-04'},dateStateRef:dateRef,pendingRouteDateRef:pending,routeSaveQueueRef:{current:createRouteSaveQueue()},excludedRouteStopSourceIds:[],automaticRouteRounds:automatic,
- serializeRouteRounds:dashboard.serialize,routeRoundsForPersistence:routes=>routes,getUploadTime:()=> '09:00',
+ pendingOliebollen,serializeRouteRounds:dashboard.serialize,routeRoundsForPersistence:routes=>routes,getUploadTime:()=> '09:00',
  fetch:async(url,options)=>{const gate=deferred();requests.push({url,payload:JSON.parse(options.body),gate});return gate.promise;},
  setRouteSaveState:value=>calls.push(['state',value]),setRouteSaveMessage:value=>calls.push(['message',value]),setRouteDraft:value=>changes.push(value),setRouteLearning:value=>calls.push(['learning',value]),setRouteHasUnsavedChanges:value=>calls.push(['dirty',value]),};
  vm.runInNewContext(code+'\nthis.save=saveRouteDraft;',context);
  const respond=(index,ok=true)=>{const request=requests[index];request.gate.resolve({ok,json:async()=>({ok,routeDraft:{date:request.payload.date,routes:request.payload.routes,excludedSourceIds:request.payload.excludedSourceIds},message:'Netwerkfout'})});};
  return{save:context.save,requests,calls,changes,dateRef,pending,respond};
 }
+test('no incomplete route is saved while the oliebollen stops are loading',async()=>{
+ const h=saveHarness(true);
+ assert.equal(await h.save(automatic,false),false);
+ assert.equal(h.requests.length,0);
+ assert(h.calls.some(([type,message])=>type==='message' && message.includes('oliebollenleveringen')));
+});
 test('client ignores an old response while the newest manual move is still saving',async()=>{
  const h=saveHarness();const first=h.save(automatic,false);await Promise.resolve();
  const latestRoutes=[round('bus-B-1',[lent,arend])];const last=h.save(latestRoutes,false);
@@ -280,7 +286,7 @@ test('Gennep goes first without Bake-it, exactly once with the same bon, and sur
  const {dispatchRows,mergeDispatch,packing}=load('app/oliebollenshop/business/dispatch.ts',{'../model':model,'./rounds':business});
  const date='2026-12-28', plan={date,isFuture:true};
  const company='Ah Gennep',amounts={naturel:400,rozijnen:500,appelbeignet:400};
- const input={date,company,before:'09:00',round:1,amounts};
+ const input={date,company,before:'09:00',round:1,amounts,supplies:{bags:0,sugar:0,sticks:1}};
  const book=business.changeBook(business.emptyBook(),2026,{kind:'confirmed',rows:[input]},'Test',date);
  const rows=dispatchRows(book.rounds,date);
  assert.equal(rows.length,1);
@@ -288,7 +294,7 @@ test('Gennep goes first without Bake-it, exactly once with the same bon, and sur
  assert.equal(dispatchRows([{...book.rounds[0],receipt:{amounts}}],date).length,0);
  assert.deepEqual(plain(packing('appelbeignet',400)),{full:4,rest:40,crates:5});
  const bon=mergeDispatch([],rows)[0];
- const imported={...bon,id:'bakeit',time:'',customer:'Albert Heijn Gennep',tags:['bezorgen'],oliebollenLoad:undefined};
+ const imported={...bon,lines:bon.lines.slice(0,3),id:'bakeit',time:'',customer:'Albert Heijn Gennep',tags:['bezorgen'],oliebollenLoad:undefined};
  assert.equal(mergeDispatch([imported],[...rows,...rows]).length,2);
  const draft={date,routes:dashboard.serialize(dashboard.plan(plan,[],profile,null)),excludedSourceIds:[]};
  for(const existing of [[],[imported]]){
@@ -301,7 +307,9 @@ test('Gennep goes first without Bake-it, exactly once with the same bon, and sur
    assert.match(route.departure,/07:30/);
    const stop=route.stops[0],print=dashboard.print(stop);
    assert.match(print.time,/vóór 09:00/);
-   assert.match(print.detail,/Wilhelminaplein 4.*21 kratten.*400 naturel.*500 met rozijnen.*400 appelbeignets/);
+   assert.match(print.detail,/Wilhelminaplein 4/);
+   assert.match(print.load,/21 kratten.*400 naturel.*500 met rozijnen.*400 appelbeignets.*1 doos poedersuikerzakjes/);
+   assert.equal(stop.detail.match(/1 doos poedersuikerzakjes/g)?.length,1);
   }
  }
 });

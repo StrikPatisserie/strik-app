@@ -5,7 +5,7 @@ import { COLUMNS, crateCount, crateOverview, stockLabel, totalCrates, type Crate
 export function eveningPickupDate(now: Date) {
   const day = localDate(now);
   // Use the same pickup calendar as checkout. Amsterdam is UTC+1 in December.
-  if (!day.startsWith('2026-12-') || now < new Date(day + 'T20:05:00+01:00')) return null;
+  if (!day.startsWith('2026-12-') || now < new Date(day + 'T21:00:00+01:00')) return null;
   const tomorrow = localDate(new Date(now.getTime() + 86400000));
   return pickupDates(2026).includes(tomorrow) ? tomorrow : null;
 }

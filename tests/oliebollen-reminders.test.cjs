@@ -117,15 +117,16 @@ function readTable(html) {
 test('evening email uses the following pickup day, across both channels, with physical units and zero shops', async () => {
   const overview = loader('app/oliebollenshop/eveningSummary.ts');
   const cron = JSON.parse(fs.readFileSync('vercel.json')).crons.find(c=>c.path==='/api/oliebollenshop/avondoverzicht');
-  assert.equal(cron.schedule, '5,15,25,35,45,55 19-22 27-30 12 *');
+  assert.equal(cron.schedule, '*/10 20-22 27-30 12 *');
   for (const day of [27,28,29,30]) {
-    assert.equal(overview.eveningPickupDate(new Date('2026-12-'+day+'T19:04:59Z')), null);
-    assert.equal(overview.eveningPickupDate(new Date('2026-12-'+day+'T19:05:00Z')), '2026-12-'+(day+1));
+    assert.equal(overview.eveningPickupDate(new Date('2026-12-'+day+'T19:05:00Z')), null);
+    assert.equal(overview.eveningPickupDate(new Date('2026-12-'+day+'T19:59:59Z')), null);
+    assert.equal(overview.eveningPickupDate(new Date('2026-12-'+day+'T20:00:00Z')), '2026-12-'+(day+1));
   }
   for (const d of ['2026-12-26','2026-12-31','2027-12-27']) {
-    assert.equal(overview.eveningPickupDate(new Date(d+'T19:05:00Z')), null);
+    assert.equal(overview.eveningPickupDate(new Date(d+'T20:00:00Z')), null);
   }
-  const pickupDate='2026-12-29', now=new Date('2026-12-28T19:05:00Z');
+  const pickupDate='2026-12-29', now=new Date('2026-12-28T20:00:00Z');
   const lent = state('lent', { pickupDate });
   lent.extra = { naturel:300 }; lent.extraByDate = { [pickupDate]:{naturel:500} };
   for (const patch of [{source:'winkel',pickupDate}, {status:'cancelled',pickupDate}, {movedTo:'daalseweg',pickupDate}, {pickupDate:'2026-12-30'}]) lent.orders.push(state('lent',patch).orders[0]);
@@ -206,7 +207,7 @@ test('logistics distribution requires logistics access, accepts only pickup date
 });
 
 test('no evening mail with incomplete data; lost response is retried using the original snapshot', async () => {
-  const now=new Date('2026-12-30T19:05:00Z');
+  const now=new Date('2026-12-30T20:00:00Z');
   const broken=harness([state()],{evening:true,snapshotFails:true});
   await assert.rejects(broken.api.sendEveningSummary(now)); assert.equal(broken.calls.length,0);
   const old=state(); delete old.orders[0].pickupDate;
@@ -367,8 +368,8 @@ test('27 December test is clearly marked and never freezes, sends or consumes th
   assert.match(h.calls[0].html,/Voorlopige aantallen/);
   assert.equal(h.data.has('oliebollen:avondoverzicht:'+pickupDate),false);
   h.order().lines[0].quantity+=2;
-  assert.equal(await h.api.sendEveningSummary(new Date('2026-12-27T19:04:59Z')), 'skipped');
-  for(const time of ['19:05','19:15','22:55']) assert.equal(await h.api.sendEveningSummary(new Date('2026-12-27T'+time+':00Z')), 'sent');
+  assert.equal(await h.api.sendEveningSummary(new Date('2026-12-27T19:59:59Z')), 'skipped');
+  for(const time of ['20:00','20:10','22:50']) assert.equal(await h.api.sendEveningSummary(new Date('2026-12-27T'+time+':00Z')), 'sent');
   assert.equal(h.delivered,2);
   const msg=h.calls[1];
   assert.notEqual(msg.id,h.calls[0].id);
@@ -438,7 +439,7 @@ test('the day report runs after 20:10 Amsterdam time behind the cron authorizati
 });
 test('both the overview and the PDF are in the same frozen job, missing attachment confirmation is flagged',async()=>{
  const h=harness([state()],{evening:true,transport:()=>Response.json({sent:true})});
- const now=new Date('2026-12-27T19:05:00Z');
+ const now=new Date('2026-12-27T20:00:00Z');
  assert.equal(await h.api.sendEveningSummary(now),'uncertain');
  assert.equal(await h.api.sendEveningSummary(now),'uncertain');
  assert.equal(h.calls.length,1);
@@ -458,7 +459,7 @@ test('one packing table with reserved pieces included, partial crates kept separ
   const rows=[{company:'AH Gennep',date,round:1,before:'09:00',amounts,supplies:{bags:2,sugar:1,sticks:3}},
     {company:'AH Malden',date,round:2,amounts:b.ZERO,supplies:{bags:1,sugar:0,sticks:0}}];
   h.data.set(b.bookKey(2026),b.changeBook(b.emptyBook(),2026,{kind:'confirmed',rows},'Test',date));
-  await h.api.sendEveningSummary(new Date('2026-12-27T19:05:00Z'));
+  await h.api.sendEveningSummary(new Date('2026-12-27T20:00:00Z'));
   const html=h.calls[0].html, table=readTable(html);
   assert.deepEqual(table[1],['AH Gennep 21 kratten Ronde 1 · vóór 09:00','500 9 kratten','400 7 kratten','400 5 kratten']);
   assert.match(table[2][0],/2 dozen oliebolzakken · 1 zak losse poedersuiker · 3 dozen poedersuikerzakjes/);
@@ -477,7 +478,7 @@ test('half crates of loose shop stock stay separate from exact preorders and who
   const date='2026-12-28', s=state('lent',{pickupDate:date});
   s.extraByDate = {[date]:{naturel:120,rozijnen:210,appelbeignet:45}};
   const h=harness([s],{evening:true});
-  await h.api.sendEveningSummary(new Date('2026-12-27T19:05:00Z'));
+  await h.api.sendEveningSummary(new Date('2026-12-27T20:00:00Z'));
   const table=readTable(h.calls[0].html);
   const i=table.findIndex(([title])=>title.startsWith('Lent '));
   assert.deepEqual(table[i],['Lent 10 kratten','216 5 kratten','125 3 kratten','49 2 kratten']);

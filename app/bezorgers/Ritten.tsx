@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element */
 import {useEffect,useRef,useState} from 'react';
 import {strikIcons} from '../StrikUI';
+import {oliebollenLoadFromDetail} from '../bakkerij/logistiek/roadRouting';
 import {assignedDriverName,assignmentGroups,previousRound,scheduledRound} from './rondes';
 import {dateOf,depotReturn,duration,runStatus,schedule,shops,stopInfo,timeOf} from './ritmodel.mjs';
 import type {Action,Counts,Stop} from './types';
@@ -105,6 +106,7 @@ export default function Ritten({day,planner,actor,name,previewRound}:Props){
   <article className={styles.depot}><strong>Vertrek · Bakkerij Malden</strong><p>{shops.basis.address}</p><p>{run.state.start?'Vertrokken '+timeOf(run.state.start):prev?'Na terugkomst van ronde 1':'Gepland '+timeOf(run.plannedStart)}</p></article>
   {schedule(run,data?.stats||{},now).map((s:Stop & {eta:number;travel:number|null;plannedTravel:number;source:string;service:number|null},i:number)=><article className={styles.balance} key={s.id}>
    <div className={styles.stopHeading}><strong>{s.done?'✓':i+1+'.'} {stopInfo(s).name}</strong>{stopInfo(s).address&&crateButton(s)}</div><p>{stopInfo(s).address}</p>
+   {oliebollenLoadFromDetail(s.custom?.note) && <p className={styles.note}>{oliebollenLoadFromDetail(s.custom?.note)}</p>}
    <p>{s.done?'Vertrokken '+timeOf(s.done):s.arr?'Aangekomen '+timeOf(s.arr):'Verwacht '+timeOf(s.eta)}{s.done&&s.arr?' · aankomst '+timeOf(s.arr):''}{s.travel!=null?' · reistijd '+duration(s.travel):' · '+s.plannedTravel+' min rijden'+(s.source==='Schatting'?' (schatting)':'')}</p>
    {s.changed&&<span className={styles.tag}>{s.changed}</span>}{s.note&&<p>{s.noticeId?'Melding bij aankomst · ':''}{s.note}</p>}
    </article>)}

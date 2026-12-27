@@ -6,7 +6,7 @@ import { mergeBusinessRouteReceipts } from "../../lib/businessRouteReceipts";
 import { isBusinessReceiptForValue, type BusinessValueExclusion } from "../../lib/businessReceiptValue";
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import {isMaartenskliniekCustomer,maartenskliniekLocation,roadLegMinutes,roadStopAddress,renameRoadPoint,routeFingerprint,DEPOT_ID,NEW_STOP_ID,type AddressLocation,type RoadRoute,type SmartStopInsertion} from "./roadRouting";
+import {isMaartenskliniekCustomer,maartenskliniekLocation,oliebollenLoadFromDetail,roadLegMinutes,roadStopAddress,renameRoadPoint,routeFingerprint,DEPOT_ID,NEW_STOP_ID,type AddressLocation,type RoadRoute,type SmartStopInsertion} from "./roadRouting";
 import { useRoadRouteTimes } from "./useRoadRouteTimes";
 const AddRouteStopDialog=dynamic(()=>import("./AddRouteStopDialog"));
 import { createRouteSaveQueue } from "./routeSaveQueue";
@@ -5046,6 +5046,7 @@ function createBusRoutePrintHtml(input: {
                         : ""
                     }
                     <p>${escapeHtml(detailParts.detail || "Adres controleren")}</p>
+                    ${detailParts.load ? `<p><b>${escapeHtml(detailParts.load)}</b></p>` : ""}
                     ${isAcquisitionStop && /t\.a\.v\.\s*(.+)$/i.test(stop.detail)
                       ? `<p><b>Afgeven bij:</b> ${escapeHtml(stop.detail.match(/t\.a\.v\.\s*(.+)$/i)![1])}</p>`
                       : ""}
@@ -8156,7 +8157,8 @@ function routePrintTimeParts(stop: RouteStop) {
 
   return {
     time: firstPartLooksLikeTime ? firstPart : "",
-    detail: [routeStopAddressLabel(stop), oliebollenStopLoad(stop)].filter(Boolean).join(" · "),
+    detail: routeStopAddressLabel(stop),
+    load: oliebollenLoadFromDetail(stop.detail),
   };
 }
 
@@ -9920,6 +9922,8 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
     [dateState, fileSnapshot, activeImportedBatch]
   );
   const monthDay = selectedPlan.date.slice(5);
+  const needsOliebollen = monthDay >= "12-28" && (selectedPlan.date.startsWith("2026-") || monthDay === "12-31");
+  const pendingOliebollen = needsOliebollen && (!activeOlie || activeOlie.failed);
   const baseReceiptSummaries = useMemo(
     () => {
       const current = deliveries?.length && !activeImportedBatch?.receipts.length ? [] : buildReceiptSummaries(selectedPlan, activeImportedBatch);
@@ -10450,7 +10454,7 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
     excludedSourceIds = excludedRouteStopSourceIds
   ) {
     const date = selectedPlan.date;
-    if (date.slice(5) >= "12-28" && (date.startsWith("2026-") || date.endsWith("-12-31")) && (!activeOlie || activeOlie.failed)) {
+    if (pendingOliebollen) {
       setRouteSaveState("error");
       setRouteSaveMessage("Haal eerst de oliebollenleveringen op zodat alle stops op de route staan.");
       return false;
@@ -11897,7 +11901,8 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
               onRoutesReset={resetRouteDraft}
               onRoutesSave={saveCurrentRouteDraft}
               routeCanSave={routeCanSave}
-              routePrintBlockedReason={getRoutePrintBlockedReason(batchLoadState, isImporting, loadedBatchDate === selectedPlan.date)}
+              routePrintBlockedReason={getRoutePrintBlockedReason(batchLoadState, isImporting, loadedBatchDate === selectedPlan.date) ||
+                (pendingOliebollen ? (activeOlie?.failed ? "Haal de oliebollenleveringen opnieuw op voor de volledige route." : "Oliebollenleveringen ophalen…") : "")}
               routeRounds={routeRounds}
               roadTimingMessage={roadTimingMessage}
               routeSaveMessage={routeSaveMessage}
@@ -12685,11 +12690,6 @@ function routeGroupDisplayTitle(vehicle: string) {
   return vehicle;
 }
 
-function oliebollenStopLoad(stop: RouteStop) {
-  const idx = stop.detail.indexOf(" · Oliebollen · ");
-  return idx < 0 ? "" : stop.detail.slice(idx+3);
-}
-
 function routeStopAddressLabel(stop: RouteStop) {
   return roadStopAddress(stop) || "Adres controleren";
 }
@@ -13231,7 +13231,7 @@ function RoutesPanel({
                             <span className="mt-0.5 block truncate text-[0.72rem] font-normal leading-tight tracking-normal text-[#6b645b]">
                               {routeStopAddressLabel(stop)}
                             </span>
-                            {oliebollenStopLoad(stop) && <span className="block text-xs font-bold">{oliebollenStopLoad(stop)}</span>}
+                            {oliebollenLoadFromDetail(stop.detail) && <span className="block text-xs font-bold">{oliebollenLoadFromDetail(stop.detail)}</span>}
                             {stopTiming && (
                               <span className="mt-0.5 block text-[0.59rem] font-bold leading-tight tracking-normal text-[#527057]">
                                 <span className="flex flex-wrap items-center gap-1">
