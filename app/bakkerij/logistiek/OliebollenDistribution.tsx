@@ -1,60 +1,67 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { shopCrateLabel, pickupDateLabel, pickupDates } from '../../oliebollenshop/model';
-import type { ShopDistribution } from '../../oliebollenshop/shopDistribution';
-import { PRODUCTS, supplyLabels } from '../../oliebollenshop/business/rounds';
-import { packing, crateText, type Dispatch } from '../../oliebollenshop/business/dispatch';
-import { SupplyNotice } from './SupplyNotice';
+import { pickupDates } from '../../oliebollenshop/model';
+import type { Dispatch } from '../../oliebollenshop/business/dispatch';
+import { oliebollenDayTable, type DistributionDay as Day } from './oliebollenDayTable';
 import styles from './OliebollenDistribution.module.css';
 
-type Day = ShopDistribution & { deliveries: Dispatch[] };
 export type DispatchState = { date: string; deliveries: Dispatch[]; failed: boolean };
 type Publish = React.Dispatch<React.SetStateAction<DispatchState | null>>;
+const numbers = new Intl.NumberFormat('nl-NL');
+const businessUrl = (date: string) => '/feestdagen/oud-en-nieuw/b2b?jaar='+date.slice(0,4)+'&van=dagstart&dag='+date;
+
+function Actions({ date }: { date: string }) {
+  return <details className={styles.actions}
+    onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+    }}
+    onKeyDown={event => {
+      if (event.key === 'Escape') {
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector('summary')?.focus();
+      }
+    }}>
+    <summary aria-label="Meer opties voor oliebollen" title="Printen en afvinken">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+        <circle cx="4" cy="10" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="16" cy="10" r="1.7"/>
+      </svg>
+    </summary>
+    <div>
+      <a href={'/api/bakkerij-logistiek/oliebollen?pdf=1&date='+date}>Krattenlijst (PDF)</a>
+      <a href={'/api/bakkerij-logistiek/oliebollen?pdf=verdeelvellen&date='+date}>Verdeelvellen (PDF)</a>
+      <a href={businessUrl(date)}>Levering afvinken</a>
+    </div>
+  </details>;
+}
+
 function ShopTable({ data }: { data: Day }) {
-  const [detail, setDetail] = useState(false);
-  const totals = data.products.map((_, i) => data.stores.reduce((n, store) => n + store.lines[i].ordered + store.lines[i].extra, 0));
-  return <>
-    <div className={styles.legend}>
-      <p>Geef het totaal per winkel en soort mee. De klantbestellingen zitten er al in.</p>
-      <a href={'/api/bakkerij-logistiek/oliebollen?pdf=1&date='+data.date} className="font-bold underline">Krattenlijst (PDF)</a>
-      <a href={'/api/bakkerij-logistiek/oliebollen?pdf=verdeelvellen&date='+data.date} className="font-bold underline">Verdeelvellen (PDF)</a>
-      <label><input type="checkbox" checked={detail} onChange={event => setDetail(event.target.checked)} /> Toon uitsplitsing</label>
-    </div>
-    {data.deliveries.length > 0 && <div className={styles.scroll}>
-      <table>
-        <caption>Zakelijke bezorgingen · <a className="underline" href={'/feestdagen/oud-en-nieuw/b2b?jaar='+data.date.slice(0,4)+'&van=dagstart&dag='+data.date}>Levering afvinken</a></caption>
-        <thead><tr><th scope="col">Bezorgadres</th>{PRODUCTS.map(p=><th key={p.id} scope="col">{p.name}</th>)}<th scope="col">Kratten</th></tr></thead>
-        <tbody>{data.deliveries.map(d=><tr key={d.id}>
-          <th scope="row">{d.company} · Ronde {d.round}{d.before && ' · vóór '+d.before} · {d.confirmed?'Bevestigd':'Prognose'}
-            <SupplyNotice labels={supplyLabels(d.supplies)} />
-            <div>{d.address || <span role="alert">Vul het adres in bij B2B. Deze stop staat nog niet in de route.</span>}</div></th>
-          {PRODUCTS.map(({id})=><td key={id}><strong>{d.amounts[id]}</strong><small className={d.amounts[id] ? styles.crates : undefined}>{crateText(id,d.amounts[id])}</small></td>)}
-          <td><strong className={styles.crates}>{PRODUCTS.reduce((n,p)=>n+packing(p.id,d.amounts[p.id]).crates,0)}</strong></td>
-        </tr>)}</tbody>
-      </table>
-    </div>}
-    <div className={styles.scroll}>
-      <table>
-        <caption>Te bezorgen in stuks op {pickupDateLabel(data.date, false)}</caption>
-        <thead><tr><th scope="col">Winkel</th>{data.products.map(p => <th scope="col" key={p.id}>{p.name}</th>)}<th scope="col">Totaal</th></tr></thead>
-        <tbody>{data.stores.map(store => <tr key={store.id}>
-          <th scope="row">{store.name.replace(/^Strik /, '')}</th>
-          {store.lines.map(line => {
-            const pieces = line.ordered + line.extra;
-            const crates = shopCrateLabel(line.id, pieces);
-            return <td key={line.id}>
-              <strong>{pieces}</strong>
-              {crates && pieces > 0 && <small className={styles.crates}>{crates}</small>}
-              {detail && <small>{line.ordered} besteld · {line.extra} losse verkoop</small>}
-            </td>;
-          })}
-          <td><strong>{store.lines.reduce((n, line) => n + line.ordered + line.extra, 0)}</strong></td>
-        </tr>)}</tbody>
-        <tfoot><tr><th scope="row">Totaal</th>{totals.map((n, i) => <td key={data.products[i].id}>{n}</td>)}<td>{totals.reduce((a,b) => a+b, 0)}</td></tr></tfoot>
-      </table>
-    </div>
-  </>;
+  const { columns, rows, totals, total } = oliebollenDayTable(data);
+  return <div className={styles.scroll}>
+    <table aria-label="Oliebollen per klant in stuks">
+      <thead><tr>
+        <th scope="col">Klant</th>
+        {columns.map((label,i) => <th scope="col" key={i}>{label}</th>)}
+      </tr></thead>
+      <tbody>{rows.map(row => <tr key={row.id}>
+        <th scope="row">
+          <div className={styles.customer}>
+            <span>{row.name}{row.round !== null && ' · ronde '+row.round}</span>
+            {row.extras.length > 0 && <span className={styles.extra}>
+              <b aria-hidden="true">!</b>{row.extras.join(' · ')}
+            </span>}
+            {row.missingAddress && <a className={styles.warning} href={businessUrl(data.date)}
+              title="Deze levering staat zonder adres niet in de route">Adres ontbreekt</a>}
+          </div>
+        </th>
+        {row.quantities.map((n,i) => <td key={i}>{numbers.format(n)}</td>)}
+      </tr>)}</tbody>
+      <tfoot><tr>
+        <th scope="row">Dagtotaal <span>{numbers.format(total)} st.</span></th>
+        {totals.map((n,i) => <td key={i}>{numbers.format(n)}</td>)}
+      </tr></tfoot>
+    </table>
+  </div>;
 }
 
 function DayDistribution({ date, publish }: { date: string; publish: Publish }) {
@@ -90,7 +97,7 @@ function DayDistribution({ date, publish }: { date: string; publish: Publish }) 
     return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
   }, [date, retry, publish]);
   if (failed) return <p className={styles.message} role="alert">Controleer de route. De oliebollenleveringen konden niet worden opgehaald. <button onClick={() => setRetry(n => n+1)}>Opnieuw ophalen</button></p>;
-  if (!data) return <p className={styles.message} role="status">Winkelverdeling ophalen…</p>;
+  if (!data) return <p className={styles.message} role="status">Bestellingen ophalen…</p>;
   return <ShopTable data={data} />;
 }
 
@@ -104,12 +111,12 @@ export default function OliebollenDistribution({ date, onSelectDate, reloadKey, 
   const active = dates.includes(date);
   return <section className={styles.panel} aria-labelledby="oliebollen-verdeling">
     <div className={styles.header}>
-      <h2 id="oliebollen-verdeling">Oliebollenverdeling</h2>
+      <h2 id="oliebollen-verdeling">Oliebollen</h2>
       <nav aria-label="Afhaaldagen oliebollen">{dates.map(d =>
         <button type="button" key={d} aria-pressed={d === date} onClick={() => { if (d !== date) onSelectDate(d); }}>{Number(d.slice(-2))} dec</button>
       )}</nav>
+      {active && <Actions key={date} date={date} />}
     </div>
-    {active ? <DayDistribution key={date + ':' + reloadKey} date={date} publish={publish} /> :
-      <p className={styles.message}>Geen winkelverdeling op {pickupDateLabel(date, false)}. Kies een afhaaldag hierboven om vooruit te kijken.</p>}
+    {active && <DayDistribution key={date + ':' + reloadKey} date={date} publish={publish} />}
   </section>;
 }

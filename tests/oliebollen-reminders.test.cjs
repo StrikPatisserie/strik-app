@@ -185,6 +185,36 @@ test('day logistics reports the load by destination and pickup date, including c
   assert(!JSON.stringify(data).includes('Testklant'));
 });
 
+test('day start adds customers and shop quantities once in print order and keeps packaging outside the piece total', () => {
+  const { oliebollenDayTable }=loader('app/bakkerij/logistiek/oliebollenDayTable.ts');
+  const { shopDistribution }=loader('app/oliebollenshop/shopDistribution.ts');
+  const { dispatchRows }=loader('app/oliebollenshop/business/dispatch.ts');
+  const date='2026-12-28';
+  const shops=m.SHOPS.map(shop=>{
+    const s=m.emptyStore(2026,shop.id);
+    s.extraByDate = {[date]:{naturel:110,rozijnen:150,appelbeignet:48}};
+    return s;
+  });
+  const deliveries=dispatchRows([
+    {date,company:'AH Gennep',round:1,confirmed:{rozijnen:500,naturel:400,appelbeignet:400},confirmedSupplies:{sticks:1}},
+    {date:'2026-12-29',company:'Ander',round:1,confirmed:{rozijnen:500,naturel:400,appelbeignet:400}},
+  ],date);
+  const data={...shopDistribution(shops,config.products,date), deliveries};
+  const table=oliebollenDayTable(data);
+  assert.deepEqual([...table.columns],['MET','ZONDER','BEIGNET']);
+  assert.equal(table.rows.length,5);
+  assert.deepEqual([...table.rows[0].quantities],[500,400,400]);
+  assert.deepEqual([...table.rows[0].extras],['1 doos poedersuikerzakjes']);
+  assert.equal(table.rows[0].round,null);
+  assert.deepEqual([...table.totals],[1100,880,760]);
+  assert.equal(table.total,2740);
+  const more=oliebollenDayTable({...data,deliveries:[...deliveries,{...deliveries[0],round:2,id:'second'}]});
+  assert.deepEqual(Array.from(more.rows.slice(0,2), r=>r.round),[1,2]);
+  assert.equal(more.total,4040);
+  const onlyShops=oliebollenDayTable({...data,deliveries:[]});
+  assert.equal(onlyShops.total,1440);
+});
+
 test('logistics distribution requires logistics access, accepts only pickup dates and reports storage failures', async () => {
   let profile = null;
   let states = m.SHOPS.map(shop => m.emptyStore(2026, shop.id));
