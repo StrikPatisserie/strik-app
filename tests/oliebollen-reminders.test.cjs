@@ -44,13 +44,16 @@ function harness(initial = [state()], options = {}) {
     fetch: async (_url, init) => {
       const payload = JSON.parse(init.body); calls.push(payload);
       assert([...data.values()].some(j => j.id === payload.id && j.html === payload.html), 'Persist message before sending');
-      assert.equal(Object.keys(payload).sort().join(','), options.evening ? 'email,html,id,oliebollenPdf,subject,template' : 'email,html,id,subject,template');
-      if(options.evening) assert.equal(Buffer.from(payload.oliebollenPdf,'base64').subarray(0,5).toString(),'%PDF-');
+      assert.equal(Object.keys(payload).sort().join(','), options.evening ? 'email,html,id,oliebollenPdf,subject,template,verdeelvellenPdf' : 'email,html,id,subject,template');
+      if(options.evening) for (const pdf of [payload.oliebollenPdf, payload.verdeelvellenPdf]) {
+        assert.equal(Buffer.from(pdf,'base64').subarray(0,5).toString(),'%PDF-');
+      }
       if (options.transport) { const result = await options.transport(payload, calls.length); if (result) return result; }
       if (receipts.has(payload.id)) assert.equal(receipts.get(payload.id), JSON.stringify(payload));
       else { receipts.set(payload.id, JSON.stringify(payload)); delivered++; }
       if (options.timeoutAfterAcceptance && calls.length === 1) throw Error('Response lost after delivery');
-      return Response.json({ sent: true, cratePdf:payload.oliebollenPdf?'voorbeeld.pdf':undefined });
+      return Response.json({ sent: true, cratePdf:payload.oliebollenPdf?'voorbeeld.pdf':undefined,
+        verdeelvellenPdf:payload.verdeelvellenPdf?'verdeelvellen.pdf':undefined });
     }
   };
   if (options.evening) {
@@ -142,6 +145,8 @@ test('evening email uses the following pickup day, across both channels, with ph
   const msg=h.calls[0];
   assert.equal(msg.email,'info@strik-patisserie.nl'); assert.equal(msg.template,'INTERNAL_CONFIRMATION');
   assert(msg.subject.includes('29 december 2026'));
+  const sheets = await require('pdf-lib').PDFDocument.load(Buffer.from(msg.verdeelvellenPdf,'base64'));
+  assert.equal(sheets.getPageCount(), 5, 'four stores and one customer with two open rounds');
   const table = readTable(msg.html);
   assert.deepEqual(table[0],['Bestemming','MET','ZONDER','BEIGNET']);
   assert.doesNotMatch(msg.html,/OOK MEEGEVEN/);
@@ -193,6 +198,7 @@ test('logistics distribution requires logistics access, accepts only pickup date
     },
   });
   const request = date => GET(new Request('https://example.test/api/bakkerij-logistiek/oliebollen?date=' + date));
+  assert.equal((await request('2026-12-29&pdf=verdeelvellen')).status, 403);
   assert.equal((await request('2026-12-29')).status, 403);
   profile = { active: true, role: 'winkel', email: 'strikpatisserielent@gmail.com', permissions: { 'bakkerij.logistiek': true } };
   assert.equal((await request('2026-12-29')).status, 403);
@@ -203,6 +209,14 @@ test('logistics distribution requires logistics access, accepts only pickup date
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get('Cache-Control'), 'private, no-store');
   assert.equal((await ok.json()).stores.length, 4);
+  for (const [format, name, count] of [['1','Krattenlijst',1],['verdeelvellen','Verdeelvellen',4]]) {
+    const pdf = await request('2026-12-29&pdf='+format);
+    assert.equal(pdf.headers.get('Cache-Control'),'private, no-store');
+    assert.equal(pdf.headers.get('Content-Type'),'application/pdf');
+    assert.equal(pdf.headers.get('Content-Disposition'),'attachment; filename="'+name+'-2026-12-29.pdf"');
+    const parsed = await require('pdf-lib').PDFDocument.load(await pdf.arrayBuffer());
+    assert.equal(parsed.getPageCount(),count);
+  }
   states = [];
   assert.equal((await request('2026-12-29')).status, 503);
 });
@@ -367,6 +381,8 @@ test('27 December test is clearly marked and never freezes, sends or consumes th
   assert.equal(h.calls[0].email,'info@strik-patisserie.nl');
   assert.match(h.calls[0].subject,/^\[TEST\].*28 december 2026/);
   assert.match(h.calls[0].html,/Voorlopige aantallen/);
+  const testPdf = await require('pdf-lib').PDFDocument.load(Buffer.from(h.calls[0].verdeelvellenPdf,'base64'));
+  assert.match(testPdf.getTitle(),/^TEST · Verdeelvellen · 28 december 2026/);
   assert.equal(h.data.has('oliebollen:avondoverzicht:'+pickupDate),false);
   h.order().lines[0].quantity+=2;
   assert.equal(await h.api.sendEveningSummary(new Date('2026-12-27T19:59:59Z')), 'skipped');
@@ -379,7 +395,7 @@ test('27 December test is clearly marked and never freezes, sends or consumes th
   assert.match(msg.subject,/28 december 2026/);
   assert.doesNotMatch(msg.html,/Schrijf de winkelnaam|De winkel houdt|Klantbestellingen zijn inbegrepen|één rit per winkel/);
   assert.equal(readTable(msg.html).find(([s])=>s === 'Lent')[2], '7 1 krat');
-  assert.match(msg.html, /Print de pdf in de bijlage/);
+  assert.match(msg.html, /Print beide pdf’s enkelzijdig.*krattenlijst.*verdeelvel/);
   assert.equal(msg.html.match(/<table/g).length,1);
   assert.equal(h.data.get('oliebollen:avondoverzicht:'+pickupDate).status,'sent');
 });
@@ -438,14 +454,19 @@ test('the day report runs after 20:10 Amsterdam time behind the cron authorizati
  assert.equal((await GET(new Request('https://example.test/',{headers:{authorization:'Bearer test'}}))).status,200);
  assert.equal(calls,1);
 });
-test('both the overview and the PDF are in the same frozen job, missing attachment confirmation is flagged',async()=>{
- const h=harness([state()],{evening:true,transport:()=>Response.json({sent:true})});
+test('both PDFs are frozen with the message and a missing second confirmation does not trigger a repeat',async()=>{
+ const h=harness([state()],{evening:true,transport:()=>Response.json({sent:true,cratePdf:'Krattenlijst.pdf'})});
  const now=new Date('2026-12-27T20:00:00Z');
  assert.equal(await h.api.sendEveningSummary(now),'uncertain');
  assert.equal(await h.api.sendEveningSummary(now),'uncertain');
  assert.equal(h.calls.length,1);
  const job=h.data.get('oliebollen:avondoverzicht:2026-12-28');
  assert.equal(job.oliebollenPdf,h.calls[0].oliebollenPdf);
+ assert.equal(job.verdeelvellenPdf,h.calls[0].verdeelvellenPdf);
+ const sheets=await require('pdf-lib').PDFDocument.load(Buffer.from(job.verdeelvellenPdf,'base64'));
+ assert.equal(sheets.getPageCount(),4);
+ assert.equal(sheets.getTitle(),'Verdeelvellen · 28 december 2026');
+ for (const page of sheets.getPages()) assert.deepEqual([page.getWidth(),page.getHeight()],require('pdf-lib').PageSizes.A4);
  const doc=await require('pdf-lib').PDFDocument.load(Buffer.from(job.oliebollenPdf,'base64'));
  assert.equal(doc.getPageCount(),1);
  assert.match(doc.getTitle(),/28 december/);
@@ -473,6 +494,8 @@ test('one packing table with reserved pieces included, shop totals packed togeth
   assert.deepEqual(table.at(-1),['Dagtotaal 24 kratten','560 10 kratten','460 8 kratten','490 6 kratten']);
   assert.doesNotMatch(html,/Vooruitblik|<input|background:/);
   assert.match(html,/560 oliebollen met rozijnen, 460 zonder rozijnen en 490 appelbeignets/);
+  const sheets=await require('pdf-lib').PDFDocument.load(Buffer.from(h.calls[0].verdeelvellenPdf,'base64'));
+  assert.equal(sheets.getPageCount(),6,'also print a page for Malden with only packaging');
   const doc=await require('pdf-lib').PDFDocument.load(Buffer.from(h.calls[0].oliebollenPdf,'base64'));
   assert.equal(doc.getPageCount(),1);
 });

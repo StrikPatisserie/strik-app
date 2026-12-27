@@ -43,7 +43,7 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
       ${test ? '<p><strong>TEST · Voorlopige aantallen. Gebruik voor het inpakken de definitieve avondmail.</strong></p>' : ''}
       <h2 style="margin:0 0 12px;font-size:23px">Oliebollen voor ${dateLabel}</h2>
       <p>Hoi allemaal,</p>
-      <p><strong>Print de pdf in de bijlage</strong> en geef per winkel en per soort het vetgedrukte totaal mee.</p>
+      <p><strong>Print beide pdf’s enkelzijdig.</strong> Bewaar de krattenlijst als totaaloverzicht. Leg bij de kratten van elke winkel of zakelijke klant het eigen verdeelvel.</p>
       <p>In totaal gaan er <strong>${total.amounts.rozijnen} oliebollen met rozijnen, ${total.amounts.naturel} zonder rozijnen en ${total.amounts.appelbeignet} appelbeignets</strong> mee.</p>
       <table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;table-layout:fixed;font-family:Arial,sans-serif">
         <thead><tr><th width="34%" align="left">Bestemming</th>${COLUMNS.map(p => `<th width="22%" align="center" style="font-size:15px;padding:8px 0">${p.title}</th>`).join('')}</tr></thead>

@@ -66,7 +66,8 @@ export async function sendOrderConfirmation(year: number, store: string, id: str
   });
   return status;
 }
-export async function sendShopMail(id: string, email: string, content: { subject: string; html: string; oliebollenPdf?: string }, template: 'CUSTOMER_REMINDER' | 'INTERNAL_CONFIRMATION' = 'CUSTOMER_REMINDER') {
+export type ShopMail = { subject: string; html: string; oliebollenPdf?: string; verdeelvellenPdf?: string };
+export async function sendShopMail(id: string, email: string, content: ShopMail, template: 'CUSTOMER_REMINDER' | 'INTERNAL_CONFIRMATION' = 'CUSTOMER_REMINDER') {
   let status: 'sent' | 'failed' | 'uncertain' = 'failed';
   try {
     if (!mailConfigured()) throw new Error('Mail niet ingesteld.');
@@ -77,10 +78,16 @@ export async function sendShopMail(id: string, email: string, content: { subject
     const response = await fetch('https://strik-patisserie.nl/wp-json/strik/v1/wedding-appointments/mail', {
       method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(15000),
       headers: { 'Content-Type': 'application/json', Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}` },
-      body: JSON.stringify({ id, template, email, subject: content.subject, html: content.html, oliebollenPdf: content.oliebollenPdf }),
+      body: JSON.stringify({ id, template, email, subject: content.subject, html: content.html,
+        oliebollenPdf: content.oliebollenPdf, verdeelvellenPdf: content.verdeelvellenPdf }),
     });
     const data = await response.json();
-    status = response.ok && data.sent === true ? (content.oliebollenPdf && !data.cratePdf ? 'uncertain' : 'sent') : response.status === 409 && ['wedding_mail_uncertain', 'wedding_mail_changed'].includes(data.code) ? 'uncertain' : 'failed';
+    if (response.ok && data.sent === true) {
+      const missing = (content.oliebollenPdf && !data.cratePdf) || (content.verdeelvellenPdf && !data.verdeelvellenPdf);
+      status = missing ? 'uncertain' : 'sent';
+    } else if (response.status === 409 && ['wedding_mail_uncertain', 'wedding_mail_changed'].includes(data.code)) {
+      status = 'uncertain';
+    }
   } catch { status = 'failed'; }
   return status;
 }

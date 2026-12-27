@@ -18,6 +18,7 @@ function ShopTable({ data }: { data: Day }) {
     <div className={styles.legend}>
       <p>Geef het totaal per winkel en soort mee. De klantbestellingen zitten er al in.</p>
       <a href={'/api/bakkerij-logistiek/oliebollen?pdf=1&date='+data.date} className="font-bold underline">Krattenlijst (PDF)</a>
+      <a href={'/api/bakkerij-logistiek/oliebollen?pdf=verdeelvellen&date='+data.date} className="font-bold underline">Verdeelvellen (PDF)</a>
       <label><input type="checkbox" checked={detail} onChange={event => setDetail(event.target.checked)} /> Toon uitsplitsing</label>
     </div>
     {data.deliveries.length > 0 && <div className={styles.scroll}>

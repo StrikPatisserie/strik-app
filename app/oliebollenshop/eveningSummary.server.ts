@@ -1,14 +1,15 @@
 import 'server-only';
 import { createCratePdf } from './cratePdf.server';
+import { createDistributionPdf } from './distributionPdf.server';
 import { randomUUID } from 'node:crypto';
 import { ProductionStoreError } from '../productie/documents.server';
 import { readOperational, saveOperational } from '../productie/operationalStore.server';
 import { bookKey, emptyBook } from './business/rounds';
 import { pickupDates, ShopError } from './model';
 import { eveningMail, eveningPickupDate } from './eveningSummary';
-import { readConfig, readStoreSnapshot, sendShopMail } from './server';
+import { readConfig, readStoreSnapshot, sendShopMail, type ShopMail } from './server';
 
-type SummaryJob = { recipient?:string; id: string; revision: number; subject: string; html: string; oliebollenPdf?: string; status: 'pending' | 'sent' | 'failed' | 'uncertain' };
+type SummaryJob = ShopMail & { recipient?:string; id: string; revision: number; status: 'pending' | 'sent' | 'failed' | 'uncertain' };
 
 export async function sendEveningSummary(now = new Date()) {
   const date = eveningPickupDate(now);
@@ -29,14 +30,18 @@ async function sendSummary(date: string, now: Date, key: string, test: boolean) 
   return deliverSnapshot(key, 'info@strik-patisserie.nl', 'INTERNAL_CONFIRMATION', async () => {
     const year = Number(date.slice(0, 4));
     const [states, config, business] = await Promise.all([readStoreSnapshot(year), readConfig(year), readOperational(bookKey(year), emptyBook())]);
-    const pdf = await createCratePdf(states, config.products, date, business.rounds, now, test);
-    return { ...eveningMail(states, config.products, date, now, business.rounds, test), oliebollenPdf: pdf.toString('base64') };
+    const args = [states, config.products, date, business.rounds, now, test] as const;
+    const [overview, sheets] = await Promise.all([createCratePdf(...args), createDistributionPdf(...args)]);
+    return {
+      ...eveningMail(states, config.products, date, now, business.rounds, test),
+      oliebollenPdf: overview.toString('base64'), verdeelvellenPdf: sheets.toString('base64'),
+    };
   });
 }
 
 // Persist one immutable message per run before contacting the idempotent mail relay.
 export async function deliverSnapshot(key: string, recipient: string, template: 'CUSTOMER_REMINDER' | 'INTERNAL_CONFIRMATION',
-  prepare: () => Promise<{ subject:string; html:string; oliebollenPdf?:string } | null>) {
+  prepare: () => Promise<ShopMail | null>) {
   let job = await readOperational<SummaryJob | null>(key, null);
   if (!job) {
     const content = await prepare();
