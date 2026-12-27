@@ -381,6 +381,12 @@ export default async function ManagementHolidayEvaluationPage({
         />
 
         {seasonArchive && <SeasonArchivePanel archive={seasonArchive} />}
+        {holiday.slug === "kerst-2026" && new Date().toISOString() < "2027-10-01T07:00:00.000Z" && (
+          <p className="evaluation-no-print rounded-2xl bg-white/95 p-4 text-sm">
+            <strong>Checklist Kerst 2027</strong> · Op 1 oktober 2027 om 09.00 uur mailt de app Feline de checklist.
+            Vul hieronder ‘Tips voor volgende keer’ aan om nog iets mee te geven.
+          </p>
+        )}
         {report || holiday.slug === "speculaas-2026" ? <details className="rounded-2xl bg-white/95 p-4"><summary className="cursor-pointer font-bold text-base">Volledige evaluatie, tips en eigen notities</summary><div className="mt-4"><EvaluationDocumentEditor slug={holiday.slug} document={document} /></div></details> : <EvaluationDocumentEditor slug={holiday.slug} document={document} />}
 
         {files.length || holiday.group === "feestdag" ? (
