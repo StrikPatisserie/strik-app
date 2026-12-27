@@ -14,6 +14,9 @@ const nextConfig: NextConfig = {
     },
   },
   outputFileTracingIncludes: {
+    "/api/oliebollenshop/manage": ["./public/STRIK_LOGO_2021_BW.png"],
+    "/api/oliebollenshop/avondoverzicht": ["./public/STRIK_LOGO_2021_BW.png"],
+    "/api/bakkerij-logistiek/oliebollen": ["./public/STRIK_LOGO_2021_BW.png"],
     "/api/kerstmatrix/import": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs", "./node_modules/@napi-rs/canvas-linux-x64-gnu/**/*"],
     "/api/management-weekrapport/cash-it": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs", "./node_modules/@napi-rs/canvas-linux-x64-gnu/**/*"],
     "/api/recepturen/import": [

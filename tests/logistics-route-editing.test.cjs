@@ -10,7 +10,7 @@ function load(file, imports = {}, expose = '') {
  return exports;
 }
 const {createRouteSaveQueue}=load('app/bakkerij/logistiek/routeSaveQueue.ts');
-const dashboard=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',{'./roadRouting':load('app/bakkerij/logistiek/roadRouting.ts'),'./routeHistory':load('app/bakkerij/logistiek/routeHistory.ts')},'exports.add=addRouteRoundAfter;exports.remove=deleteRouteRoundFromRounds;exports.plan=buildRouteRounds;exports.move=moveRouteStopInRounds;exports.reconcile=reconcileRouteDraftRounds;exports.serialize=serializeRouteRounds;exports.shops=shopRouteMeta;exports.group=groupShopStops;exports.packaging=shopEmballageStop;');
+const dashboard=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',{'./receiptDelivery':load('app/bakkerij/logistiek/receiptDelivery.ts'),'./roadRouting':load('app/bakkerij/logistiek/roadRouting.ts'),'./routeHistory':load('app/bakkerij/logistiek/routeHistory.ts')},'exports.print=routePrintTimeParts;exports.add=addRouteRoundAfter;exports.remove=deleteRouteRoundFromRounds;exports.plan=buildRouteRounds;exports.move=moveRouteStopInRounds;exports.reconcile=reconcileRouteDraftRounds;exports.serialize=serializeRouteRounds;exports.shops=shopRouteMeta;exports.group=groupShopStops;exports.packaging=shopEmballageStop;');
 const plain=value=>JSON.parse(JSON.stringify(value));
 const gate=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',{},'exports.future=futurePlanGateMessage;').future;
 test('future delivery routes remain visible before daily receipts arrive, only for their own date',()=>{
@@ -273,4 +273,35 @@ test('the plus inserts an empty round directly after the chosen round of the sam
  assert.equal(extraBus[2].vehicle, 'Bus C');
  assert.equal(extraBus[2].title, 'Ronde 2');
  assert.equal(dashboard.remove(extraBus, extraBus[2].id, profile).length, original.length);
+});
+test('Gennep goes first without Bake-it, exactly once with the same bon, and survives a saved draft',()=>{
+ const model=load('app/oliebollenshop/model.ts',{'../lettershop/shops':{LETTERSHOP_SHOPS:[]}});
+ const business=load('app/oliebollenshop/business/rounds.ts',{'../model':model});
+ const {dispatchRows,mergeDispatch,packing}=load('app/oliebollenshop/business/dispatch.ts',{'../model':model,'./rounds':business});
+ const date='2026-12-28', plan={date,isFuture:true};
+ const company='Ah Gennep',amounts={naturel:400,rozijnen:500,appelbeignet:400};
+ const input={date,company,before:'09:00',round:1,amounts};
+ const book=business.changeBook(business.emptyBook(),2026,{kind:'confirmed',rows:[input]},'Test',date);
+ const rows=dispatchRows(book.rounds,date);
+ assert.equal(rows.length,1);
+ assert.equal(dispatchRows(book.rounds,'2026-12-29').length,0);
+ assert.equal(dispatchRows([{...book.rounds[0],receipt:{amounts}}],date).length,0);
+ assert.deepEqual(plain(packing('appelbeignet',400)),{full:4,rest:40,crates:5});
+ const bon=mergeDispatch([],rows)[0];
+ const imported={...bon,id:'bakeit',time:'',customer:'Albert Heijn Gennep',tags:['bezorgen'],oliebollenLoad:undefined};
+ assert.equal(mergeDispatch([imported],[...rows,...rows]).length,2);
+ const draft={date,routes:dashboard.serialize(dashboard.plan(plan,[],profile,null)),excludedSourceIds:[]};
+ for(const existing of [[],[imported]]){
+  const merged=mergeDispatch(existing,rows);
+  assert.equal(merged.length,1);
+  const routes=dashboard.plan(plan,merged,profile,null);
+  for(const candidate of [routes,dashboard.reconcile(draft,routes,profile)]){
+   assert.equal(candidate.flatMap(r=>r.stops).filter(s=>s.badges.includes('oliebollen')).length,1);
+   const route=candidate.find(r=>r.id==='bus-A-1');
+   assert.match(route.departure,/07:30/);
+   const stop=route.stops[0],print=dashboard.print(stop);
+   assert.match(print.time,/vóór 09:00/);
+   assert.match(print.detail,/Wilhelminaplein 4.*21 kratten.*400 naturel.*500 met rozijnen.*400 appelbeignets/);
+  }
+ }
 });

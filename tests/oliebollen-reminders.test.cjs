@@ -9,7 +9,7 @@ function loader(file, stubs = {}, cache = {}, env = {}) {
   file = path.resolve(file); if (cache[file]) return cache[file];
   const exports = {}; cache[file] = exports;
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  vm.runInNewContext(code, { exports, URL, Request, Response, Buffer, Date: stubs.Date || Date, Intl, AbortSignal, structuredClone, setTimeout, process: { env }, fetch: stubs.fetch || fetch, require(name) {
+  vm.runInNewContext(code, { exports, URL, Request, Response, Buffer, Date: stubs.Date || Date, Intl, AbortSignal, structuredClone, setTimeout, process: { env, cwd:()=>process.cwd() }, fetch: stubs.fetch || fetch, require(name) {
     if (name in stubs) return stubs[name]; if (name === 'server-only') return {};
     if (name.startsWith('.')) return loader(path.resolve(path.dirname(file), name + '.ts'), stubs, cache, env);
     return require(name);
@@ -44,12 +44,13 @@ function harness(initial = [state()], options = {}) {
     fetch: async (_url, init) => {
       const payload = JSON.parse(init.body); calls.push(payload);
       assert([...data.values()].some(j => j.id === payload.id && j.html === payload.html), 'Persist message before sending');
-      assert.equal(Object.keys(payload).sort().join(','), 'email,html,id,subject,template');
+      assert.equal(Object.keys(payload).sort().join(','), options.evening ? 'email,html,id,oliebollenPdf,subject,template' : 'email,html,id,subject,template');
+      if(options.evening) assert.equal(Buffer.from(payload.oliebollenPdf,'base64').subarray(0,5).toString(),'%PDF-');
       if (options.transport) { const result = await options.transport(payload, calls.length); if (result) return result; }
       if (receipts.has(payload.id)) assert.equal(receipts.get(payload.id), JSON.stringify(payload));
       else { receipts.set(payload.id, JSON.stringify(payload)); delivered++; }
       if (options.timeoutAfterAcceptance && calls.length === 1) throw Error('Response lost after delivery');
-      return Response.json({ sent: true });
+      return Response.json({ sent: true, cratePdf:payload.oliebollenPdf?'voorbeeld.pdf':undefined });
     }
   };
   if (options.evening) {
@@ -57,7 +58,7 @@ function harness(initial = [state()], options = {}) {
       in: async (_col, keys) => options.snapshotFails ? { error: 'unavailable' } : { data: keys.filter(k => data.has(k)).map(key => ({ key, value: data.get(key) })) },
     }) }) }) };
   }
-  const api = loader(options.evening ? 'app/oliebollenshop/eveningSummary.server.ts' : options.large ? 'app/oliebollenshop/largeOrders.server.ts' : 'app/oliebollenshop/reminders.server.ts', stubs, {}, { WORDPRESS_USERNAME: 'local-test', WORDPRESS_APPLICATION_PASSWORD: 'local-test' });
+  const api = loader(options.day ? 'app/oliebollenshop/dayReport.server.ts' : options.evening ? 'app/oliebollenshop/eveningSummary.server.ts' : options.large ? 'app/oliebollenshop/largeOrders.server.ts' : 'app/oliebollenshop/reminders.server.ts', stubs, {}, { WORDPRESS_USERNAME: 'local-test', WORDPRESS_APPLICATION_PASSWORD: 'local-test' });
   return { api, data, calls, receipts, get delivered() { return delivered; }, get collisions() { return collisions; }, order: (shop='lent') => data.get(`oliebollen:orders:2026:${shop}`).orders[0], send: (shop='lent', now=sendingTime) => api[options.large ? 'sendLargeOrderAlert' : 'sendOrderReminder'](2026, shop, data.get(`oliebollen:orders:2026:${shop}`).orders[0].id, now) };
 }
 test('reminders are due three hours before each pickup slot, never the evening before or after pickup starts', () => {
@@ -172,6 +173,7 @@ test('logistics distribution requires logistics access, accepts only pickup date
   let reads = 0;
   const { GET } = loader('app/api/bakkerij-logistiek/oliebollen/route.ts', {
     '../../../lib/auth/session': { getCurrentProfile: async () => profile },
+    '../../../productie/operationalStore.server': {readOperational:async(_k,empty)=>empty},
     '../../../oliebollenshop/server': {
       readStoreSnapshot: async () => { reads++; return states; },
       readConfig: async () => config,
@@ -386,4 +388,51 @@ test('only shop management can send a test, with no choice of recipients or cont
     assert.equal(res.status,allowed?200:403);
   }
   assert.deepEqual(calls,[[pickupDate,id]]);
+});
+test('AH Gennep report requires enabled recipient and completed rounds and sends only actual delivery quantities once',async()=>{
+ const h=harness([],{day:true}), now=new Date('2026-12-28T19:10:00Z');
+ const recipient='ruud@example.invalid';
+ const round={company:'Ah Gennep',date:'2026-12-28',round:1,confirmed:{naturel:400,rozijnen:500,appelbeignet:400},receipt:null};
+ const receipt={at:'2026-12-28T07:39:00Z',recipient:'Test & Co',by:'internal@example.invalid',amounts:{naturel:391,rozijnen:495,appelbeignet:399}};
+ const book={rounds:[round,{...round,company:'Other',receipt:{...receipt,recipient:'Other'}}]};
+ h.data.set('oliebollen:b2b:2026',book);
+ assert.equal(await h.api.sendDayReport(now),'disabled');
+ h.data.set('oliebollen:dagmail:gennep:2026',{enabled:true,email:recipient});
+ assert.equal(await h.api.sendDayReport(now),'skipped');
+ round.receipt=receipt;
+ assert.equal(await h.api.sendDayReport(new Date(now.getTime()-1)),'skipped');
+ assert.equal(h.calls.length,0);
+ await Promise.all([h.api.sendDayReport(now),h.api.sendDayReport(now)]);
+ assert.equal(h.delivered,1);
+ assert.equal(h.calls[0].email,recipient);
+ assert.equal(h.calls[0].template,'CUSTOMER_REMINDER');
+ assert.match(h.calls[0].html,/08:39.*Test &amp; Co.*391.*495.*399/);
+ assert.doesNotMatch(h.calls[0].html,/internal|Other|400|500/);
+ assert.equal(await h.api.sendDayReport(now),'sent');
+ assert.equal(h.delivered,1);
+});
+test('the day report runs after 20:10 Amsterdam time behind the cron authorization check',async()=>{
+ const schedule=JSON.parse(fs.readFileSync('vercel.json')).crons.find(c=>c.path==='/api/oliebollenshop/dagoverzicht');
+ assert.equal(schedule.schedule,'10,20,30,40,50 19-22 28-31 12 *');
+ let calls=0;
+ const {GET}=loader('app/api/oliebollenshop/dagoverzicht/route.ts',{
+   '../../../oliebollenshop/dayReport.server':{sendDayReport:async()=>{calls++;return 'disabled';}},
+   '../../../oliebollenshop/server':{json:(body,status=200)=>Response.json(body,{status})}
+ },{},{CRON_SECRET:'test'});
+ assert.equal((await GET(new Request('https://example.test/'))).status,403);
+ assert.equal(calls,0);
+ assert.equal((await GET(new Request('https://example.test/',{headers:{authorization:'Bearer test'}}))).status,200);
+ assert.equal(calls,1);
+});
+test('both the overview and the PDF are in the same frozen job, missing attachment confirmation is flagged',async()=>{
+ const h=harness([state()],{evening:true,transport:()=>Response.json({sent:true})});
+ const now=new Date('2026-12-27T19:05:00Z');
+ assert.equal(await h.api.sendEveningSummary(now),'uncertain');
+ assert.equal(await h.api.sendEveningSummary(now),'uncertain');
+ assert.equal(h.calls.length,1);
+ const job=h.data.get('oliebollen:avondoverzicht:2026-12-28');
+ assert.equal(job.oliebollenPdf,h.calls[0].oliebollenPdf);
+ const doc=await require('pdf-lib').PDFDocument.load(Buffer.from(job.oliebollenPdf,'base64'));
+ assert.equal(doc.getPageCount(),2);
+ assert.match(doc.getTitle(),/28 december/);
 });

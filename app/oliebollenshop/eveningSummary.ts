@@ -19,7 +19,7 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
     extra: new Map(store.lines.map(line => [line.id, line.extra])),
   }));
   const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const open = rounds.filter(r=>r.date===date && !r.receipt).sort((a,b)=>a.round-b.round || a.company.localeCompare(b.company,'nl'));
+  const open = rounds.filter(r=>r.date===date && !r.receipt && PRODUCTS.some(p=>planned(r)[p.id]>0)).sort((a,b)=>a.round-b.round || a.company.localeCompare(b.company,'nl'));
   for (const {id,name} of PRODUCTS) if (open.some(r=>planned(r)[id]) && !names.has(id)) names.set(id,name);
   const columns = [...names.keys()];
   const numbers = (amounts: Map<string, number>) => columns.map(id => '<td align="right">' + (amounts.get(id) || 0) + '</td>').join('');
@@ -31,7 +31,7 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
     return '<table cellpadding="8" cellspacing="0"><thead style="background:#c3d3bc"><tr><th align="left">'+heading+'</th>'+headings+'</tr></thead><tbody>'+rows.map(tr).join('')+'</tbody></table>';
   };
   const extras = stores.map(s=>({ name:s.name, amounts:s.extra }));
-  const business = open.map(r=>({name:r.company+' · ronde '+r.round+(r.confirmed?' · bevestigd':' · prognose'), confirmed: Boolean(r.confirmed), amounts:new Map(Object.entries(planned(r)))}));
+  const business = open.map(r=>({name:r.company+' · ronde '+r.round+(r.confirmed?' · bevestigd':' · prognose')+(r.before?' · vóór '+r.before:''), confirmed: Boolean(r.confirmed), amounts:new Map(Object.entries(planned(r)))}));
   const breakdown: Row[] = [
     {name:'Klantbestellingen',amounts:sum(stores)}, {name:'Extra winkelvoorraad',amounts:sum(extras)},
     {name:'B2B bevestigd',amounts:sum(business.filter(r=>r.confirmed))}, {name:'B2B alleen prognose',amounts:sum(business.filter(r=>!r.confirmed))},
@@ -44,6 +44,7 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
       ${test ? '<p style="background:#fed500;padding:12px"><strong>TEST · Voorlopige aantallen. Gebruik voor het inpakken de definitieve avondmail.</strong></p>' : ''}
       <h2>Oliebollen voor ${dateLabel}</h2>
       <p><strong>Let op! Zet de klantbestellingen per winkel apart, label ze met de winkelnaam en “KLANTBESTELD” en geef ze mee met de juiste winkelrit.</strong></p>
+      <p>Print de krattenlijst uit de bijlage. De lijst toont volle en aangebroken kratten per soort.${date.endsWith('-31')?' Verdeel de dagtotalen over de winkelritten.':' De vooruitblik toont alleen de losse winkelvoorraad voor de volgende dagen.'}</p>
       <h3>Klantbestellingen per winkel</h3>
       <p>Online en in de winkel besteld, inclusief gratis stuks. Houd deze apart van de losse verkoop.</p>
       ${table('Winkel',[...stores, {name:'Totaal klantbestellingen', amounts:sum(stores)}])}

@@ -130,6 +130,7 @@ test('already stored receipts can recover an explicit delivery address without u
 });
 
 const dashboard = load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx', {
+  '../../oliebollenshop/business/dispatch': {},
   '../../lib/businessRouteReceipts': {}, '../../lib/businessReceiptValue': load('app/lib/businessReceiptValue.ts', {'./businessOrderDeliveries': {}}),
   '../../productie/ProductionIcon': {}, './DagstartNaslag': {},
   './useRoadRouteTimes': {}, './photoPrintEditor': {}, './photoPrintStudioStyles': {},

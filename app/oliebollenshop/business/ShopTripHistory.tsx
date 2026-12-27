@@ -18,14 +18,15 @@ function EditTrip({ entry, demand, busy, onSave, onCancel }: {
 }) {
   const [product, setProduct] = useState(entry.product);
   const [crates, setCrates] = useState(String(entry.crates ?? ''));
+  const [pieces, setPieces] = useState(String(entry.quantity));
   const capacity = piecesPerCrate(product);
   const count = Number(crates);
-  const valid = capacity !== null && Number.isSafeInteger(count) && count >= 1 && count * capacity <= 100000;
+  const valid = capacity !== null && Number.isSafeInteger(count) && count >= 1 && count * capacity <= 100000 && Number.isSafeInteger(Number(pieces)) && Number(pieces)>=count && Number(pieces)<=count*capacity;
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!valid) return;
     const data = new FormData(e.currentTarget);
-    onSave({ kind:'edit', id:entry.id, shop:String(data.get('shop')), product, start:String(data.get('start')), crates:count });
+    onSave({ kind:'edit', id:entry.id, shop:String(data.get('shop')), product, start:String(data.get('start')), crates:count, pieces:Number(pieces) });
   }
   return <form className={styles.form} onSubmit={submit}>
     <h3>Registratie wijzigen</h3>
@@ -35,8 +36,10 @@ function EditTrip({ entry, demand, busy, onSave, onCancel }: {
       <label>In de winkel om<select name="start" defaultValue={entry.start} disabled={busy}>{demand.windows.map(w=><option key={w.start} value={w.start}>{w.arrival} · afhalen vanaf {w.start}</option>)}</select></label>
       <label>Aantal kratten<input type="number" inputMode="numeric" min="1" step="1" max={capacity ? Math.floor(100000/capacity) : undefined}
         required value={crates} onChange={e=>setCrates(e.target.value)} disabled={busy || !capacity}/></label>
+      <label>Werkelijk aantal stuks<input type="number" inputMode="numeric" min={count || 1} step="1" max={capacity && count ? count*capacity : undefined}
+        required value={pieces} onChange={e=>setPieces(e.target.value)} disabled={busy || !capacity}/></label>
     </div>
-    <output>{valid ? handoffLabel({crates:count,quantity:count * capacity!}) : capacity ? capacity+' stuks per krat' : 'Voor dit product is geen kratinhoud ingesteld.'}</output>
+    <output>{valid ? handoffLabel({crates:count,quantity:Number(pieces)}) : capacity ? capacity+' stuks per krat' : 'Voor dit product is geen kratinhoud ingesteld.'}</output>
     <div className={styles.buttons}><button className={styles.primary} disabled={busy || !valid}>Wijziging opslaan</button>
       <button type="button" disabled={busy} onClick={onCancel}>Annuleren</button></div>
   </form>;

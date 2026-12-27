@@ -1,6 +1,10 @@
+import { readOperational } from '../../../productie/operationalStore.server';
+import { createCratePdf } from '../../../oliebollenshop/cratePdf.server';
+import { dispatchRows } from '../../../oliebollenshop/business/dispatch';
+import { bookKey, emptyBook } from '../../../oliebollenshop/business/rounds';
 import { getCurrentProfile } from '../../../lib/auth/session';
 import { canAccessLogistiek, isWinkelIpadAccount } from '../../../lib/auth/access';
-import { pickupDates } from '../../../oliebollenshop/model';
+import { beforePickupCutoff, pickupDates } from '../../../oliebollenshop/model';
 import { readConfig, readStoreSnapshot } from '../../../oliebollenshop/server';
 import { shopDistribution } from '../../../oliebollenshop/shopDistribution';
 
@@ -18,8 +22,13 @@ export async function GET(request: Request) {
     return Response.json({ message: 'Kies een afhaaldag van de oliebollenshop.' }, { status: 400, headers });
   }
   try {
-    const [states, config] = await Promise.all([readStoreSnapshot(year), readConfig(year)]);
-    return Response.json(shopDistribution(states, config.products, date), { headers });
+    const [states, config, book] = await Promise.all([readStoreSnapshot(year), readConfig(year), readOperational(bookKey(year), emptyBook())]);
+    if (new URL(request.url).searchParams.get('pdf') === '1') {
+      const now = new Date();
+      const pdf = await createCratePdf(states, config.products, date, book.rounds, now, beforePickupCutoff(date, now));
+      return new Response(new Uint8Array(pdf), { headers: {...headers, 'Content-Type':'application/pdf', 'Content-Disposition':'attachment; filename="Krattenlijst-'+date+'.pdf"'} });
+    }
+    return Response.json({ ...shopDistribution(states, config.products, date), deliveries: dispatchRows(book.rounds,date) }, { headers });
   } catch {
     return Response.json({ message: 'De winkelverdeling kon niet worden opgehaald.' }, { status: 503, headers });
   }

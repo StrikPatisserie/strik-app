@@ -1,4 +1,5 @@
 import 'server-only';
+import { createCratePdf } from './cratePdf.server';
 import { randomUUID } from 'node:crypto';
 import { ProductionStoreError } from '../productie/documents.server';
 import { readOperational, saveOperational } from '../productie/operationalStore.server';
@@ -7,7 +8,7 @@ import { pickupDates, ShopError } from './model';
 import { eveningMail, eveningPickupDate } from './eveningSummary';
 import { readConfig, readStoreSnapshot, sendShopMail } from './server';
 
-type SummaryJob = { id: string; revision: number; subject: string; html: string; status: 'pending' | 'sent' | 'failed' | 'uncertain' };
+type SummaryJob = { recipient?:string; id: string; revision: number; subject: string; html: string; oliebollenPdf?: string; status: 'pending' | 'sent' | 'failed' | 'uncertain' };
 
 export async function sendEveningSummary(now = new Date()) {
   const date = eveningPickupDate(now);
@@ -25,11 +26,22 @@ export function sendEveningTest(date: string, requestId: string, now = new Date(
 }
 
 async function sendSummary(date: string, now: Date, key: string, test: boolean) {
-  let job = await readOperational<SummaryJob | null>(key, null);
-  if (!job) {
+  return deliverSnapshot(key, 'info@strik-patisserie.nl', 'INTERNAL_CONFIRMATION', async () => {
     const year = Number(date.slice(0, 4));
     const [states, config, business] = await Promise.all([readStoreSnapshot(year), readConfig(year), readOperational(bookKey(year), emptyBook())]);
-    const snapshot: SummaryJob = { id: randomUUID(), revision: 1, status: 'pending', ...eveningMail(states, config.products, date, now, business.rounds, test) };
+    const pdf = await createCratePdf(states, config.products, date, business.rounds, now, test, true);
+    return { ...eveningMail(states, config.products, date, now, business.rounds, test), oliebollenPdf: pdf.toString('base64') };
+  });
+}
+
+// Persist one immutable message per run before contacting the idempotent mail relay.
+export async function deliverSnapshot(key: string, recipient: string, template: 'CUSTOMER_REMINDER' | 'INTERNAL_CONFIRMATION',
+  prepare: () => Promise<{ subject:string; html:string; oliebollenPdf?:string } | null>) {
+  let job = await readOperational<SummaryJob | null>(key, null);
+  if (!job) {
+    const content = await prepare();
+    if (!content) return 'skipped';
+    const snapshot: SummaryJob = { ...content, id: randomUUID(), revision: 1, status: 'pending', recipient };
     try { await saveOperational(key, 0, snapshot, null); job = snapshot; }
     catch (error) {
       if (!(error instanceof ProductionStoreError) || error.status !== 409) throw error;
@@ -39,7 +51,8 @@ async function sendSummary(date: string, now: Date, key: string, test: boolean) 
   }
   if (job.status === 'sent' || job.status === 'uncertain') return job.status;
   // The relay deduplicates concurrent and retried requests with this saved UUID.
-  const status = await sendShopMail(job.id, 'info@strik-patisserie.nl', { subject: job.subject, html: job.html }, 'INTERNAL_CONFIRMATION');
+  if (job.recipient && job.recipient !== recipient) return 'uncertain';
+  const status = await sendShopMail(job.id, recipient, job, template);
   for (let attempt = 0; attempt < 4; attempt++) {
     if (job.status === status || job.status === 'sent' || (job.status === 'uncertain' && status !== 'sent')) return job.status;
     try { await saveOperational(key, job.revision, { ...job, revision: job.revision + 1, status }, null); return status; }

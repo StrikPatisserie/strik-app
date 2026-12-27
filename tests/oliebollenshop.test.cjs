@@ -704,3 +704,19 @@ test('edit, remove and restore an earlier trip by ID and recalculate both shops 
   assert.throws(()=>apply({...undo,kind:'restore'}),/niet verwijderd/);
   assert.equal(book.handoffs[1].id,second.id);
 });
+test('winkelritten count partial crates separately and register actual quantities even after edits',()=>{
+  const t=loader('app/oliebollenshop/business/shopTrips.ts');
+  const stores=m.SHOPS.map(s=>m.emptyStore(2026,s.id));
+  const shop=stores[0].store;
+  stores[0].extraByDate={'2026-12-28':{naturel:20}};
+  stores[0].orders.push({pickupDate:'2026-12-28',slot:'10-12',status:'open',lines:[{productId:'naturel',quantity:6}]});
+  const empty=t.emptyTripBook(), demand=t.tripDemand(stores,config().products,'2026-12-28',empty);
+  const row=book=>t.tripRows(demand,book,'naturel','10:00')[0];
+  assert.equal(row(empty).cratesNeeded,2);
+  const cmd={id:randomUUID(),kind:'dispatch',shop,product:'naturel',start:'10:00',crates:2,pieces:26};
+  const book=t.applyTripChange(empty,demand,cmd,'Test',at);
+  assert.equal(row(book).sent,26);assert.equal(row(book).remaining,0);
+  const revised=t.applyTripChange(book,demand,{...cmd,kind:'edit',pieces:25},'Test',at);
+  assert.equal(row(revised).remaining,1);
+  for(const pieces of [0,1,1.1,121]) assert.throws(()=>t.applyTripChange(empty,demand,{...cmd,pieces},'Test',at),/werkelijke/);
+});

@@ -25,6 +25,7 @@ export default function ShopTripsDesk({ year, dates, demand, initial }: {
   const [shopId, setShop] = useState<string>(demand.shops[0].id);
   const [editPlan, setEditPlan] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
+  const [pieces, setPieces] = useState<string | null>(null);
   const [revision, setRevision] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -39,6 +40,9 @@ export default function ShopTripsDesk({ year, dates, demand, initial }: {
   const crateInput = draft ?? (selected.cratesNeeded || '');
   const crateCount = Number(crateInput);
   const validCrates = Number.isSafeInteger(crateCount) && crateCount >= 1 && crateCount <= maxCrates;
+  const defaultPieces = validCrates && capacity ? (crateCount === selected.cratesNeeded ? selected.remaining : crateCount * capacity) : '';
+  const count = Number(pieces ?? defaultPieces);
+  const validCount = validCrates && !!capacity && Number.isSafeInteger(count) && count >= crateCount && count <= crateCount * capacity;
   const totalCrates = rows.reduce((sum,row) => sum + (row.cratesNeeded ?? 0), 0);
   const totals = rows.reduce((a,r) => ({
     ordered:a.ordered+r.ordered, loose:a.loose+r.loose, sent:a.sent+r.sent, remaining:a.remaining+r.remaining,
@@ -54,7 +58,7 @@ export default function ShopTripsDesk({ year, dates, demand, initial }: {
     return () => { globalThis.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
   }, [router, busy, editPlan, draft]);
   function reset() {
-    setDraft(null); setRevision(null); setEditPlan(false); setError(''); setNotice('');
+    setDraft(null); setPieces(null); setRevision(null); setEditPlan(false); setError(''); setNotice('');
   }
   async function save(change: TripChange, message: string, expectedRevision = revision ?? book.revision) {
     if (inFlight.current) return;
@@ -75,12 +79,12 @@ export default function ShopTripsDesk({ year, dates, demand, initial }: {
   }
   function dispatch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!capacity || !validCrates) return;
-    void save({kind:'dispatch', id:crypto.randomUUID(), shop:shopId, product:product.id, start:window.start, crates:crateCount},
-      selected.shop.name + ' · ' + handoffLabel({crates:crateCount, quantity:crateCount * capacity}) + ' meegegeven voor afhalen vanaf ' + window.start + '.');
+    if (!capacity || !validCount) return;
+    void save({kind:'dispatch', id:crypto.randomUUID(), shop:shopId, product:product.id, start:window.start, crates:crateCount, pieces:count},
+      selected.shop.name + ' · ' + handoffLabel({crates:crateCount, quantity:count}) + ' meegegeven voor afhalen vanaf ' + window.start + '.');
   }
   function setCrateInput(value: string) {
-    setDraft(value); setRevision(revision ?? book.revision); setNotice('');
+    setDraft(value); setPieces(null); setRevision(revision ?? book.revision); setNotice('');
   }
   function plan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -129,8 +133,13 @@ export default function ShopTripsDesk({ year, dates, demand, initial }: {
                 <button type="button" aria-label="Eén krat meer" disabled={busy || editPlan || crateCount >= maxCrates}
                   onClick={()=>setCrateInput(String(Math.max(1, Math.floor(crateCount) + 1)))}>+</button>
               </div></div>
-            <output id="trip-pieces" htmlFor="trip-crates">{validCrates ? crateCount + ' × ' + capacity + ' = ' + (crateCount * capacity).toLocaleString('nl-NL') + ' stuks' : capacity + ' stuks per krat'}</output>
-            <button disabled={busy || editPlan || !validCrates} className={styles.primary}>Meegegeven ✓</button>
+            <label>Werkelijk aantal stuks
+              <input id="trip-pieces" type="number" inputMode="numeric" min={validCrates ? crateCount : 1}
+                max={validCrates ? crateCount * capacity : undefined} step="1" required disabled={busy || editPlan || !validCrates}
+                value={pieces ?? defaultPieces} onChange={e=>{setDraft(String(crateInput)); setRevision(revision ?? book.revision); setPieces(e.target.value); setNotice('');}}/>
+              <small>Maximaal {capacity} per krat. Houd klantbestellingen apart.</small>
+            </label>
+            <button disabled={busy || editPlan || !validCount} className={styles.primary}>Meegegeven ✓</button>
           </> : <p>Voor dit product is geen kratinhoud ingesteld.</p>}
         </form>
         {latest && <button disabled={busy || editPlan} type="button" onClick={()=>void save({kind:'undo', shop:shopId, product:product.id, id:latest.id}, 'Laatste invoer teruggedraaid voor '+selected.shop.name+'.')}>

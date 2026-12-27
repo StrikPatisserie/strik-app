@@ -7,7 +7,7 @@ export const PRODUCTS = [
 ] as const;
 export type Amounts = Record<typeof PRODUCTS[number]['id'], number>;
 export const ZERO: Amounts = { naturel: 0, rozijnen: 0, appelbeignet: 0 };
-export type Plan = { company: string; date: string; round: number; amounts: Amounts };
+export type Plan = { deliveryAddress?: string; before?: string; company: string; date: string; round: number; amounts: Amounts };
 type Receipt = { amounts: Amounts; recipient: string; at: string; by: string; remainderKey?: string };
 export type Round = Omit<Plan, 'amounts'> & {
   key: string; forecast: Amounts | null; confirmed: Amounts | null; receipt: Receipt | null;
@@ -41,7 +41,13 @@ export function normalizePlan(row: Plan, year: number): Plan {
   if (typeof row.date !== 'string' || row.date.slice(0, 4) !== String(validYear(year)) || !/^\d{4}-12-(?:0[1-9]|[12]\d|3[01])$/.test(row.date))
     throw new InputError('Kies een leverdatum in december ' + year + '.');
   if (!Number.isSafeInteger(row.round) || row.round < 1 || row.round > 99) throw new InputError('Kies een ronde van 1 tot 99.');
-  return { company, date: row.date, round: row.round, amounts: validateAmounts(row.amounts) };
+  const before = row.before?.trim();
+  if (before && !/^([01]\d|2[0-3]):[0-5]\d$/.test(before)) throw new InputError('Vul een geldige uiterste bezorgtijd in.');
+  const deliveryAddress = row.deliveryAddress?.trim();
+  if (deliveryAddress && deliveryAddress.length > 180) throw new InputError('Gebruik maximaal 180 tekens voor het adres.');
+  return { company, date: row.date, round: row.round, amounts: validateAmounts(row.amounts),
+    ...(row.before !== undefined && {before}), ...(row.deliveryAddress !== undefined && {deliveryAddress}) };
+
 }
 export function roundKey(row: Omit<Plan,'amounts'>) {
   return JSON.stringify([row.company.normalize('NFC').toLocaleLowerCase('nl-NL'), row.date, row.round]);
@@ -73,13 +79,15 @@ export function changeBook(book: Book, year: number, change: Change, actor: stri
       if (seen.has(key)) throw new InputError('Dubbele regel voor ' + row.company + ' op ' + row.date + ', ronde ' + row.round + '.');
       seen.add(key);
       const existing = records.get(key);
-      if (existing && same(existing[change.kind], row.amounts)) continue;
+      const deliveryAddress = row.deliveryAddress ?? existing?.deliveryAddress;
+      const before = row.before ?? existing?.before;
+      if (existing && same(existing[change.kind], row.amounts) && existing.before === before && existing.deliveryAddress === deliveryAddress) continue;
       if (existing?.receipt) throw new InputError(row.company + ', ronde ' + row.round + ' op ' + row.date + ' is al afgevinkt.');
       const companyId = row.company.normalize('NFC').toLocaleLowerCase('nl-NL');
       const company = companyNames.get(companyId) ?? row.company;
       companyNames.set(companyId, company);
       const round = existing ?? { key, company, date: row.date, round: row.round, forecast: null, confirmed: null, receipt: null, previousReceipts: [] };
-      records.set(key, { ...round, [change.kind]: row.amounts });
+      records.set(key, { ...round, deliveryAddress, before, [change.kind]: row.amounts });
       modified = true;
     }
   } else if (change?.kind === 'deliver' || change?.kind === 'reopen') {
@@ -94,7 +102,7 @@ export function changeBook(book: Book, year: number, change: Change, actor: stri
           const number = Math.max(...book.rounds.filter(r=>r.company===round.company && r.date===round.date).map(r=>r.round)) + 1;
           const row = normalizePlan({ company: round.company, date: round.date, round: number, amounts: remainder }, year);
           const key = roundKey(row);
-          records.set(key, { key, company: row.company, date: row.date, round: number, confirmed: round.confirmed ? remainder : null,
+          records.set(key, { key, company: row.company, deliveryAddress: round.deliveryAddress, date: row.date, round: number, confirmed: round.confirmed ? remainder : null,
             forecast: round.confirmed ? null : remainder, receipt: null, previousReceipts: [] });
           receipt.remainderKey = key;
         }

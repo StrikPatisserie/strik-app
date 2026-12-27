@@ -22,7 +22,7 @@ export function tripBookKey(year: number, date: string) {
   return 'oliebollen:winkelritten:' + date;
 }
 export type TripChange = { shop: string; product: string } & (
-  { kind: 'dispatch' | 'edit'; id: string; start: string; crates: number } |
+  { kind: 'dispatch' | 'edit'; id: string; start: string; crates: number; pieces?: number } |
   { kind: 'undo' | 'restore'; id: string } |
   { kind: 'plan'; quantities: Counts }
 );
@@ -90,7 +90,9 @@ export function tripRows(demand: TripDemand, book: TripBook, product: string, st
     const ordered = shop.ordered[start]?.[product] ?? 0;
     const loose = looseStock(shop, product, demand, book)[start] ?? 0;
     const remaining = Math.max(0, ordered + loose - sent);
-    const cratesNeeded = capacity ? Math.ceil(remaining / capacity) : null;
+    // The orders are labelled separately. Allocate earlier handoffs to those first.
+    const customerLeft = Math.max(0, ordered - sent);
+    const cratesNeeded = capacity ? Math.ceil(customerLeft / capacity) + Math.ceil((remaining - customerLeft) / capacity) : null;
     return { shop, ordered, loose, sent, sentCrates, legacyPieces, remaining, cratesNeeded, last: entries.at(-1) };
   });
 }
@@ -105,7 +107,9 @@ export function applyTripChange(book: TripBook, demand: TripDemand, change: Trip
     if (change.crates === undefined) throw new ShopError('Vernieuw Winkelritten om hele kratten te registreren.');
     if (!Number.isSafeInteger(change.crates) || change.crates < 1 || change.crates > Math.floor(100000 / capacity))
       throw new ShopError('Vul een geldig aantal hele kratten in.');
-    const quantity = change.crates * capacity;
+    const quantity = change.pieces === undefined ? change.crates * capacity : change.pieces;
+    if (!Number.isSafeInteger(quantity) || quantity < change.crates || quantity > change.crates * capacity)
+      throw new ShopError('Controleer het werkelijke aantal stuks in de kratten.');
     if (typeof change.id !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(change.id))
       throw new ShopError('Open de rit opnieuw.');
     const existing = book.handoffs.find(e => e.id === change.id);
@@ -113,7 +117,7 @@ export function applyTripChange(book: TripBook, demand: TripDemand, change: Trip
     const fields = { id, shop: shop.id, product, start, crates, quantity };
     if (change.kind === 'edit' && (!existing || existing.undone)) throw new ShopError('Deze rit is niet meer actief.');
     if (existing) {
-      if (existing.shop === shop.id && existing.product === change.product && existing.start === change.start && existing.crates === change.crates) return book;
+      if (existing.shop === shop.id && existing.product === change.product && existing.start === change.start && existing.crates === change.crates && existing.quantity === quantity) return book;
       if (change.kind === 'edit') {
         return { ...next, handoffs: book.handoffs.map(e => e === existing ? { ...e, ...fields, edited: { by, at } } : e) };
       }

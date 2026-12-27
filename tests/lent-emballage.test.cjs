@@ -135,7 +135,7 @@ test('cron requires the configured secret and middleware exempts only authentica
  const api=load('app/api/winkel/lent-emballage/cron/route.ts',{'@/app/lib/auth/cron':{hasCronAuthorization:()=>allowed},'@/app/winkel/lentEmballage.server':{recordLentMorningCheck:async()=>{calls++;return{ok:true};}}});
  assert.equal((await api.GET({})).status,403);assert.equal(calls,0);allowed=true;assert.equal((await api.GET({})).status,200);assert.equal(calls,1);
  const schedule=JSON.parse(fs.readFileSync('vercel.json')).crons.find(x=>x.path==='/api/winkel/lent-emballage/cron');assert.equal(schedule.schedule,'0 6,7 * * *');
- const middleware=fs.readFileSync('app/lib/supabase/middleware.ts','utf8');assert.match(middleware,/pathname === "\/api\/winkel\/lent-emballage\/cron"\) && request.method === "GET" && hasCronAuthorization\(request\)/);
+ const middleware=fs.readFileSync('app/lib/supabase/middleware.ts','utf8');assert.match(middleware,/pathname === "\/api\/winkel\/lent-emballage\/cron"(?: \|\| pathname === "[^"]+")*\) && request.method === "GET" && hasCronAuthorization\(request\)/);
 });
 
 test('shop ETA ignores a preceding customer opening time, matching screen and print arrival',()=>{

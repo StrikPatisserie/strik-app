@@ -76,7 +76,7 @@ export default function BusinessDesk({year, initial}: {year: number; initial: Bo
     else if (editor.kind==='reopen' && editor.round) void save({kind:'reopen',key:editor.round.key}, 'Deze ronde staat weer open.');
     else if (editor.kind==='forecast' || editor.kind==='confirmed') {
       const row = {company: editor.round?.company ?? String(data.get('company')), date: editor.round?.date ?? String(data.get('date')),
-        round: editor.round?.round ?? Number(data.get('round')), amounts};
+        round: editor.round?.round ?? Number(data.get('round')), deliveryAddress:String(data.get('address') || ''), before:String(data.get('before') || ''), amounts};
       if (!editor.round) {
         try {
           if (book.rounds.some(r=>r.key===roundKey(normalizePlan(row,year)))) {
@@ -116,7 +116,10 @@ export default function BusinessDesk({year, initial}: {year: number; initial: Bo
         <label>Leverdatum<input type="date" name="date" min={year+'-12-01'} max={year+'-12-31'} defaultValue={addition?.date ?? startDay} required /></label>
         <label>Ronde<input type="number" name="round" min="1" max="99" defaultValue={nextRound} required /></label></div>}
     {editor.kind==='reopen' ? <p>Deze aantallen gaan uit het geleverde totaal totdat je de ronde opnieuw afvinkt.{editing?.receipt?.remainderKey && ' De automatisch aangemaakte vervolgronde wordt ook teruggedraaid.'}</p> :
-      <><div className={styles.fields}>{quantityFields(entryAmounts)}</div>
+      <>{editor.kind!=='deliver' && <div className={styles.fields}>
+        <label>Bezorgadres voor de route<input name="address" maxLength={180} defaultValue={editing?.deliveryAddress ?? addition?.deliveryAddress ?? ''} placeholder="Straat, huisnummer en plaats" /></label>
+        <label>Bezorgen vóór<input name="before" type="time" defaultValue={editing?.before ?? ''} /></label>
+      </div>}<div className={styles.fields}>{quantityFields(entryAmounts)}</div>
       {editor.kind==='deliver' && <><label>Ontvangen door<input name="recipient" maxLength={100} required placeholder="Naam op de afleverbon" /></label><label className={styles.check}><input type="checkbox" name="carry" /> Restant klaarzetten voor een volgende ronde op dezelfde dag</label></>}</>}
     <div className={styles.buttons}><button className={styles.primary} disabled={busy}>{editor.kind==='deliver'?'Geleverde aantallen afvinken':editor.kind==='reopen'?'Ja, heropenen':'Opslaan'}</button>
       <button type="button" onClick={reset} disabled={busy}>Annuleren</button></div>
@@ -149,10 +152,11 @@ export default function BusinessDesk({year, initial}: {year: number; initial: Bo
     {!visible.length && <p className={styles.empty}>{tab==='plan'?'Er zijn nog geen rondes voor deze selectie.':status==='open'?'Geen openstaande leveringen voor deze selectie.':'Er zijn nog geen afgevinkte leveringen voor deze selectie.'}</p>}
     {visible.map(r=><article key={r.key} className={styles.card}>
       <div className={styles.title}><div><small>{dayLabel(r.date)} · Ronde {r.round}</small><h2>{r.company}</h2></div><strong>{r.receipt?'Geleverd':r.confirmed?'Bevestigd':'Prognose'}</strong></div>
+      {(r.before || r.deliveryAddress) && <p><b>{r.before && 'Vóór ' + r.before + ' uur · '}</b>{r.deliveryAddress}</p>}
       {tab==='plan' && r.forecast && <p><b>Prognose</b> {amountLabel(r.forecast)}</p>}
       {tab==='plan' && r.confirmed && <p><b>Besteld</b> {amountLabel(r.confirmed)}</p>}
       {tab==='deliver' && !r.receipt && <p><b>Klaarzetten</b> {amountLabel(planned(r))}</p>}
-      {r.receipt && <p><b>Geleverd</b> {amountLabel(r.receipt.amounts)}<br/>Ontvangen door {r.receipt.recipient} · {new Date(r.receipt.at).toLocaleString('nl-NL',{timeZone:'Europe/Amsterdam',dateStyle:'short',timeStyle:'short'})}</p>}
+      {r.receipt && <p><b>Geleverd</b> {amountLabel(r.receipt.amounts)}<br/>Ontvangen door {r.receipt.recipient} · {new Date(r.receipt.at).toLocaleString('nl-NL',{timeZone:'Europe/Amsterdam',dateStyle:'short',timeStyle:'short'})} · Afgevinkt door {r.receipt.by}</p>}
       {(editing?.key===r.key || addition?.key===r.key) ? editorForm : <div className={styles.buttons}>
         {tab==='plan' && !r.receipt && <><button disabled={busy} onClick={()=>begin({kind:'forecast',round:r})}>Prognose wijzigen</button><button disabled={busy} onClick={()=>begin({kind:'confirmed',round:r})}>{r.confirmed?'Bestelling wijzigen':'Bestelling bevestigen'}</button></>}
         {tab==='plan' && <button disabled={busy} onClick={()=>begin({kind:'confirmed',extraFor:r})}>+ Bijbestelling</button>}

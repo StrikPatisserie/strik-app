@@ -1,5 +1,7 @@
 "use client";
 
+import { mergeDispatch } from "../../oliebollenshop/business/dispatch";
+import type { DispatchState } from "./OliebollenDistribution";
 import { mergeBusinessRouteReceipts } from "../../lib/businessRouteReceipts";
 import { isBusinessReceiptForValue, type BusinessValueExclusion } from "../../lib/businessReceiptValue";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -6224,6 +6226,7 @@ function receiptStopBadges(receipt: ReceiptSummary) {
   const fulfillment = receiptFulfillment(receipt);
   const iceTubs = iceTubCountForReceipt(receipt);
 
+  if (receipt.oliebollenLoad) badges.push("oliebollen");
   if (fulfillment === "afhalen") badges.push("afhaal");
   if (receipt.deliveryWarning) badges.push("! controleer adres");
   if (receipt.tags.includes("vaste klant")) badges.push("vast");
@@ -6352,7 +6355,7 @@ function routeStopForReceipt(receipt: ReceiptSummary, prefix = ""): RouteStop {
     learningTarget: target,
     learningKind: "receipt",
     label: receipt.customer,
-    detail: [time, target, fixedRouteHint ? `vast: ${fixedRouteHint}` : ""]
+    detail: [time, target, fixedRouteHint ? `vast: ${fixedRouteHint}` : "", receipt.oliebollenLoad]
       .filter(Boolean)
       .join(" · "),
     badges: receiptStopBadges(receipt),
@@ -8153,7 +8156,7 @@ function routePrintTimeParts(stop: RouteStop) {
 
   return {
     time: firstPartLooksLikeTime ? firstPart : "",
-    detail: routeStopAddressLabel(stop),
+    detail: [routeStopAddressLabel(stop), oliebollenStopLoad(stop)].filter(Boolean).join(" · "),
   };
 }
 
@@ -8209,6 +8212,7 @@ function buildWeekdayFixedRouteRounds(
   const asStops = (items: ReceiptSummary[], prefix: string) =>
     items.map((receipt) => routeStopForReceipt(receipt, prefix));
 
+  const earlyOliebollen = takeReceipts(r => Boolean(r.oliebollenLoad) && routeDeadlineMinutes(r) <= 540);
   const schoolReceipts = takeReceipts(
     (receipt) =>
       plan.date === specialSchoolDeliveryDate &&
@@ -8389,6 +8393,7 @@ function buildWeekdayFixedRouteRounds(
   );
 
   const busAFirstStops: RouteStop[] = [
+    ...asStops(earlyOliebollen, "A-oliebollen-"),
     ...asStops(busAProCollegeReceipts, "A-pro-college-"),
     fixedShopStop({
       receipts,
@@ -8466,7 +8471,7 @@ function buildWeekdayFixedRouteRounds(
       id: "bus-A-1",
       title: "Ronde 1",
       vehicle: "Bus A",
-      departure: plan.isFuture ? "advies 08:05" : "08:05",
+      departure: (plan.isFuture ? "advies " : "") + (earlyOliebollen.length ? "07:30" : "08:05"),
       tone: busRouteMeta.A.tone,
       stops: busAFirstStops,
       reason:
@@ -8585,7 +8590,7 @@ function applyRouteHistory(
     const source = rounds.find(route => route.stops.some(stop => stop.sourceId === sourceId));
     const target = rounds.find(route => route.id === destinationId);
     const stop = source?.stops.find(stop => stop.sourceId === sourceId);
-    if (!source || !target || !stop) return;
+    if (!source || !target || !stop || stop.id.startsWith("A-oliebollen-")) return;
     const crossingRound = source.id !== target.id;
     const receiving = target.stops.filter(item => item.sourceId !== sourceId);
     if (crossingRound && routeRoundNumber(target) === 1) {
@@ -8600,7 +8605,8 @@ function applyRouteHistory(
     let best: RouteRound[] | null = null;
     let bestScore = Infinity;
     const firstIsShop = routeRoundNumber(target) === 1 && target.stops[0]?.learningKind === "shop" && !target.stops[0].sourceId.endsWith(":emballage");
-    for (let index = firstIsShop ? 1 : 0; index <= receiving.length; index++) {
+    const earlyCount = receiving.filter(s => s.id.startsWith("A-oliebollen-")).length;
+    for (let index = firstIsShop ? 1 : earlyCount; index <= receiving.length; index++) {
       const stops = receiving.slice();
       stops.splice(index, 0, stop);
       const candidate = rounds.map(route => route.id === target.id ? { ...route, road: undefined, stops }
@@ -9301,7 +9307,8 @@ function reconcileRouteDraftRounds(
     );
 
     if (existingRoute) {
-      existingRoute.stops.push(...unassignedStops);
+      existingRoute.stops.unshift(...unassignedStops.filter(s => s.id.startsWith("A-oliebollen-")));
+      existingRoute.stops.push(...unassignedStops.filter(s => !s.id.startsWith("A-oliebollen-")));
       const refreshedRoute = refreshRouteRoundAfterManualMove(
         existingRoute,
         loadProfile
@@ -9896,10 +9903,13 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
   } | null>(null);
   const activeImportedBatch =
     importedBatch?.date === dateState.selectedDate ? importedBatch : null;
+  const [olieState, setOlieState] = useState<DispatchState | null>(null);
+  const activeOlie = olieState?.date === dateState.selectedDate ? olieState : null;
+  const deliveries = activeOlie?.deliveries;
   const activeBusinessData = businessData.date === dateState.selectedDate ? businessData : null;
   const futureGateMessage = futurePlanGateMessage(
     dateState,
-    Boolean(activeImportedBatch || fileSnapshot || activeBusinessData?.receipts.length),
+    Boolean(activeImportedBatch || fileSnapshot || activeBusinessData?.receipts.length || deliveries?.length),
     routeDraft
   );
   const futureGateLoading = Boolean(futureGateMessage && batchLoadState === "loading");
@@ -9911,8 +9921,11 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
   );
   const monthDay = selectedPlan.date.slice(5);
   const baseReceiptSummaries = useMemo(
-    () => mergeBusinessRouteReceipts(buildReceiptSummaries(selectedPlan, activeImportedBatch), (activeBusinessData?.receipts || []).map(normalizeImportedReceipt)),
-    [selectedPlan, activeImportedBatch, activeBusinessData]
+    () => {
+      const current = deliveries?.length && !activeImportedBatch?.receipts.length ? [] : buildReceiptSummaries(selectedPlan, activeImportedBatch);
+      return mergeDispatch(mergeBusinessRouteReceipts(current, (activeBusinessData?.receipts || []).map(normalizeImportedReceipt)), deliveries || []);
+    },
+    [selectedPlan, activeImportedBatch, activeBusinessData, deliveries]
   );
   const excludedSourcesKey = JSON.stringify(routeDraft?.excludedSourceIds || []);
   const routeExcludedSourceIds = useMemo(() => JSON.parse(excludedSourcesKey) as string[], [excludedSourcesKey]);
@@ -10234,6 +10247,7 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
       routeViewDateRef.current = selectedPlan.date;
       pendingRouteDateRef.current = "";
     }
+    else if (routeHasUnsavedChanges) return;
     if (pendingRouteDateRef.current === selectedPlan.date) return;
     if (routeDraft?.date === selectedPlan.date) {
       setManualRouteRounds(
@@ -10249,7 +10263,7 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
     setExcludedRouteStopSourceIds([]);
     setRoutesEdited(false);
     setRouteHasUnsavedChanges(false);
-  }, [automaticRouteRounds, loadProfile, routeDraft, selectedPlan.date]);
+  }, [automaticRouteRounds, loadProfile, routeDraft, selectedPlan.date, routeHasUnsavedChanges]);
 
   useEffect(() => {
     setAcquisitionMessage("");
@@ -10436,6 +10450,11 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
     excludedSourceIds = excludedRouteStopSourceIds
   ) {
     const date = selectedPlan.date;
+    if (date.slice(5) >= "12-28" && (date.startsWith("2026-") || date.endsWith("-12-31")) && (!activeOlie || activeOlie.failed)) {
+      setRouteSaveState("error");
+      setRouteSaveMessage("Haal eerst de oliebollenleveringen op zodat alle stops op de route staan.");
+      return false;
+    }
     if (batchLoadState !== "ready" || !activeBusinessData?.available) {
       setRouteSaveState("error");
       setRouteSaveMessage("Haal eerst de bonnen en B2B-bezorgingen opnieuw op voordat je de route opslaat. Zo blijven alle bezorgingen behouden.");
@@ -11546,9 +11565,12 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
         <BusinessDeliveries christmas date={selectedPlan.date} today={dateState.today} reloadKey={batchReloadCounter} receipts={receiptSummaries} />
       )}
       {monthDay >= "12-28" && (
-        <OliebollenDistribution date={selectedPlan.date} onSelectDate={selectDate} reloadKey={batchReloadCounter} />
+        <OliebollenDistribution date={selectedPlan.date} onSelectDate={selectDate} reloadKey={batchReloadCounter} publish={setOlieState} />
       )}
 
+      {baseReceiptSummaries.filter(b => b.oliebollenLoad && !routeRounds.some(route => route.stops.some(
+        stop => stop.sourceId === "receipt:"+b.id && stop.detail.includes(b.oliebollenLoad!)
+      ))).map(b => <p role="alert" key={b.id}>Controleer de route voor {b.customer}. Deze levering ontbreekt of de aantallen zijn veranderd. {b.oliebollenLoad}</p>)}
       {futureGateMessage ? (
         <div className="relative mt-5 min-h-[35rem]">
           <WaitingPlanBackdrop />
@@ -12663,6 +12685,11 @@ function routeGroupDisplayTitle(vehicle: string) {
   return vehicle;
 }
 
+function oliebollenStopLoad(stop: RouteStop) {
+  const idx = stop.detail.indexOf(" · Oliebollen · ");
+  return idx < 0 ? "" : stop.detail.slice(idx+3);
+}
+
 function routeStopAddressLabel(stop: RouteStop) {
   return roadStopAddress(stop) || "Adres controleren";
 }
@@ -13204,6 +13231,7 @@ function RoutesPanel({
                             <span className="mt-0.5 block truncate text-[0.72rem] font-normal leading-tight tracking-normal text-[#6b645b]">
                               {routeStopAddressLabel(stop)}
                             </span>
+                            {oliebollenStopLoad(stop) && <span className="block text-xs font-bold">{oliebollenStopLoad(stop)}</span>}
                             {stopTiming && (
                               <span className="mt-0.5 block text-[0.59rem] font-bold leading-tight tracking-normal text-[#527057]">
                                 <span className="flex flex-wrap items-center gap-1">
