@@ -28,8 +28,8 @@ function ShopTable({ data }: { data: Day }) {
           <th scope="row">{d.company} · Ronde {d.round}{d.before && ' · vóór '+d.before} · {d.confirmed?'Bevestigd':'Prognose'}
             <SupplyNotice labels={supplyLabels(d.supplies)} />
             <div>{d.address || <span role="alert">Vul het adres in bij B2B. Deze stop staat nog niet in de route.</span>}</div></th>
-          {PRODUCTS.map(({id})=><td key={id}><strong>{d.amounts[id]}</strong><small>{crateText(id,d.amounts[id])}</small></td>)}
-          <td><strong>{PRODUCTS.reduce((n,p)=>n+packing(p.id,d.amounts[p.id]).crates,0)}</strong></td>
+          {PRODUCTS.map(({id})=><td key={id}><strong>{d.amounts[id]}</strong><small className={d.amounts[id] ? styles.crates : undefined}>{crateText(id,d.amounts[id])}</small></td>)}
+          <td><strong className={styles.crates}>{PRODUCTS.reduce((n,p)=>n+packing(p.id,d.amounts[p.id]).crates,0)}</strong></td>
         </tr>)}</tbody>
       </table>
     </div>}
@@ -44,7 +44,7 @@ function ShopTable({ data }: { data: Day }) {
             const crates = shopCrateLabel(line.id, pieces);
             return <td key={line.id}>
               <strong>{pieces}</strong>
-              {crates && pieces > 0 && <small>{crates}</small>}
+              {crates && pieces > 0 && <small className={styles.crates}>{crates}</small>}
               {detail && <small>{line.ordered} besteld · {line.extra} losse verkoop</small>}
             </td>;
           })}

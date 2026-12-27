@@ -482,7 +482,11 @@ test('email shows the combined half-crate fill, exact reservations, remaining st
   s.extraByDate = {[date]:{naturel:115,rozijnen:165,appelbeignet:33}};
   const h=harness([s],{evening:true});
   await h.api.sendEveningSummary(new Date('2026-12-27T20:00:00Z'));
-  const table=readTable(h.calls[0].html);
+  const html=h.calls[0].html, table=readTable(html);
+  const boxed = Array.from(html.matchAll(/<strong style="[^"]*background-color:#000000;color:#ffffff;[^"]*">([^<]+)<\/strong>/g), m=>m[1]);
+  assert.equal(boxed.length, (m.SHOPS.length + 1) * 4);
+  assert(boxed.includes('½ krat'));
+  assert(boxed.includes('6 kratten'));
   const i=table.findIndex(([title])=>title.startsWith('Lent '));
   assert.deepEqual(table[i],['Lent 6 kratten','180 3 kratten','120 2 kratten','45 ½ krat']);
   assert.deepEqual(table[i+1],['Waarvan klantbesteld','6 st.','5 st.','4 st.']);

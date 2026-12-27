@@ -20,6 +20,20 @@
 .panel th { font-weight: 700; }
 .panel td strong { font-size: 18px; line-height: 1.15; }
 .panel td small { display: block; color: #506150; font-size: 12px; }
+.panel td .crates {
+  display: block;
+  width: fit-content;
+  margin: 4px 0 0 auto;
+  padding: 4px 8px;
+  background: #000;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
 .panel tfoot td, .panel tfoot tr > th { background: #e8eee4; font-weight: 800; }
 @media (max-width: 600px) {
   .panel { font-size: 12px; }

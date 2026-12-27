@@ -16,11 +16,13 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
   const dateLabel = pickupDateLabel(date);
   const clock = new Intl.DateTimeFormat('nl-NL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' }).format(capturedAt);
   const small = 'font-size:13px;font-weight:400;color:#514a45';
+  const crateBox = (label: string, compact = false) =>
+    `<strong style="display:inline-block;box-sizing:border-box;max-width:100%;margin-top:4px;padding:4px 6px;background-color:#000000;color:#ffffff;font-size:${compact ? 14 : 17}px;line-height:1.2;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact">${label}</strong>`;
   const render = (row: CrateRow) => {
     const border = row === total ? '2px solid #342e29' : '1px solid #c3d3bc';
     const cell = 'vertical-align:top;padding:10px 2px 6px;border-top:' + border;
     const counts = COLUMNS.map(({ id }) =>
-      `<td align="center" style="${cell}"><strong style="font-size:19px">${row.amounts[id]}</strong><br><span style="${small}">${crateRowLabel(row,id) ?? '–'}</span></td>`
+      `<td align="center" style="${cell}"><strong style="font-size:16px">${row.amounts[id]}</strong><br>${crateBox(crateRowLabel(row,id) ?? '–')}</td>`
     ).join('');
     const reserved = row.reserved;
     const split = reserved ? `<tr><td style="${small};padding-bottom:8px">Waarvan klantbesteld</td>${COLUMNS.map(({ id }) =>
@@ -30,7 +32,7 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
       `<td align="center" style="${small};padding-bottom:8px">${stockLabel(stock[id])}</td>`).join('')}</tr>` : '';
     const supplies = row.extras.length ? `<tr><td colspan="4" bgcolor="#000000" style="padding:10px 12px;background-color:#000000;color:#ffffff;font-size:16px;line-height:1.45;font-weight:bold;-webkit-print-color-adjust:exact;print-color-adjust:exact">
       <span style="white-space:nowrap"><span aria-hidden="true" style="display:inline-block;width:20px;line-height:20px;text-align:center;border-radius:50%;background-color:#ffffff;color:#000000;font-weight:bold">!</span> OOK MEEGEVEN</span> · ${row.extras.map(escape).join(' · ')}</td></tr>` : '';
-    return `<tr><th scope="row" align="left" style="${cell};overflow-wrap:anywhere">${escape(row.name)}<br><span style="${small}">${totalCrates(row)}${row.detail ? '<br>' + escape(row.detail) : ''}</span></th>${counts}</tr>${split}${loose}${supplies}`;
+    return `<tr><th scope="row" align="left" style="${cell};overflow-wrap:anywhere">${escape(row.name)}<br>${crateBox(totalCrates(row),true)}${row.detail ? '<br><span style="'+small+'">' + escape(row.detail) + '</span>' : ''}</th>${counts}</tr>${split}${loose}${supplies}`;
   };
   return {
     subject: (test ? '[TEST] ' : '') + 'Oliebollen klaarzetten per winkel · ' + dateLabel,

@@ -63,6 +63,12 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
     });
   }
 
+  function crateBox(label: string, center: number, top: number, compact = false) {
+    const w = compact ? 86 : 96, h = compact ? 18 : 23;
+    const size = Math.min(compact ? 12 : 15, (w-12) / bold.widthOfTextAtSize(label, 1));
+    page.drawRectangle({ x:center-w/2, y:height-top-h, width:w, height:h, color:black });
+    text(label,center,top+h/2+size*.35,size,true,'center',white);
+  }
   function drawSupplies(extras: string[], top: number, barHeight: number) {
     const mid = top + barHeight/2;
     page.drawRectangle({ x:left, y:height-top-barHeight, width, height:barHeight, color:black });
@@ -85,7 +91,7 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
       } else extras.push(label);
     }
     const barHeight = extras.length ? extras.length * supplyLeading + 14 : 0;
-    const content = Math.max(34, name.length*17 + 14 + info.length*13);
+    const content = Math.max(43, name.length*17 + 22 + info.length*13);
     return { row, name, info, extras, barHeight, content, h: content + (row.reserved ? 18 : 0) + (row.stock ? 18 : 0) + (barHeight ? barHeight+5 : 0) + 23 };
   }
   const lines = [...rows,total].map(layout);
@@ -102,12 +108,12 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
     rule(y, y === top || row === total);
     const base = y + 24 + Math.floor(pad/2);
     name.forEach((s,i) => text(s,left,base+i*17,15,true));
-    const sub = base + (name.length-1)*17 + 16;
-    text(totalCrates(row),left,sub,11,row===total,'left',grey);
-    info.forEach((s,i) => text(s,left,sub+14+i*13,10.5,true));
+    const sub = base + (name.length-1)*17 + 6;
+    crateBox(totalCrates(row),left+43,sub,true);
+    info.forEach((s,i) => text(s,left,sub+33+i*13,10.5,true));
     COLUMNS.forEach(({id},i) => {
-      text(String(row.amounts[id]),centers[i],base+1,19,true,'center');
-      text(crateRowLabel(row,id) ?? '–',centers[i],base+17,11.5,false,'center',grey);
+      text(String(row.amounts[id]),centers[i],base,16,true,'center');
+      crateBox(crateRowLabel(row,id) ?? '–',centers[i],base+5);
     });
     let extraY = base + content + 1;
     const reserved = row.reserved;
