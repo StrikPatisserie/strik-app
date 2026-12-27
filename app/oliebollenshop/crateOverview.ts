@@ -1,7 +1,7 @@
 import { dispatchRows, packing } from './business/dispatch';
 import { PRODUCTS, ZERO, sumAmounts, supplyLabels, type Amounts, type Round } from './business/rounds';
 import { shopDistribution } from './shopDistribution';
-import type { Product, StoreState } from './model';
+import { piecesPerCrate, type Product, type StoreState } from './model';
 
 export const COLUMNS = [
   { id: 'rozijnen', title: 'MET', detail: 'rozijnen' },
@@ -14,10 +14,20 @@ export type CrateRow = {
   amounts: Amounts;
   crates: Amounts;
   reserved?: Amounts;
+  stock?: Amounts;
   extras: string[];
 };
 export const crateCount = (n: number) => n === 1 ? '1 krat' : n + ' kratten';
 export const totalCrates = (row: CrateRow) => crateCount(COLUMNS.reduce((n, p) => n + row.crates[p.id], 0));
+// A half-full crate takes one physical crate on the van. Show the fill level
+// separately, without changing either the transport count or manual corrections.
+export function stockLabel(id: keyof Amounts, pieces: number) {
+  if (!pieces) return '–';
+  const { full, rest } = packing(id, pieces);
+  const label = pieces + ' st.';
+  if (!rest) return label + ' · ' + crateCount(full);
+  return rest * 2 === piecesPerCrate(id) ? label + ' · ' + (full || '') + '½ krat' : label;
+}
 function cratesFor(amounts: Amounts) {
   const crates = { ...ZERO };
   for (const { id } of COLUMNS) crates[id] = packing(id, amounts[id]).crates;
@@ -44,6 +54,7 @@ export function crateOverview(states: StoreState[], products: Product[], date: s
       amounts: sumAmounts([ordered, extra]),
       crates: sumAmounts([cratesFor(ordered), cratesFor(extra)]),
       reserved: COLUMNS.some(p => ordered[p.id]) ? ordered : undefined,
+      stock: COLUMNS.some(p => extra[p.id]) ? extra : undefined,
     });
   }
   const total: CrateRow = {

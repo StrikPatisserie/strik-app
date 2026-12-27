@@ -464,12 +464,26 @@ test('one packing table with reserved pieces included, partial crates kept separ
   assert.match(table[2][0],/2 dozen oliebolzakken · 1 zak losse poedersuiker · 3 dozen poedersuikerzakjes/);
   assert.match(table[3][0],/AH Malden 0 kratten/);
   assert.match(table[4][0],/1 doos oliebolzakken/);
-  assert.deepEqual(table.at(-3),['Lent 6 kratten','60 2 kratten','55 2 kratten','90 2 kratten']);
+  assert.deepEqual(table.at(-4),['Lent 6 kratten','60 2 kratten','55 2 kratten','90 2 kratten']);
+  assert.deepEqual(table.at(-2),['Losse verkoop','54 st.','50 st.','86 st.']);
   assert.deepEqual(table.at(-1),['Dagtotaal 27 kratten','560 11 kratten','455 9 kratten','490 7 kratten']);
   assert.doesNotMatch(html,/Vooruitblik|<input|background:/);
   assert.match(html,/560 oliebollen met rozijnen, 455 zonder rozijnen en 490 appelbeignets/);
   const doc=await require('pdf-lib').PDFDocument.load(Buffer.from(h.calls[0].oliebollenPdf,'base64'));
   assert.equal(doc.getPageCount(),1);
+});
+
+test('half crates of loose shop stock stay separate from exact preorders and whole transport crates', async () => {
+  const date='2026-12-28', s=state('lent',{pickupDate:date});
+  s.extraByDate = {[date]:{naturel:120,rozijnen:210,appelbeignet:45}};
+  const h=harness([s],{evening:true});
+  await h.api.sendEveningSummary(new Date('2026-12-27T19:05:00Z'));
+  const table=readTable(h.calls[0].html);
+  const i=table.findIndex(([title])=>title.startsWith('Lent '));
+  assert.deepEqual(table[i],['Lent 10 kratten','216 5 kratten','125 3 kratten','49 2 kratten']);
+  assert.deepEqual(table[i+1],['Waarvan klantbesteld','6 st.','5 st.','4 st.']);
+  assert.deepEqual(table[i+2],['Losse verkoop','210 st. · 3½ krat','120 st. · 2 kratten','45 st. · ½ krat']);
+  assert.deepEqual(table.at(-1),['Dagtotaal 10 kratten','216 5 kratten','125 3 kratten','49 2 kratten']);
 });
 
 test('AH Gennep reports only delivered packages and waits for an outstanding packages-only round', () => {

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { PDFDocument, StandardFonts, rgb, type PDFPage } from 'pdf-lib';
 import { localDate, pickupDateLabel, piecesPerCrate, type Product, type StoreState } from './model';
 import type { Round } from './business/rounds';
-import { crateOverview, crateCount, totalCrates, COLUMNS, type CrateRow } from './crateOverview';
+import { crateOverview, crateCount, stockLabel, totalCrates, COLUMNS, type CrateRow } from './crateOverview';
 
 const ink = rgb(.10, .12, .10), grey = rgb(.29, .30, .29), sage = rgb(195/255,211/255,188/255);
 const left = 32, right = 563, width = right - left, height = 842;
@@ -66,7 +66,7 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
     const info = wrap(row.detail, 157, 10.5);
     const extras = row.extras.length ? wrap('Ook meegeven  ·  '+row.extras.join('  ·  '), width-1, 11, true) : [];
     const content = Math.max(34, name.length*17 + 14 + info.length*13);
-    return { row, name, info, extras, content, h: content + (row.reserved ? 18 : 0) + extras.length*15 + 23 };
+    return { row, name, info, extras, content, h: content + (row.reserved ? 18 : 0) + (row.stock ? 18 : 0) + extras.length*15 + 23 };
   }
   const lines = [...rows,total].map(layout);
   const top = 136, bottom = 743;
@@ -96,6 +96,12 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
       COLUMNS.forEach(({id},i) => text(reserved[id] ? reserved[id]+' st.' : '–',centers[i],extraY,11,true,'center'));
       extraY += 18;
     }
+    const stock = row.stock;
+    if (stock) {
+      text('Losse verkoop',left,extraY,10.5);
+      COLUMNS.forEach(({id},i) => text(stockLabel(id,stock[id]),centers[i],extraY,10.5,false,'center'));
+      extraY += 18;
+    }
     extras.forEach((s,i) => text(s,left,extraY+i*15,11,true));
     y += h + pad;
   }
@@ -103,7 +109,7 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
     page=p;
     rule(756);
     text('Zet klantbestellingen apart met de winkelnaam en KLANTBESTELD op de krat.',left,777,11,true);
-    text('Die stuks en kratten zitten al in de winkeltotalen. Ook een deels gevulde krat telt mee.',left,794,10,false,'left',grey);
+    text('Klantbestellingen zitten al in het totaal. Een halfvolle krat telt voor vervoer als één krat.',left,794,10,false,'left',grey);
     text('STRIK PATISSERIE',left,816,9,true,'left',grey);
     text((i+1)+' / '+doc.getPageCount(),right,816,9,true,'right',grey);
   });

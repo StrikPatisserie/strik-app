@@ -1,6 +1,6 @@
 import type { Round } from './business/rounds';
 import { localDate, pickupDateLabel, pickupDates, type Product, type StoreState } from './model';
-import { COLUMNS, crateCount, crateOverview, totalCrates, type CrateRow } from './crateOverview';
+import { COLUMNS, crateCount, crateOverview, stockLabel, totalCrates, type CrateRow } from './crateOverview';
 
 export function eveningPickupDate(now: Date) {
   const day = localDate(now);
@@ -25,8 +25,11 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
     const reserved = row.reserved;
     const split = reserved ? `<tr><td style="${small};padding-bottom:8px">Waarvan klantbesteld</td>${COLUMNS.map(({ id }) =>
       `<td align="center" style="${small};padding-bottom:8px">${reserved[id]} st.</td>`).join('')}</tr>` : '';
+    const stock = row.stock;
+    const loose = stock ? `<tr><td style="${small};padding-bottom:8px">Losse verkoop</td>${COLUMNS.map(({ id }) =>
+      `<td align="center" style="${small};padding-bottom:8px">${stockLabel(id, stock[id])}</td>`).join('')}</tr>` : '';
     const supplies = row.extras.length ? `<tr><td colspan="4" style="padding:0 2px 10px"><b>Ook meegeven</b> · ${row.extras.join(' · ')}</td></tr>` : '';
-    return `<tr><th scope="row" align="left" style="${cell};overflow-wrap:anywhere">${escape(row.name)}<br><span style="${small}">${totalCrates(row)}${row.detail ? '<br>' + escape(row.detail) : ''}</span></th>${counts}</tr>${split}${supplies}`;
+    return `<tr><th scope="row" align="left" style="${cell};overflow-wrap:anywhere">${escape(row.name)}<br><span style="${small}">${totalCrates(row)}${row.detail ? '<br>' + escape(row.detail) : ''}</span></th>${counts}</tr>${split}${loose}${supplies}`;
   };
   return {
     subject: (test ? '[TEST] ' : '') + 'Oliebollen klaarzetten per winkel · ' + dateLabel,
@@ -40,7 +43,7 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
         <thead><tr><th width="34%" align="left">Bestemming</th>${COLUMNS.map(p => `<th width="22%" align="center" style="font-size:15px;padding:8px 0">${p.title}</th>`).join('')}</tr></thead>
         <tbody>${rows.map(render).join('')}${render(total)}</tbody>
       </table>
-      <p style="${small}">Per krat passen er 60 oliebollen of 90 appelbeignets. Ook een gedeeltelijk gevulde krat telt mee.</p>
+      <p style="${small}">Per krat passen er 60 oliebollen of 90 appelbeignets. Een halfvolle krat telt voor vervoer als één krat.</p>
       <p style="${small}">Stand van ${pickupDateLabel(localDate(capturedAt))} om ${clock} uur</p>
     </div></body></html>`,
   };
