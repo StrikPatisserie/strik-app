@@ -74,7 +74,8 @@ function getParentRoute(pathname: string) {
 
 export default function StrikBackButton({
   href,
-}: Readonly<{ href?: string }>) {
+  label = "Terug",
+}: Readonly<{ href?: string; label?: string }>) {
   const pathname = usePathname();
   const router = useRouter();
   const parentRoute = getParentRoute(pathname);
@@ -86,7 +87,7 @@ export default function StrikBackButton({
 
   const backEvent = pathname === "/bruidstaarten/studio"
     ? WEDDING_CAKE_STUDIO_BACK_EVENT
-    : pathname === "/sinterklaas/b2b" || pathname === "/kerst/b2b"
+    : pathname === "/sinterklaas/b2b" || pathname === "/kerst/b2b" || pathname === "/feestdagen/bedrijven"
       ? B2B_ORDER_BACK_EVENT
       : "";
 
@@ -107,7 +108,7 @@ export default function StrikBackButton({
         className={className}
       >
         <span className="text-base leading-none">←</span>
-        Terug
+        {label}
       </button>
     );
   }
@@ -118,7 +119,7 @@ export default function StrikBackButton({
       className={className}
     >
       <span className="text-base leading-none">←</span>
-      Terug
+      {label}
     </Link>
   );
 }

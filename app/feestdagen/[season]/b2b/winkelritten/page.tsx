@@ -8,7 +8,7 @@ import ShopTripsDesk from '../../../../oliebollenshop/business/ShopTripsDesk';
 
 export const dynamic = 'force-dynamic';
 export default async function ShopTripsPage({ params, searchParams }: {
-  params: Promise<{ season: string }>; searchParams: Promise<{ jaar?: string; dag?: string }>;
+  params: Promise<{ season: string }>; searchParams: Promise<{ jaar?: string; dag?: string; van?: string; tab?: string }>;
 }) {
   const profile = await requireCurrentProfile();
   if ((await params).season !== 'oud-en-nieuw' || !(await canOpenBusinessDesk(profile))) notFound();
@@ -20,5 +20,10 @@ export default async function ShopTripsPage({ params, searchParams }: {
   const date = query.dag ?? dates.find(d => d >= today) ?? dates[dates.length - 1];
   if (!dates.includes(date)) notFound();
   const { book, demand } = await readShopTrips(year, date);
-  return <StrikShell extraWide><ShopTripsDesk key={date} year={year} dates={dates} demand={demand} initial={book} /></StrikShell>;
+  const navigation = new URLSearchParams({ jaar: String(year) });
+  if (query.van === 'dagstart') navigation.set('van', 'dagstart');
+  if (query.tab === 'deliver' || query.tab === 'plan') navigation.set('tab', query.tab);
+  return <StrikShell extraWide backHref={`/feestdagen/oud-en-nieuw/b2b?${navigation}&dag=${date}`} backLabel="Logistiek">
+    <ShopTripsDesk key={date} navigation={navigation.toString()} dates={dates} demand={demand} initial={book} year={year} />
+  </StrikShell>;
 }

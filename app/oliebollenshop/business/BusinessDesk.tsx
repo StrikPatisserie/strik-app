@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { localDate } from '../model';
+import { localDate, pickupDates } from '../model';
 import { saveRounds } from './actions';
 import { changeBook, effective, planned, roundKey, normalizePlan, PRODUCTS, sumAmounts, ZERO, type Amounts, type Book, type Change, type Plan, type Round } from './rounds';
 import { downloadReceipts, downloadTemplate, planFromSheet } from './sheets';
@@ -18,12 +18,14 @@ function formAmounts(data: FormData): Amounts {
 const amountLabel = (a: Amounts) => PRODUCTS.filter(({id}) => a[id] > 0).map(({id,name}) => a[id] + ' ' + name.toLowerCase()).join(' · ') || '0 stuks';
 const dayLabel = (day: string) => new Intl.DateTimeFormat('nl-NL', {weekday:'short', day:'numeric', month:'short', timeZone:'Europe/Amsterdam'}).format(new Date(day+'T12:00:00Z'));
 type Editor = { kind: 'forecast'|'confirmed'|'deliver'|'reopen'; round?: Round; extraFor?: Round };
-export default function BusinessDesk({year, initial}: {year: number; initial: Book}) {
+export default function BusinessDesk({year, initial, initialDay, initialTab, fromDayStart}: {
+  year: number; initial: Book; initialDay: string; initialTab: 'plan'|'deliver'; fromDayStart: boolean;
+}) {
   const router = useRouter();
   const [savedBook,setBook] = useState(initial);
-  const [tab,setTab] = useState<'plan'|'deliver'>('plan');
+  const [tab,setTab] = useState<'plan'|'deliver'>(initialTab);
   const [company,setCompany] = useState('');
-  const [day,setDay] = useState('');
+  const [day,setDay] = useState(initialDay);
   const [status,setStatus] = useState('open');
   const [editor,setEditor] = useState<Editor|null>(null);
   const [importOpen,setImportOpen] = useState(false);
@@ -43,7 +45,7 @@ export default function BusinessDesk({year, initial}: {year: number; initial: Bo
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
   },[router, editor, importOpen, busy]);
   const companies = Array.from(new Set(book.rounds.map(r=>r.company))).sort((a,b)=>a.localeCompare(b,'nl'));
-  const dates = Array.from(new Set(book.rounds.map(r=>r.date))).sort();
+  const dates = Array.from(new Set([...book.rounds.map(r=>r.date), ...(initialDay ? [initialDay] : [])])).sort();
   const today = localDate();
   const startDay = day || dates.find(d=>d>=today) || (today.startsWith(year+'-12-') ? today : year+'-12-28');
   const selected = book.rounds.filter(r=>(!company || company===r.company) && (!day || day===r.date))
@@ -124,13 +126,15 @@ export default function BusinessDesk({year, initial}: {year: number; initial: Bo
     <div className={styles.buttons}><button className={styles.primary} disabled={busy}>{editor.kind==='deliver'?'Geleverde aantallen afvinken':editor.kind==='reopen'?'Ja, heropenen':'Opslaan'}</button>
       <button type="button" onClick={reset} disabled={busy}>Annuleren</button></div>
   </form>;
+  const trips = new URLSearchParams({ jaar: String(year), tab });
+  if (pickupDates(year).includes(day)) trips.set('dag', day);
+  if (fromDayStart) trips.set('van', 'dagstart');
   return <main className={styles.page} aria-busy={busy}>
-    <Link href={'/feestdagen/oud-en-nieuw?jaar='+year}>← Oud &amp; Nieuw {year}</Link>
     <h1>Logistiek</h1>
     <nav className={styles.tabs} aria-label="Oliebollenlogistiek">
       <button aria-pressed={tab==='plan'} disabled={busy} onClick={()=>{reset();setTab('plan')}}>Prognoses &amp; bestellingen</button>
       <button aria-pressed={tab==='deliver'} disabled={busy} onClick={()=>{reset();setTab('deliver')}}>Leveringen afvinken</button>
-      <Link href={'/feestdagen/oud-en-nieuw/b2b/winkelritten?jaar='+year}>Winkelritten</Link>
+      <Link href={'/feestdagen/oud-en-nieuw/b2b/winkelritten?'+trips}>Winkelritten</Link>
     </nav>
     <div className={styles.filters}><label>Bedrijf<select value={company} disabled={busy} onChange={e=>{reset();setCompany(e.target.value)}}><option value="">Alle bedrijven</option>{companies.map(c=><option key={c}>{c}</option>)}</select></label>
       <label>Leverdatum<select value={day} disabled={busy} onChange={e=>{reset();setDay(e.target.value)}}><option value="">Alle dagen</option>{dates.map(d=><option key={d} value={d}>{dayLabel(d)}</option>)}</select></label>

@@ -13,5 +13,5 @@ export default async function StartPage({params,searchParams}:{params:Promise<{s
  const previousEvaluation=previous?await getHolidayEvaluationDocument(`${h.slug}-${previous.year}`):null;
  const previousTips=previousEvaluation?.tipsBody||previous?.notes.next||"";
  const initial=existing?.state==="opening"?existing.config:{...emptyConfig(year),owner:profile.full_name||"",letters:id==="sint",business:["sint","kerst"].includes(id),mailing:["sint","kerst"].includes(id),assortment:previous?.config.assortment||"",instructions:previousTips};
- return <StrikShell wide><div className={styles.page}><StartWizard id={id} year={year} initial={initial} previousTips={previousTips} resuming={existing?.state==="opening"}/></div></StrikShell>;
+ return <StrikShell wide backHref={existing ? `/feestdagen/${id}?jaar=${year}` : `/feestdagen?jaar=${year}`} backLabel={existing ? h.name : "Feestdagen"}><div className={styles.page}><StartWizard id={id} year={year} initial={initial} previousTips={previousTips} resuming={existing?.state==="opening"}/></div></StrikShell>;
 }

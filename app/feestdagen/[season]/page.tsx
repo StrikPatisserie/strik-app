@@ -22,10 +22,10 @@ export default async function SeasonPage({params,searchParams}:{params:Promise<{
  ...(config?.mailing?[{href:`/feestdagen/nieuwsbrief?seizoen=${id}&jaar=${year}`,permission:id==="kerst"?"/kerst/mailing":"/sinterklaas/mailing",title:"Nieuwsbrief",detail:"Gedeelde contacten, eigen campagne per seizoen en jaar"}]:[]),
  ...(id==="vierdaagse"?[{href:"/vierdaagse",title:"Kraam & bediening",detail:"De bestaande Vierdaagse-werkomgeving"}]:[]),
  ];
- return <StrikShell extraWide><div className={styles.page}><Link className={styles.muted} href={`/feestdagen?jaar=${year}`}>← Feestdagen {year}</Link><header className={styles.header}><div><p className={styles.eyebrow}>Feestdagen · {year}</p><h1>{h.name}</h1></div>{(season || id !== "vierdaagse") && <span className={`${styles.badge} ${season?.state==="active"?"":styles.off}`}>{season?.state==="active"?"Aan":season?.state==="closed"?"Afgesloten":season?"Nog afronden":"In voorbereiding"}</span>}</header>
+ return <StrikShell extraWide backHref={`/feestdagen?jaar=${year}`} backLabel="Feestdagen"><div className={styles.page}><header className={styles.header}><div><p className={styles.eyebrow}>Feestdagen · {year}</p><h1>{h.name}</h1></div>{(season || id !== "vierdaagse") && <span className={`${styles.badge} ${season?.state==="active"?"":styles.off}`}>{season?.state==="active"?"Aan":season?.state==="closed"?"Afgesloten":season?"Nog afronden":"In voorbereiding"}</span>}</header>
  {modules.length>0&&<div className={styles.grid}>{modules.filter(m=>canAccessPath(profile,("permission" in m?m.permission:undefined)||m.href)).map(m=><Link key={m.href} className={styles.card} href={m.href}><h2>{m.title}</h2><p className={styles.muted}>{m.detail}</p><span>Open →</span></Link>)}</div>}
  {id === "oud-en-nieuw" && <nav className={styles.oliebollenMenu} aria-label="Oliebollen">
-   {canAccessPath(profile, "/winkel/oliebollen") && <Link className={styles.oliebollenButton} href={`/winkel/oliebollen?jaar=${year}`}>
+   {canAccessPath(profile, "/winkel/oliebollen") && <Link className={styles.oliebollenButton} href={`/winkel/oliebollen?jaar=${year}&van=oud-en-nieuw`}>
      <Image src="/APP_icons_strikk__winkel.svg" width={52} height={52} alt="" />
      <span>Oliebollen</span><strong>Winkel &amp; webshop</strong>
    </Link>}

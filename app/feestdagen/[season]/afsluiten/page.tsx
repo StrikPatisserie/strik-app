@@ -10,5 +10,5 @@ export default async function ClosePage({params,searchParams}:{params:Promise<{s
  await requireAdminProfile();const {season:id}=await params,query=await searchParams,h=holiday(id);if(!h)notFound();
  const year=/^20\d{2}$/.test(query.jaar||"")?Number(query.jaar):amsterdamYear(),season=await getSeason(id,year);if(!season)notFound();
  const [sources,central]=await Promise.all([wordpressSeason(h.id,year,"read"),id==="sint"?previewCentral(year):Promise.resolve({})]);
- return <StrikShell wide><div className={styles.page}><CloseWizard id={id} year={year} outstanding={seasonSummary(sources,central).outstanding} resuming={season.state==="closing"} initialNotes={season.closure_notes}/></div></StrikShell>;
+ return <StrikShell wide backHref={`/feestdagen/${id}?jaar=${year}`} backLabel={h.name}><div className={styles.page}><CloseWizard id={id} year={year} outstanding={seasonSummary(sources,central).outstanding} resuming={season.state==="closing"} initialNotes={season.closure_notes}/></div></StrikShell>;
 }

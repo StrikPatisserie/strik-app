@@ -15,7 +15,12 @@ type Props = {
 
 export default function HolidayOverview({ year, years, ids, editions, manager, b2bSeasons, mailingSeasons }: Props) {
   const visible = HOLIDAYS.filter(h => ids.includes(h.id));
-  const business = editions.find(s => b2bSeasons.includes(s.season) && s.state === "active" && s.config.business);
+  // Keep the two year-end tasks available without reopening the Christmas menu.
+  const christmas = ids.includes("oud-en-nieuw") && !ids.includes("kerst")
+    ? editions.find(s => s.season === "kerst" && s.state === "active")
+    : undefined;
+  const christmasOrders = christmas?.config.business && b2bSeasons.includes("kerst");
+  const business = editions.find(s => ids.includes(s.season) && b2bSeasons.includes(s.season) && s.state === "active" && s.config.business);
   const mailing = editions.find(s => mailingSeasons.includes(s.season) && s.state === "active" && s.config.mailing);
   return <div className={styles.overview}>
     <header className={styles.heading}>
@@ -34,6 +39,10 @@ export default function HolidayOverview({ year, years, ids, editions, manager, b
     {(business || mailing) && <nav className={styles.shortcuts} aria-label="Gezamenlijke onderdelen">
       {business && <Link href={`/feestdagen/bedrijven?seizoen=${business.season}&jaar=${year}`}>B2B-bestellingen <span aria-hidden="true">↗</span></Link>}
       {mailing && <Link href={`/feestdagen/nieuwsbrief?seizoen=${mailing.season}&jaar=${year}`}>Nieuwsbrief <span aria-hidden="true">↗</span></Link>}
+    </nav>}
+    {christmas && (manager || christmasOrders) && <nav className={styles.shortcuts} aria-label="Kerst afronden">
+      {christmasOrders && <Link href={`/feestdagen/bedrijven?seizoen=kerst&jaar=${year}`}>B2B-bestellingen Kerst <span aria-hidden="true">↗</span></Link>}
+      {manager && <Link href={`/feestdagen/kerst/evaluatie?jaar=${year}`}>Evaluatie Kerst {year} <span aria-hidden="true">↗</span></Link>}
     </nav>}
     {manager && <Link className="mt-5 inline-block text-sm underline underline-offset-4" href="/settings?tab=feestdagen">Feestdagen kiezen</Link>}
   </div>;

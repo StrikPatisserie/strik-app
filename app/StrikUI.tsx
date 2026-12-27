@@ -273,6 +273,7 @@ export function StrikShell({
   extraWide = false,
   tone = "mint",
   backHref,
+  backLabel,
   embedded = false,
 }: Readonly<{
   children: React.ReactNode;
@@ -280,6 +281,7 @@ export function StrikShell({
   extraWide?: boolean;
   tone?: "default" | "mint";
   backHref?: string;
+  backLabel?: string;
   embedded?: boolean;
 }>) {
   if (embedded) return <section data-production-embedded className="min-w-0 text-[#2b3e32]">{children}</section>;
@@ -302,7 +304,7 @@ export function StrikShell({
         />
       )}
       <div className={`relative mx-auto w-full ${extraWide ? "max-w-[96rem]" : wide ? "max-w-6xl" : "max-w-4xl"}`}>
-        <StrikBackButton href={backHref} />
+        <StrikBackButton href={backHref} label={backLabel} />
         {children}
       </div>
     </main>

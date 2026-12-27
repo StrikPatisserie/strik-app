@@ -15,7 +15,7 @@ function text(node) {
   if (typeof node === 'string' || typeof node === 'number') return String(node);
   return Array.isArray(node) ? node.map(text).join('') : text(node?.props?.children || '');
 }
-function app(season) {
+function app(season, shared = false) {
   const cache = {}, state = [], effects = [], pending = [], pushed = [], writes = [];
   const window = new EventTarget();
   let stateIndex = 0, effectIndex = 0;
@@ -34,7 +34,7 @@ function app(season) {
     vm.runInNewContext(source + expose, { exports, console, window, Event, URL, setInterval: () => 1, clearInterval: () => {}, crypto: require('node:crypto').webcrypto, require(name) {
       if (name === 'react') return hooks;
       if (name === 'react/jsx-runtime') return require(name);
-      if (name === 'next/navigation') return { usePathname: () => season === 'sint' ? '/sinterklaas/b2b' : '/kerst/b2b', useRouter: () => ({ push: route => pushed.push(route) }) };
+      if (name === 'next/navigation') return { usePathname: () => shared ? '/feestdagen/bedrijven' : season === 'sint' ? '/sinterklaas/b2b' : '/kerst/b2b', useRouter: () => ({ push: route => pushed.push(route) }) };
       if (name === 'next/link' || name === 'next/image') return { default: name };
       if (name.endsWith('.css')) return { default: new Proxy({}, { get: (_, key) => key }) };
       if (name.endsWith('sinterklaasApi')) return { fetchB2BOrders: async () => [fixture], saveB2BOrder: (...args) => writes.push(args), updateB2BOrder: (...args) => writes.push(args) };
@@ -51,14 +51,14 @@ function app(season) {
   const back = load('app/StrikBackButton.tsx').default;
   fixture = { ...client.blank(), id:'existing', season, year:'2026', customerName:'Voorbeeld BV' };
   function render() { stateIndex = effectIndex = 0; const tree = client.default({ season }); pending.splice(0).forEach(fn => fn()); return tree; }
-  function clickBack() { const button = back({}); assert.equal(button.type, 'button'); button.props.onClick(); }
+  function clickBack() { const button = back(shared ? {href:'/feestdagen?jaar=2026'} : {}); assert.equal(button.type, 'button'); button.props.onClick(); }
   return { fixture, pushed, writes, render, clickBack,
     async ready() { render(); await Promise.resolve(); await Promise.resolve(); render(); },
   };
 }
 
-for (const season of ['sint', 'kerst']) test(`${season}: general back returns from editing and new entry to the filtered B2B overview before leaving the section`, async () => {
-  const ui = app(season); await ui.ready();
+for (const [season, shared] of [['sint',false], ['kerst',false], ['kerst',true]]) test(`${season} ${shared ? 'shared' : 'legacy'}: general back returns from editing and new entry to the filtered B2B overview before leaving the section`, async () => {
+  const ui = app(season,shared); await ui.ready();
   let tree = ui.render();
   nodes(tree, node => node.props?.['aria-label'] === 'Zoek klant of product')[0].props.onChange({ target:{value:'Voorbeeld'} });
   nodes(tree, node => node.props?.['aria-label'] === 'Filter status')[0].props.onChange({ target:{value:'aanvraag'} });
@@ -76,7 +76,7 @@ for (const season of ['sint', 'kerst']) test(`${season}: general back returns fr
   assert.equal(ui.pushed.length, 0, 'new entry also returns to the overview');
   assert.ok(nodes(tree, node => node.type === 'h1' && text(node) === 'B2B-bestellingen').length);
   ui.clickBack();
-  assert.deepEqual(ui.pushed, [season === 'sint' ? '/sinterklaas/bedrijven' : '/kerst'], 'from the overview the parent menu remains accessible');
+  assert.deepEqual(ui.pushed, [shared ? '/feestdagen?jaar=2026' : season === 'sint' ? '/sinterklaas/bedrijven' : '/kerst'], 'from the overview the parent menu remains accessible');
   assert.equal(ui.writes.length, 0, 'back navigation never saves orders or sends mail');
 });
 

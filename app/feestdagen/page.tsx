@@ -21,7 +21,7 @@ export default async function FeestdagenPage({ searchParams }: { searchParams: P
     years={years}
     editions={seasons.filter(s => s.year === year)}
     manager={hasFullAccess(profile)}
-    b2bSeasons={ids.filter(id => (id === "sint" || id === "kerst") && canAccessPath(profile, id === "sint" ? "/sinterklaas/b2b" : "/kerst/b2b"))}
+    b2bSeasons={(["sint", "kerst"] as const).filter(id => canAccessPath(profile, id === "sint" ? "/sinterklaas/b2b" : "/kerst/b2b"))}
     mailingSeasons={ids.filter(id => (id === "sint" || id === "kerst") && canAccessPath(profile, id === "sint" ? "/sinterklaas/mailing" : "/kerst/mailing"))}
   /></StrikShell>;
 }

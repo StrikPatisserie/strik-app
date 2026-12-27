@@ -32,7 +32,7 @@ function Modal({ title, children, onClose, closeDisabled = false }: { title: str
   }, []);
   return <dialog ref={ref} className={styles.dialog} onCancel={e => { e.preventDefault(); if (!closeDisabled) onClose(); }} aria-label={title}><header><h2>{title}</h2><button type="button" disabled={closeDisabled} onClick={onClose} aria-label="Sluiten">×</button></header>{children}</dialog>;
 }
-export default function OrderDesk({ year, initialDate = '', previewOnly = false, previewStore, initialStore = '', startNewOrder = false, initialEntryStore = '' }: { year: number; initialDate?: string; previewOnly?: boolean; previewStore?: string; initialStore?: string; startNewOrder?: boolean; initialEntryStore?: string }) {
+export default function OrderDesk({ year, fromHoliday = false, initialDate = '', previewOnly = false, previewStore, initialStore = '', startNewOrder = false, initialEntryStore = '' }: { year: number; fromHoliday?: boolean; initialDate?: string; previewOnly?: boolean; previewStore?: string; initialStore?: string; startNewOrder?: boolean; initialEntryStore?: string }) {
   const [data, setData] = useState<Data | null>(() => previewOnly ? demoData(year, previewStore) : null);
   const demo = previewOnly;
   const dates = pickupDates(year);
@@ -119,7 +119,10 @@ export default function OrderDesk({ year, initialDate = '', previewOnly = false,
     const selected = data?.states.find(s => s.store === store); if (!selected) return;
     setExtra(Object.fromEntries(data!.config.products.map(p => [p.id, storeForDate(selected, date).extra[p.id] || 0]))); setExtraRevision(selected.revision); setDialog('extra');
   }
-  if (!data) return <div data-app-background="sand" className={`${styles.page} ${styles.compactDesk}`}><h1>Oliebollen · {pickupDateLabel(date, false)}</h1><p>{error || 'Bestellingen ophalen…'}</p><button onClick={() => void load()}>Opnieuw laden</button></div>;
+  const back = fromHoliday
+    ? <Link href={`/feestdagen/oud-en-nieuw?jaar=${year}`} className={styles.back}>← Oud &amp; Nieuw</Link>
+    : <Link href="/winkel" className={styles.back}>← Winkel</Link>;
+  if (!data) return <div data-app-background="sand" className={`${styles.page} ${styles.compactDesk}`}>{back}<h1>Oliebollen · {pickupDateLabel(date, false)}</h1><p>{error || 'Bestellingen ophalen…'}</p><button onClick={() => void load()}>Opnieuw laden</button></div>;
   const canSeeAll = SHOPS.every(shop => data.stores.includes(shop.id));
   const allShops = requestAllShops && canSeeAll;
   const showProduction = allShops && data.manager;
@@ -144,7 +147,7 @@ export default function OrderDesk({ year, initialDate = '', previewOnly = false,
   }
   return <div data-app-background="sand" className={`${styles.page} ${styles.compactDesk}`}>
     <header className={styles.header}>
-      <div className={styles.deskTitle}><Link href="/winkel" className={styles.back}>← Winkel</Link><div><h1>Oliebollen</h1><span>{pickupDateLabel(date, false)}</span>{!data.config.enabled && !demo && <small className={styles.shopStatus}>Online shop dicht</small>}</div></div>
+      <div className={styles.deskTitle}>{back}<div><h1>Oliebollen</h1><span>{pickupDateLabel(date, false)}</span>{!data.config.enabled && !demo && <small className={styles.shopStatus}>Online shop dicht</small>}</div></div>
     </header>
     <section className={styles.storeBar} aria-label="Winkel en afhalen">
       <div className={styles.storeScope}>

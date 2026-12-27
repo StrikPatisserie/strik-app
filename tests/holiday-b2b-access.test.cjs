@@ -9,7 +9,7 @@ function load(file, imports = {}) {
   const source = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
-  vm.runInNewContext(source, { exports, require: name => name in imports ? imports[name] : require(name) });
+  vm.runInNewContext(source, { exports, URLSearchParams, require: name => name in imports ? imports[name] : require(name) });
   return exports;
 }
 
@@ -57,14 +57,15 @@ test('Oud & Nieuw links directly to the shop desk and limits both the business m
     }),
     '../../../productie/operationalStore.server':{readOperational:async()=>{reads++;return {revision:0,rounds:[]}}},
     '../../../oliebollenshop/business/rounds':{bookKey:()=>'',emptyBook:()=>({})},
-    '../../../oliebollenshop/model':{}, '../../../oliebollenshop/business/BusinessDesk':{default:'desk'},
+    '../../../oliebollenshop/model':{pickupDates:year=>[year+'-12-28']}, '../../../oliebollenshop/business/BusinessDesk':{default:'desk'},
   });
   const params={params:Promise.resolve({season:'oud-en-nieuw'}),searchParams:Promise.resolve({jaar:'2026'})};
   for (const [user,allowed] of [[bakery,true],[{active:true,role:'management'},true],[{active:true,role:'winkel',email:'strikpatisserielent@gmail.com'},false],
     [{...bakery,email:'zakelijk@strik-patisserie.nl'},false]]) {
     profile=user;
     const menu=await page.default(params);
-    assert.equal(nodes(menu,n=>n.props?.href==='/winkel/oliebollen?jaar=2026').length,1);
+    assert.equal(menu.props.backHref, '/feestdagen?jaar=2026');
+    assert.equal(nodes(menu,n=>n.props?.href==='/winkel/oliebollen?jaar=2026&van=oud-en-nieuw').length,1);
     const logisticsLinks = nodes(menu,n=>n.props?.href==='/feestdagen/oud-en-nieuw/b2b?jaar=2026');
     assert.equal(logisticsLinks.length,Number(allowed));
     if (allowed) {
@@ -72,9 +73,17 @@ test('Oud & Nieuw links directly to the shop desk and limits both the business m
       assert.equal(nodes(logisticsLinks[0], n => n.props?.src === '/aoo-logistiek.svg').length, 1);
     }
     const before=reads;
-    if (allowed) await desk.default(params); else await assert.rejects(desk.default(params),/geen toegang/);
+    if (allowed) assert.equal((await desk.default(params)).props.backHref, '/feestdagen/oud-en-nieuw?jaar=2026');
+    else await assert.rejects(desk.default(params),/geen toegang/);
     assert.equal(reads-before,Number(allowed));
   }
+  profile = bakery;
+  const fromDayStart = await desk.default({...params, searchParams:Promise.resolve({jaar:'2026',van:'dagstart',dag:'2026-12-28'})});
+  assert.equal(fromDayStart.props.backHref, '/bakkerij/logistiek/dagstart?date=2026-12-28');
+  assert.equal(fromDayStart.props.children.props.initialTab,'deliver');
+  assert.equal(fromDayStart.props.children.props.initialDay,'2026-12-28');
+  const invalid = await desk.default({...params, searchParams:Promise.resolve({jaar:'2026',van:'dagstart',dag:'2025-12-31'})});
+  assert.equal(invalid.props.backHref, '/feestdagen/oud-en-nieuw?jaar=2026');
 });
 
 test('the shared bakery account can open both B2B seasons without a separate Christmas permission', () => {
@@ -259,5 +268,69 @@ test('obsolete holiday flags never grant management, store or production rights'
     assert.equal(access.canAccessSinterklaas(member), false);
     assert.equal(access.canAccessPath({...member,role:'winkel'}, '/sinterklaas/letters/winkel'), true);
     assert.equal(access.canAccessPath({...member,role:'bakkerij'}, '/sinterklaas/letters/productie'), true);
+  }
+});
+
+test('only Oud & Nieuw is visible, with independent Christmas evaluation and order access', async () => {
+  const model = load('app/feestdagen/model.ts');
+  const overview = load('app/feestdagen/HolidayOverview.tsx', {
+    'next/link': {default:'link'}, './model':model, './HolidayOverview.module.css':{default:{}},
+  }).default;
+  const editions = ['sint','kerst','oud-en-nieuw'].map(season => ({
+    season, year:2026, state:'active', config:{business:season!=='oud-en-nieuw',mailing:season!=='oud-en-nieuw'},
+  }));
+  let profile = {active:true,role:'admin'};
+  const page = load('app/feestdagen/page.tsx', {
+    '../StrikUI':{StrikShell:'shell'}, '../lib/auth/session':{requireCurrentProfile:async()=>profile},
+    '../lib/auth/access':access, './server':{getSeasons:async()=>editions}, './model':model,
+    './visibility.server':{getHolidaySelection:async()=>({ids:['oud-en-nieuw']})}, './HolidayOverview':{default:overview},
+  }).default;
+  async function links() {
+    const tree = await page({searchParams:Promise.resolve({jaar:'2026'})});
+    const rendered = overview(tree.props.children.props);
+    return nodes(rendered,n=>n.props.href?.startsWith('/feestdagen/')).map(n=>n.props.href);
+  }
+  const main = '/feestdagen/oud-en-nieuw?jaar=2026';
+  const invoices = '/feestdagen/bedrijven?seizoen=kerst&jaar=2026';
+  const evaluation = '/feestdagen/kerst/evaluatie?jaar=2026';
+  assert.deepEqual(await links(), [main,invoices,evaluation]);
+  profile = bakery;
+  assert.deepEqual(await links(), [main,invoices]);
+  profile = {active:true,role:'winkel'};
+  assert.deepEqual(await links(), [main]);
+  profile = {active:true,role:'manager'};
+  editions[1].config.business = false;
+  assert.deepEqual(await links(), [main,evaluation]);
+  editions[1].state = 'closed';
+  assert.deepEqual(await links(), [main]);
+});
+
+test('winkelritten returns to the selected date and only carries known navigation options', async () => {
+  const trips = load('app/feestdagen/[season]/b2b/winkelritten/page.tsx', {
+    'next/navigation':{notFound(){throw Error('not found')}}, '../../../../StrikUI':{StrikShell:'shell'},
+    '../../../../lib/auth/session':{requireCurrentProfile:async()=>bakery},
+    '../../../../oliebollenshop/business/access.server':{canOpenBusinessDesk:async()=>true},
+    '../../../../oliebollenshop/model':{pickupDates:()=>['2026-12-28','2026-12-29'],localDate:()=> '2026-12-27'},
+    '../../../../oliebollenshop/business/shopTrips.server':{readShopTrips:async()=>({})},
+    '../../../../oliebollenshop/business/ShopTripsDesk':{default:'desk'},
+  }).default;
+  const render = (van,tab)=>trips({params:Promise.resolve({season:'oud-en-nieuw'}),
+    searchParams:Promise.resolve({jaar:'2026',dag:'2026-12-29',van,tab})});
+  assert.equal((await render('dagstart','deliver')).props.backHref,
+    '/feestdagen/oud-en-nieuw/b2b?jaar=2026&van=dagstart&tab=deliver&dag=2026-12-29');
+  assert.equal((await render('https://example.invalid','other')).props.backHref,
+    '/feestdagen/oud-en-nieuw/b2b?jaar=2026&dag=2026-12-29');
+});
+
+test('shop desk preserves the holiday entry point separately from the shop entry point', async () => {
+  const shop = load('app/winkel/oliebollen/page.tsx', {
+    'next/navigation':{}, '../../lib/auth/session':{getCurrentProfile:async()=>bakery},
+    '../../oliebollenshop/access':{shopStores:()=>['lent'],initialShopStore:()=> 'lent',initialOrderEntryStore:()=> 'lent'},
+    '../../oliebollenshop/model':{yearNow:()=>2027,validYear:n=>n}, './OrderDesk':{default:'desk'},
+  }).default;
+  for (const van of ['oud-en-nieuw',undefined,'https://example.invalid']) {
+    const tree = await shop({searchParams:Promise.resolve({jaar:'2026',van})});
+    assert.equal(tree.props.year,2026);
+    assert.equal(tree.props.fromHoliday,van==='oud-en-nieuw');
   }
 });

@@ -4,6 +4,7 @@ import { getEvaluationReport } from '../report.server';
 import EvaluationReportView from './EvaluationReportView';
 import SpeculaasSeasonOverview from './SpeculaasSeasonOverview';
 import { feastDayIcon } from '../feastDayIcon';
+import { getHolidaySelection } from "@/app/feestdagen/visibility.server";
 import { getSeasonArchive } from "@/app/feestdagen/server";
 import { HOLIDAYS } from "@/app/feestdagen/model";
 import SeasonArchivePanel from "@/app/feestdagen/SeasonArchivePanel";
@@ -267,11 +268,12 @@ export default async function ManagementHolidayEvaluationPage({
     ]);
   const seasonDefinition = HOLIDAYS.find(h => `${h.slug}-${holiday.year}` === holiday.slug);
   const seasonArchive = seasonDefinition ? await getSeasonArchive(seasonDefinition.id, Number(holiday.year)) : null;
-  const [report, seasonFiles] = await Promise.all([
+  const [report, seasonFiles, selection] = await Promise.all([
     getEvaluationReport(holiday.slug),
     seasonDefinition ? readSeasonFiles(seasonDefinition.id, Number(holiday.year)) : Promise.resolve([]),
+    seasonDefinition ? getHolidaySelection() : null,
   ]);
-  const seasonHref = seasonDefinition ? `/feestdagen/${seasonDefinition.id}?jaar=${holiday.year}` : null;
+  const seasonHref = seasonDefinition && selection?.ids.includes(seasonDefinition.id) ? `/feestdagen/${seasonDefinition.id}?jaar=${holiday.year}` : null;
   const files = [...holiday.files, ...seasonFiles.map(f => ({ title: f.name, kind: f.name.split('.').at(-1)?.toUpperCase() || 'BESTAND', detail: 'Bewaard bij deze editie', href: `/api/feestdagen/bestanden/${f.id}`, size: `${Math.max(1, Math.round(f.size / 1024))} kB` }))];
   const pageTitle = `${holiday.title} ${holiday.year}`;
   const recipeSummary = recipeFinancialSummary(recipeLinks);
@@ -295,7 +297,8 @@ export default async function ManagementHolidayEvaluationPage({
   return (
     <StrikShell
       extraWide
-      backHref={seasonHref || `/management/cijfers-evaluaties?jaar=${holiday.year}`}
+      backHref={seasonHref || (seasonDefinition ? `/feestdagen?jaar=${holiday.year}` : `/management/cijfers-evaluaties?jaar=${holiday.year}`)}
+      backLabel={seasonHref ? holiday.title : seasonDefinition ? "Feestdagen" : "Alle evaluaties"}
     >
       <div className="evaluation-print-report mx-auto max-w-[90rem] space-y-4 text-[#302d29]">
         <nav aria-label="Kruimelpad" className="flex flex-wrap gap-2 text-sm evaluation-no-print">

@@ -21,7 +21,7 @@ function ShopTable({ data }: { data: Day }) {
     </div>
     {data.deliveries.length > 0 && <div className={styles.scroll}>
       <table>
-        <caption>Zakelijke bezorgingen · <a className="underline" href={'/feestdagen/oud-en-nieuw/b2b?jaar='+data.date.slice(0,4)}>Levering afvinken</a></caption>
+        <caption>Zakelijke bezorgingen · <a className="underline" href={'/feestdagen/oud-en-nieuw/b2b?jaar='+data.date.slice(0,4)+'&van=dagstart&dag='+data.date}>Levering afvinken</a></caption>
         <thead><tr><th scope="col">Bezorgadres</th>{PRODUCTS.map(p=><th key={p.id} scope="col">{p.name}</th>)}<th scope="col">Kratten</th></tr></thead>
         <tbody>{data.deliveries.map(d=><tr key={d.id}>
           <th scope="row">{d.company} · Ronde {d.round}{d.before && ' · vóór '+d.before} · {d.confirmed?'Bevestigd':'Prognose'}

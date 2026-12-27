@@ -14,8 +14,8 @@ function registeredCrates(crates: number, legacyPieces: number) {
   return <small>{crateLabel(crates)}{legacyPieces > 0 && ' + ' + legacyPieces + ' stuks'}</small>;
 }
 
-export default function ShopTripsDesk({ year, dates, demand, initial }: {
-  year: number; dates: string[]; demand: TripDemand; initial: TripBook;
+export default function ShopTripsDesk({ year, dates, demand, initial, navigation }: {
+  year: number; dates: string[]; demand: TripDemand; initial: TripBook; navigation: string;
 }) {
   const router = useRouter();
   const [saved, setSaved] = useState(initial);
@@ -93,10 +93,9 @@ export default function ShopTripsDesk({ year, dates, demand, initial }: {
     void save({kind:'plan', shop:shopId, product:product.id, quantities}, 'Winkelvoorraad verdeeld voor ' + selected.shop.name + '.');
   }
   return <main className={styles.page} aria-busy={busy}>
-    <Link href={'/feestdagen/oud-en-nieuw/b2b?jaar='+year}>← Logistiek</Link>
     <h1>Winkelritten</h1>
     <nav className={styles.tabs} aria-label="Leverdag">{dates.map(date =>
-      <Link key={date} href={'?jaar='+year+'&dag='+date} aria-current={date===demand.date?'date':undefined}
+      <Link key={date} href={'?'+navigation+'&dag='+date} aria-current={date===demand.date?'date':undefined}
         onClick={e=>{if(inFlight.current)e.preventDefault();}}>{pickupDateLabel(date,false)}</Link>
     )}</nav>
     {product ? <>
