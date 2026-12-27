@@ -50,7 +50,7 @@ function setup() {
   return { app, doc, calls, db, settings, store };
 }
 
-test('één mail om 09.00 uur in Amsterdam met de laatste tips en de evaluatie uit 2026', async () => {
+test('één mail om 09.00 uur in Amsterdam met een compacte samenvatting en de evaluatielinks', async () => {
   const { app, doc, calls } = setup();
   const cron = require('../vercel.json').crons.filter(row => row.path === '/api/feestdagen/kerstchecklist');
   assert.deepEqual(cron.map(row => row.schedule), ['0,20,40 7 1-3 9 *']);
@@ -72,8 +72,14 @@ test('één mail om 09.00 uur in Amsterdam met de laatste tips en de evaluatie u
   assert.equal(recipient, 'feline@strik-patisserie.nl');
   assert.equal(template, 'CUSTOMER_REMINDER');
   assert.match(message.subject, /Najaarschecklist 2027 · Sinterklaas, Kerst en oliebollen/);
-  for (const text of ['Aldi', 'koelwagen', 'Retouren bijhouden', 'Lent navragen', 'Taarten · 100',
-    'Let op de vriezer', '&lt;b&gt; &amp; meer', 'evaluatie?jaar=2026']) assert.ok(message.html.includes(text), text);
+  for (const text of ['Koeling in Lent', 'melkletters', 'vriezer', 'avondmail', 'evaluatie?jaar=2026']) {
+    assert.ok(message.html.includes(text), text);
+  }
+  assert.doesNotMatch(message.html, /Laatste aanvulling|Taarten · 100|HEY betaald/);
+  const context = (await app.getAutumnChecklist(2027)).evaluations.find(e => e.season.id === 'kerst');
+  assert.equal(context.body, doc.body);
+  assert.equal(context.report.metrics[0].value, '100');
+  assert.equal(context.report.conclusions[0], 'Let op de vriezer');
 });
 
 test('ieder jaar één nieuwe mail met de vaste taken en uitsluitend de vorige editie', async () => {
@@ -88,18 +94,21 @@ test('ieder jaar één nieuwe mail met de vaste taken en uitsluitend de vorige e
     assert.equal(recipient, 'feline@strik-patisserie.nl');
     assert.ok(subject.includes('Najaarschecklist ' + year));
     assert.equal(settings.get(`feestdagen:kerstchecklist:${year}:feline`).status, 'sent');
+    const { groups } = await app.getAutumnChecklist(year);
+    const details = groups.flatMap(g => g.tasks).map(t => t.text).join('\n');
     for (const text of ['besteldeadlines op de website', 'kerstassortiment definitief', 'prijzen op de B2B-lijst',
       'prognose per week', 'Koenen', 'Tamigo', 'Bake-it', 'automatisch printen', 'Instagram én Facebook',
-      'checklist?jaar=' + year, 'evaluatie?jaar=' + (year - 1)]) assert.ok(html.includes(text), text);
-    assert.equal(html.includes('Nieuwe afhaalplek'), year === 2028);
-    assert.equal(html.includes('Vraag bij Aldi naar plek.'), year === 2027);
-    assert.ok(html.includes('lettershop') && html.includes('oliebollenshop'));
+      'lettershop', 'oliebollenshop']) assert.ok(details.includes(text), text);
+    assert.equal(details.includes('Nieuwe afhaalplek'), year === 2028);
+    assert.equal(details.includes('Vraag bij Aldi naar plek.'), year === 2027);
+    assert.ok(html.includes('checklist?jaar=' + year));
+    assert.ok(html.includes('besteldeadlines op de website') && html.includes('B2B'));
     for (const id of ['sint','kerst','oud-en-nieuw']) {
       assert.ok(html.includes('/feestdagen/' + id + '/evaluatie?jaar=' + (year - 1)));
     }
     assert.equal(await app.sendAutumnChecklist(new Date(year + '-10-01T07:00Z')), 'skipped');
-    assert.equal(html.includes('Taarten · 100'), year === 2027);
-    assert.equal(html.includes('Retouren bijhouden'), year === 2027);
+    assert.equal(details.includes('Lent navragen'), year === 2027);
+    assert.equal(details.includes('Retouren bijhouden'), year === 2027);
   }
   assert.equal(calls.length, 3);
   assert.equal(new Set(calls.map(call => call[0])).size, 3);
@@ -110,16 +119,39 @@ test('Sint, Kerst en oliebollen delen de mail, met de juiste slugs en afzonderli
   settings.set('holiday_evaluation_document:sinterklaas-2026', { tipsBody: '- Sinttip A', body: 'Individuele transacties' });
   settings.set('holiday_evaluation_document:oud-en-nieuw-2026', { tipsBody: 'Kraamtip B', body: 'Ruwe retourlijst' });
   const { html } = await app.prepareAutumnChecklist(2027);
-  for (const text of ['Sinttip A', 'Kraamtip B', '5 december 2027 valt op zondag', 'melkletters', '10 + 1',
-    'poedersuiker', 'Aldi', 'Kerstklant', 'najaar/checklist?jaar=2027']) assert.ok(html.includes(text), text);
+  for (const text of ['zondag 5 december', 'melkletters', 'najaar/checklist?jaar=2027']) assert.ok(html.includes(text), text);
+  assert.equal((html.match(/<tr>/g) ?? []).length, 4);
+  assert.ok(html.replace(/<[^>]*>/g, ' ').trim().split(/\s+/).length < 100);
   assert.doesNotMatch(html, /Individuele transacties|Ruwe retourlijst/);
   const { groups } = await app.getAutumnChecklist(2027);
+  const details = groups.flatMap(g => g.tasks).map(t => t.text).join('\n');
+  for (const text of ['5 december 2027 valt op zondag', '10 + 1', 'poedersuiker', 'Aldi', 'Kerstklant']) assert.ok(details.includes(text), text);
   assert.deepEqual([...new Set(groups.map(g => g.topic))], ['September', 'Sinterklaas', 'Kerst', 'Oliebollen']);
   for (const [topic, text] of [['Sinterklaas', 'Sinttip A'], ['Oliebollen', 'Kraamtip B']]) {
     assert.equal(groups.find(g => g.tasks.some(t => t.text === text)).topic, topic);
   }
   const old = require('node:crypto').createHash('sha256').update('Koelruimte in Lent\nVraag bij Aldi naar plek.').digest('hex');
   assert.ok(groups.find(g => g.topic === 'Kerst').tasks.some(t => t.id === old));
+});
+
+test('vier blokken met zes korte taken behouden alle onderliggende vinkjes en tips', async () => {
+  const { app } = setup();
+  const { compactChecklist } = load('app/feestdagen/najaar.ts', {});
+  for (const year of [2027, 2028]) {
+    const { groups } = await app.getAutumnChecklist(year);
+    const panels = compactChecklist(groups, year);
+    assert.equal(panels.length, 4);
+    for (const p of panels) {
+      assert.equal(p.rows.length, 6);
+      const source = groups.filter(g => g.topic === p.topic);
+      const ids = list => Array.from(list.flatMap(g => g.tasks), t => t.id).sort();
+      assert.deepEqual(ids(p.rows), ids(source.filter(g => g.annual)));
+      assert.ok(p.rows.flatMap(row => row.tasks).every(t => t.caption && t.caption.length <= 55));
+      assert.deepEqual(ids(p.tips), ids(source.filter(g => !g.annual)));
+      for (const row of p.rows) assert.ok(row.text.length <= 40 && row.tasks.length > 0);
+    }
+    assert.equal(panels[1].date, year === 2027 ? 'zondag 5 december' : 'dinsdag 5 december');
+  }
 });
 
 test('afvinken bewaart andere taken, jaren en de verzendstatus apart', async () => {
@@ -142,9 +174,16 @@ test('afvinken bewaart andere taken, jaren en de verzendstatus apart', async () 
   assert.equal(await change(2020, b, true), null);
   assert.equal(settings.has('feestdagen:kerstchecklist:2027:feline'), false);
   assert.equal(settings.get('feestdagen:kerstchecklist:2027:taken').revision, 3);
+  const c = tasks[2].id;
+  assert.equal(await change(2027, [], true), null);
+  assert.equal(await change(2027, [a, 'fout'], true), null);
+  assert.deepEqual([...await change(2027, [a, b, c], true)], [b, a, c]);
+  assert.deepEqual([...await change(2027, [a, b, c], true)], [b, a, c]);
+  assert.equal(settings.get('feestdagen:kerstchecklist:2027:taken').revision, 4);
+  assert.deepEqual([...await change(2027, [a, c], false)], [b]);
 });
 
-test('tijdelijke leesfout maakt geen lege mail aan, lange evaluaties houden de link en de tips', async () => {
+test('tijdelijke leesfout maakt geen lege mail aan, lange evaluaties blijven achter de link', async () => {
   const { app, calls, doc, db } = setup();
   const now = new Date('2027-09-01T07:00Z');
   db.maybeSingle = () => ({ error: Error('offline') });
@@ -154,8 +193,9 @@ test('tijdelijke leesfout maakt geen lege mail aan, lange evaluaties houden de l
   doc.body = '🎄'.repeat(20000);
   assert.equal(await app.sendAutumnChecklist(new Date('2027-09-02T07:00Z')), 'sent');
   const html = calls[0][2].html;
-  assert.ok(Buffer.byteLength(html) < 60000);
-  assert.match(html, /Aldi.*te lang voor één mail.*evaluatie\?jaar=2026/s);
+  assert.ok(Buffer.byteLength(html) < 5000);
+  assert.match(html, /Lent.*evaluatie\?jaar=2026/s);
+  assert.doesNotMatch(html, /🎄/);
 });
 
 test('alleen de geautoriseerde productieplanner mag de verzending starten', async () => {

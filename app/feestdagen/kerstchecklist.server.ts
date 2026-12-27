@@ -6,8 +6,8 @@ import { readOperational } from '../productie/operationalStore.server';
 import { amsterdamCalendar } from '../productie/weeklyArchive';
 import { getSeason, seasonDb } from './server';
 import type { ClosureNotes } from './model';
-import { annualChristmasTasks, type ChristmasGroup } from './kerstwerk';
-import { autumnSeasons, septemberTasks, sintTasks, oliebolTasks, type AutumnSeason } from './najaar';
+import { annualChristmasTasks, type AnnualGroup, type ChristmasGroup } from './kerstwerk';
+import { compactChecklist, autumnSeasons, septemberTasks, sintTasks, oliebolTasks, type AutumnSeason } from './najaar';
 
 const recipient = 'feline@strik-patisserie.nl';
 const baseUrl = 'https://app.strik-patisserie.nl/feestdagen';
@@ -67,16 +67,20 @@ async function readSeason(season: AutumnSeason, previous: number) {
   return { season, tips, notes, report, body: document?.body ?? '' };
 }
 
-function groupWithIds(group: ChristmasGroup, topic: string, label: string, annual: boolean) {
+function groupWithIds(group: ChristmasGroup | AnnualGroup, topic: string, label: string, annual: boolean) {
   // Retain every existing Christmas checkmark. Other holidays get their own namespace.
   const prefix = topic === 'Kerst' ? '' : topic + '\n';
-  return {
-    ...group, topic, label, annual,
-    tasks: [...new Set(group.tasks)].map(text => ({
+  let heading = group.title;
+  const tasks = new Map<string, { id: string; text: string; caption: string; heading: string }>();
+  for (const entry of group.tasks) {
+    const { text, caption } = typeof entry === 'string' ? { text: entry, caption: '' } : entry;
+    if (typeof entry !== 'string' && entry.heading) heading = entry.heading;
+    tasks.set(text, {
       id: createHash('sha256').update(prefix + group.title + '\n' + text).digest('hex'),
-      text,
-    })),
-  };
+      text, caption, heading,
+    });
+  }
+  return { ...group, topic, label, annual, tasks: [...tasks.values()] };
 }
 
 export async function getAutumnChecklist(year: number) {
@@ -98,60 +102,27 @@ function safe(text: string) {
 }
 
 export async function prepareAutumnChecklist(year: number) {
-  const { groups, evaluations } = await getAutumnChecklist(year);
-  const previous = year - 1;
+  const { groups } = await getAutumnChecklist(year);
+  const panels = compactChecklist(groups, year);
   const checklistUrl = `${baseUrl}/najaar/checklist?jaar=${year}`;
-  const evaluationLinks = evaluations.map(({ season }) =>
-    `<a style="color:#222" href="${baseUrl}/${season.id}/evaluatie?jaar=${previous}">${season.name}</a>`).join(' · ');
-  const sections = groups.map(group => ({
-    annual: group.annual,
-    html: `<h2 style="margin:22px 0 8px;padding:10px 14px;background-color:#c3d3bc;font-size:18px"><small>${safe(group.topic)} · ${safe(group.label)}</small><br>${safe(group.title)}</h2>` +
-      group.tasks.map(task => `<p style="margin:9px 0">&#9744;&nbsp; ${safe(task.text)}</p>`).join('') +
-      (group.note ? `<p style="font-size:14px">${safe(group.note)}</p>` : ''),
-  }));
-  // Prioritise all recurring checks, then tips from all three seasons, then report context.
-  // Leave room under the 60 kB relay limit for navigation and the closing links.
-  let remaining = 55000 - sections.reduce((sum, section) => sum + (section.annual ? Buffer.byteLength(section.html) : 0), 0);
-  let shortened = false;
-  function fit(html: string) {
-    const bytes = Buffer.byteLength(html);
-    if (bytes > remaining) { shortened = true; return ''; }
-    remaining -= bytes;
-    return html;
-  }
-  const blocks = sections.map(section => section.annual ? section.html : fit(section.html));
-  function section(title: string, lines: string[]) {
-    const items = lines.map(line => line.trim()).filter(Boolean);
-    if (!items.length) return;
-    blocks.push(fit(`<h3>${safe(title)}</h3>` + items.map(line => `<p>${safe(line)}</p>`).join('')));
-  }
-  for (const { season, notes, report } of evaluations) {
-    const label = `${season.name} ${previous}`;
-    section(`${label} · bijzonderheden`, [notes?.exceptions ?? '']);
-    section(`${label} · dit werkte goed`, [notes?.good ?? '']);
-    if (report) section(`${label} · ${report.period}`, [
-      report.status,
-      ...report.metrics.map(m => `${m.label} · ${m.value}${m.note ? ' (' + m.note + ')' : ''}`),
-      ...report.conclusions,
-    ]);
-  }
-  // The full Sint dossier includes individual transactions. Keep it and the
-  // raw stall return sheets in the protected evaluations behind the links.
-  section('Evaluatienotities Kerst', (evaluations.find(e => e.season.id === 'kerst')?.body ?? '').split(/\n\s*\n/));
-
+  const links = autumnSeasons.map(s =>
+    `<a style="color:#244b34" href="${baseUrl}/${s.id}/evaluatie?jaar=${year - 1}">${s.name}</a>`).join(' · ');
+  const colors = ['#c3d3bc', '#d75a48', '#a27a8e', '#fed500'];
+  const blocks = panels.map((panel, i) => `
+    <tr><td style="padding:10px 14px;border-left:5px solid ${colors[i]};background:#faf9f4">
+      <strong>${safe(panel.topic)}</strong> &nbsp; <span style="font-size:13px">${safe(panel.date)}</span><br>
+      ${safe(panel.focus)}
+    </td></tr>`).join('');
   return {
     subject: `Najaarschecklist ${year} · Sinterklaas, Kerst en oliebollen`,
-    html: `<html lang="nl"><body style="font:16px/1.5 Arial,sans-serif;color:#222">
-      <div style="max-width:640px;margin:auto;padding:16px">
-        <img src="https://app.strik-patisserie.nl/strik-logo.png" alt="Strik Patisserie" width="72">
-        <h1 style="font-size:26px;margin:12px 0">Najaarschecklist ${year}</h1>
-        <p>Hi Feline,</p>
-        <p>Het is september! Begin met de opening rond pakjesavond, de extra koelruimte in Lent en de afhaaldagen voor de oliebollen.
-        Controleer de prijzen en deadlines voor ${year} voordat de folders naar de drukker gaan.</p>
-        <p><a style="color:#222;font-weight:bold" href="${checklistUrl}">Open de checklist in de Strik-app</a> om per feestdag af te vinken of te printen.</p>
-        ${blocks.join('')}
-        ${shortened ? '<p>De evaluatie is te lang voor één mail. Bekijk de overige punten in de app.</p>' : ''}
-        <p>Volledige evaluaties ${previous}<br>${evaluationLinks}</p>
+    html: `<html lang="nl"><body style="font:16px/1.45 Arial,sans-serif;color:#233d30">
+      <div style="max-width:500px;margin:auto;padding:12px">
+        <img src="https://app.strik-patisserie.nl/strik-logo.png" alt="Strik Patisserie" width="50">
+        <h1 style="font-size:23px;margin:10px 0">Najaarschecklist ${year}</h1>
+        <p style="margin:0 0 10px">Hi Feline, tijd voor de eerste keuzes! Check het assortiment, de prijzen (ook B2B) en de besteldeadlines op de website.</p>
+        <table role="presentation" width="100%" style="border-spacing:0 5px">${blocks}</table>
+        <p><a style="display:inline-block;background:#244b34;color:#fff;text-decoration:none;padding:11px 18px;font-weight:bold;border-radius:22px" href="${checklistUrl}">Open checklist en tips →</a></p>
+        <p style="font-size:13px">Evaluaties ${year - 1} &nbsp; ${links}</p>
       </div></body></html>`,
   };
 }

@@ -7,16 +7,23 @@ import { amsterdamYear } from '../../model';
 
 type Progress = { revision: number; done: string[] };
 
-export async function setAutumnTask(year: number, id: string, checked: boolean) {
+export async function setAutumnTask(year: number, id: string | string[], checked: boolean) {
   const actor = await requireAdminProfile();
+  const ids = Array.isArray(id) ? id : [id];
   if (!Number.isInteger(year) || year < 2027 || year > amsterdamYear() + 5 ||
-    typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) || typeof checked !== 'boolean') return null;
+    !ids.length || ids.length > 100 || typeof checked !== 'boolean' ||
+    !ids.every(item => typeof item === 'string' && /^[a-f0-9]{64}$/.test(item))) return null;
   const key = `feestdagen:kerstchecklist:${year}:taken`;
-  // Merge a single checkbox into the latest version when two planners work together.
+  // Merge only the selected steps into the latest version when two planners work together.
   for (let attempt = 0; attempt < 3; attempt++) {
     const current = await readOperational<Progress>(key, { revision: 0, done: [] });
-    if (current.done.includes(id) === checked) return current.done;
-    const done = checked ? [...current.done, id] : current.done.filter(item => item !== id);
+    const next = new Set(current.done);
+    if (ids.every(item => next.has(item) === checked)) return current.done;
+    for (const item of ids) {
+      if (checked) next.add(item);
+      else next.delete(item);
+    }
+    const done = [...next];
     try {
       await saveOperational(key, current.revision, { revision: current.revision + 1, done }, actor.id);
       return done;
