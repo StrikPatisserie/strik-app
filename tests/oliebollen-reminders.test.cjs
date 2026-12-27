@@ -145,13 +145,13 @@ test('evening email uses the following pickup day, across both channels, with ph
   const table = readTable(msg.html);
   assert.deepEqual(table[0],['Bestemming','MET','ZONDER','BEIGNET']);
   assert.doesNotMatch(msg.html,/OOK MEEGEVEN/);
-  const lentIndex = table.findIndex(([title])=>title.startsWith('Lent '));
-  assert.deepEqual(table[lentIndex],['Lent 11 kratten','12 1 krat','510 8½ krat','8 1 krat']);
+  const lentIndex = table.findIndex(([title])=>title === 'Lent');
+  assert.deepEqual(table[lentIndex],['Lent','12 1 krat','510 8½ krat','8 1 krat']);
   assert.deepEqual(table[lentIndex+1],['Waarvan klantbesteld','12 st.','10 st.','8 st.']);
   assert.deepEqual(table.at(-1),['Dagtotaal 13 kratten','12 1 krat','545 11 kratten','8 1 krat']);
   assert.match(table[1][0], /Test &amp; Co .*Ronde 1/); assert.doesNotMatch(table[1][0], /prognose/);
   assert.match(table[2][0], /Ronde 2 .*prognose/); assert(!msg.html.includes('Ronde 3'));
-  for (const name of ['Ziekerstraat','Heyendaal','Daalseweg']) assert.deepEqual(table.find(([s])=>s.startsWith(name+' ')), [name+' 0 kratten', ...Array(3).fill('0 0 kratten')]);
+  for (const name of ['Ziekerstraat','Heyendaal','Daalseweg']) assert.deepEqual(table.find(([s])=>s === name), [name, ...Array(3).fill('0 0 kratten')]);
   assert(!msg.html.includes('Testklant')); assert(!msg.html.includes('example.invalid'));
   assert.equal(await h.api.sendEveningSummary(now),'sent'); assert.equal(h.delivered,1);
 });
@@ -216,7 +216,7 @@ test('no evening mail with incomplete data; lost response is retried using the o
   assert.equal(await h.api.sendEveningSummary(now),'failed');
   h.order().status='cancelled';
   assert.equal(await h.api.sendEveningSummary(now),'sent'); assert.equal(h.delivered,1);
-  assert.deepEqual(h.calls[0],h.calls[1]); assert.equal(readTable(h.calls[0].html).find(([s])=>s.startsWith('Lent '))[2], '5 1 krat');
+  assert.deepEqual(h.calls[0],h.calls[1]); assert.equal(readTable(h.calls[0].html).find(([s])=>s === 'Lent')[2], '5 1 krat');
 });
 
 test('email shows exact pickup address, slot, physical quantities, free item, amount and escaped name', () => {
@@ -377,8 +377,8 @@ test('27 December test is clearly marked and never freezes, sends or consumes th
   assert.equal(msg.email,'info@strik-patisserie.nl');
   assert.doesNotMatch(msg.subject+msg.html,/TEST|Voorlopige aantallen/);
   assert.match(msg.subject,/28 december 2026/);
-  assert.match(msg.html,/De winkel houdt de bestelde stuks apart/);
-  assert.equal(readTable(msg.html).find(([s])=>s.startsWith('Lent '))[2], '7 1 krat');
+  assert.doesNotMatch(msg.html,/Schrijf de winkelnaam|De winkel houdt|Klantbestellingen zijn inbegrepen|één rit per winkel/);
+  assert.equal(readTable(msg.html).find(([s])=>s === 'Lent')[2], '7 1 krat');
   assert.match(msg.html, /Print de pdf in de bijlage/);
   assert.equal(msg.html.match(/<table/g).length,1);
   assert.equal(h.data.get('oliebollen:avondoverzicht:'+pickupDate).status,'sent');
@@ -462,13 +462,13 @@ test('one packing table with reserved pieces included, shop totals packed togeth
   h.data.set(b.bookKey(2026),b.changeBook(b.emptyBook(),2026,{kind:'confirmed',rows},'Test',date));
   await h.api.sendEveningSummary(new Date('2026-12-27T20:00:00Z'));
   const html=h.calls[0].html, table=readTable(html);
-  assert.deepEqual(table[1],['AH Gennep 21 kratten Ronde 1 · vóór 09:00','500 9 kratten','400 7 kratten','400 5 kratten']);
+  assert.deepEqual(table[1],['AH Gennep Ronde 1 · vóór 09:00','500 9 kratten','400 7 kratten','400 5 kratten']);
   assert.match(table[2][0],/2 dozen oliebolzakken · 1 zak losse poedersuiker · 3 dozen poedersuikerzakjes/);
   assert.equal(html.match(/bgcolor="#000000"[^>]*background-color:#000000;color:#ffffff/g)?.length,2);
   assert.equal(html.match(/>!<\/span> OOK MEEGEVEN/g)?.length,2);
-  assert.match(table[3][0],/AH Malden 0 kratten/);
+  assert.match(table[3][0],/^AH Malden Ronde 2/);
   assert.match(table[4][0],/1 doos oliebolzakken/);
-  assert.deepEqual(table.at(-4),['Lent 3 kratten','60 1 krat','60 1 krat','90 1 krat']);
+  assert.deepEqual(table.at(-4),['Lent','60 1 krat','60 1 krat','90 1 krat']);
   assert.deepEqual(table.at(-2),['Losse verkoop','54 st.','55 st.','86 st.']);
   assert.deepEqual(table.at(-1),['Dagtotaal 24 kratten','560 10 kratten','460 8 kratten','490 6 kratten']);
   assert.doesNotMatch(html,/Vooruitblik|<input|background:/);
@@ -484,11 +484,13 @@ test('email shows the combined half-crate fill, exact reservations, remaining st
   await h.api.sendEveningSummary(new Date('2026-12-27T20:00:00Z'));
   const html=h.calls[0].html, table=readTable(html);
   const boxed = Array.from(html.matchAll(/<strong style="[^"]*background-color:#000000;color:#ffffff;[^"]*">([^<]+)<\/strong>/g), m=>m[1]);
-  assert.equal(boxed.length, (m.SHOPS.length + 1) * 4);
+  assert.equal(boxed.length, (m.SHOPS.length + 1) * 3 + 1);
+  assert.equal(html.match(/background-color:#ececec/g)?.length,4);
+  assert.match(html, /<th[^>]*background-color:#ececec[^>]*>Dagtotaal<br>/);
   assert(boxed.includes('½ krat'));
   assert(boxed.includes('6 kratten'));
-  const i=table.findIndex(([title])=>title.startsWith('Lent '));
-  assert.deepEqual(table[i],['Lent 6 kratten','180 3 kratten','120 2 kratten','45 ½ krat']);
+  const i=table.findIndex(([title])=>title === 'Lent');
+  assert.deepEqual(table[i],['Lent','180 3 kratten','120 2 kratten','45 ½ krat']);
   assert.deepEqual(table[i+1],['Waarvan klantbesteld','6 st.','5 st.','4 st.']);
   assert.deepEqual(table[i+2],['Losse verkoop','174 st.','115 st.','41 st.']);
   assert.deepEqual(table.at(-1),['Dagtotaal 6 kratten','180 3 kratten','120 2 kratten','45 1 krat']);

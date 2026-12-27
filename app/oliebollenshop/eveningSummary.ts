@@ -19,8 +19,9 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
   const crateBox = (label: string, compact = false) =>
     `<strong style="display:inline-block;box-sizing:border-box;max-width:100%;margin-top:4px;padding:4px 6px;background-color:#000000;color:#ffffff;font-size:${compact ? 14 : 17}px;line-height:1.2;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact">${label}</strong>`;
   const render = (row: CrateRow) => {
-    const border = row === total ? '2px solid #342e29' : '1px solid #c3d3bc';
-    const cell = 'vertical-align:top;padding:10px 2px 6px;border-top:' + border;
+    const cell = row === total
+      ? 'vertical-align:top;padding:10px 2px;border-top:2px solid #342e29;background-color:#ececec;-webkit-print-color-adjust:exact;print-color-adjust:exact'
+      : 'vertical-align:top;padding:10px 2px 6px;border-top:1px solid #c3d3bc';
     const counts = COLUMNS.map(({ id }) =>
       `<td align="center" style="${cell}"><strong style="font-size:16px">${row.amounts[id]}</strong><br>${crateBox(crateRowLabel(row,id) ?? '–')}</td>`
     ).join('');
@@ -32,7 +33,9 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
       `<td align="center" style="${small};padding-bottom:8px">${stockLabel(stock[id])}</td>`).join('')}</tr>` : '';
     const supplies = row.extras.length ? `<tr><td colspan="4" bgcolor="#000000" style="padding:10px 12px;background-color:#000000;color:#ffffff;font-size:16px;line-height:1.45;font-weight:bold;-webkit-print-color-adjust:exact;print-color-adjust:exact">
       <span style="white-space:nowrap"><span aria-hidden="true" style="display:inline-block;width:20px;line-height:20px;text-align:center;border-radius:50%;background-color:#ffffff;color:#000000;font-weight:bold">!</span> OOK MEEGEVEN</span> · ${row.extras.map(escape).join(' · ')}</td></tr>` : '';
-    return `<tr><th scope="row" align="left" style="${cell};overflow-wrap:anywhere">${escape(row.name)}<br>${crateBox(totalCrates(row),true)}${row.detail ? '<br><span style="'+small+'">' + escape(row.detail) + '</span>' : ''}</th>${counts}</tr>${split}${loose}${supplies}`;
+    const dayCount = row === total ? '<br>' + crateBox(totalCrates(row),true) : '';
+    const detail = row.detail ? `<br><span style="${small}">${escape(row.detail)}</span>` : '';
+    return `<tr><th scope="row" align="left" style="${cell};overflow-wrap:anywhere${row === total ? ';padding-left:8px' : ''}">${escape(row.name)}${dayCount}${detail}</th>${counts}</tr>${split}${loose}${supplies}`;
   };
   return {
     subject: (test ? '[TEST] ' : '') + 'Oliebollen klaarzetten per winkel · ' + dateLabel,
@@ -40,13 +43,13 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
       ${test ? '<p><strong>TEST · Voorlopige aantallen. Gebruik voor het inpakken de definitieve avondmail.</strong></p>' : ''}
       <h2 style="margin:0 0 12px;font-size:23px">Oliebollen voor ${dateLabel}</h2>
       <p>Hoi allemaal,</p>
-      <p><strong>Print de pdf in de bijlage</strong> en geef per winkel en per soort het vetgedrukte totaal mee. Schrijf de winkelnaam op de kratten. De winkel houdt de bestelde stuks apart.</p>
-      <p>In totaal gaan er <strong>${total.amounts.rozijnen} oliebollen met rozijnen, ${total.amounts.naturel} zonder rozijnen en ${total.amounts.appelbeignet} appelbeignets</strong> mee. De klantbestellingen zitten al in de winkeltotalen.</p>
+      <p><strong>Print de pdf in de bijlage</strong> en geef per winkel en per soort het vetgedrukte totaal mee.</p>
+      <p>In totaal gaan er <strong>${total.amounts.rozijnen} oliebollen met rozijnen, ${total.amounts.naturel} zonder rozijnen en ${total.amounts.appelbeignet} appelbeignets</strong> mee.</p>
       <table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;table-layout:fixed;font-family:Arial,sans-serif">
         <thead><tr><th width="34%" align="left">Bestemming</th>${COLUMNS.map(p => `<th width="22%" align="center" style="font-size:15px;padding:8px 0">${p.title}</th>`).join('')}</tr></thead>
         <tbody>${rows.map(render).join('')}${render(total)}</tbody>
       </table>
-      <p style="${small}">Per krat passen er 60 oliebollen of 90 appelbeignets. Een halfvolle krat telt voor vervoer als één krat. De krattentotalen gelden bij één rit per winkel.</p>
+      <p style="${small}">Per krat passen er 60 oliebollen of 90 appelbeignets.</p>
       <p style="${small}">Stand van ${pickupDateLabel(localDate(capturedAt))} om ${clock} uur</p>
     </div></body></html>`,
   };

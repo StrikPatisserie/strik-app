@@ -47,6 +47,9 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
   function rule(y: number, heavy = false) {
     page.drawRectangle({ x:left, y:height-y, width, height:heavy?1.4:.9, color:heavy?ink:sage });
   }
+  function shadeDayTotal(y: number, rowHeight: number) {
+    page.drawRectangle({ x:left, y:height-y-rowHeight, width, height:rowHeight, color:rgb(.925,.925,.925) });
+  }
   function start() {
     page = doc.addPage();
     const scale = logo.scaleToFit(48,52);
@@ -91,11 +94,11 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
       } else extras.push(label);
     }
     const barHeight = extras.length ? extras.length * supplyLeading + 14 : 0;
-    const content = Math.max(43, name.length*17 + 22 + info.length*13);
+    const content = Math.max(43, name.length*17 + info.length*13);
     return { row, name, info, extras, barHeight, content, h: content + (row.reserved ? 18 : 0) + (row.stock ? 18 : 0) + (barHeight ? barHeight+5 : 0) + 23 };
   }
   const lines = [...rows,total].map(layout);
-  const top = 136, bottom = 743;
+  const top = 136, bottom = 785;
   const space = bottom-top-lines.reduce((n,l) => n+l.h,0);
   const pad = Math.max(0, Math.min(34, Math.floor(space/lines.length)));
   start();
@@ -105,12 +108,14 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
     // Keep an entire destination together and the day total beside the final destination.
     const needed = h + pad + (index === lines.length-2 ? lines[index+1].h + pad : 0);
     if (y + needed > bottom) { start(); y = top; }
+    if (row === total) shadeDayTotal(y, h + pad);
     rule(y, y === top || row === total);
     const base = y + 24 + Math.floor(pad/2);
-    name.forEach((s,i) => text(s,left,base+i*17,15,true));
-    const sub = base + (name.length-1)*17 + 6;
-    crateBox(totalCrates(row),left+43,sub,true);
-    info.forEach((s,i) => text(s,left,sub+33+i*13,10.5,true));
+    const labelX = row === total ? left+10 : left;
+    const labelY = base + (row !== total && name.length === 1 && !info.length ? 11 : 0);
+    name.forEach((s,i) => text(s,labelX,labelY+i*17,15,true));
+    if (row === total) crateBox(totalCrates(row),labelX+43,base+6,true);
+    info.forEach((s,i) => text(s,left,base+name.length*17+i*13,10.5,true));
     COLUMNS.forEach(({id},i) => {
       text(String(row.amounts[id]),centers[i],base,16,true,'center');
       crateBox(crateRowLabel(row,id) ?? '–',centers[i],base+5);
@@ -133,9 +138,7 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
   }
   doc.getPages().forEach((p,i) => {
     page=p;
-    rule(756);
-    text('Schrijf de winkelnaam op de kratten. De winkel houdt de bestelde stuks apart.',left,777,11,true);
-    text('Klantbestellingen zijn inbegrepen. Het aantal kratten voor vervoer geldt bij één rit per winkel.',left,794,10,false,'left',grey);
+    rule(800);
     text('STRIK PATISSERIE',left,816,9,true,'left',grey);
     text((i+1)+' / '+doc.getPageCount(),right,816,9,true,'right',grey);
   });
