@@ -109,11 +109,15 @@ test('early afternoon order, receipt and reminder use noon; legacy 14:00 reminde
 });
 test('evening email uses the following pickup day, across both channels, with physical units and zero shops', async () => {
   const overview = loader('app/oliebollenshop/eveningSummary.ts');
-  for (const day of [28,29,30]) {
+  const cron = JSON.parse(fs.readFileSync('vercel.json')).crons.find(c=>c.path==='/api/oliebollenshop/avondoverzicht');
+  assert.equal(cron.schedule, '5,15,25,35,45,55 19-22 27-30 12 *');
+  for (const day of [27,28,29,30]) {
     assert.equal(overview.eveningPickupDate(new Date('2026-12-'+day+'T19:04:59Z')), null);
     assert.equal(overview.eveningPickupDate(new Date('2026-12-'+day+'T19:05:00Z')), '2026-12-'+(day+1));
   }
-  assert.equal(overview.eveningPickupDate(new Date('2026-12-27T19:05:00Z')), null);
+  for (const d of ['2026-12-26','2026-12-31','2027-12-27']) {
+    assert.equal(overview.eveningPickupDate(new Date(d+'T19:05:00Z')), null);
+  }
   const pickupDate='2026-12-29', now=new Date('2026-12-28T19:05:00Z');
   const lent = state('lent', { pickupDate });
   lent.extra = { naturel:300 }; lent.extraByDate = { [pickupDate]:{naturel:500} };
@@ -334,4 +338,52 @@ test('changing the slot postpones the reminder and an older prepared message is 
   assert.equal(h.delivered, 1);
   assert(h.calls[0].html.includes('14:00'));
   assert.match(h.calls[0].subject, /Vandaag/);
+});
+
+test('27 December test is clearly marked and never freezes, sends or consumes the real 28 December overview', async () => {
+  const pickupDate = '2026-12-28', id = randomUUID();
+  const h = harness([state('lent', {pickupDate})],{evening:true});
+  const morning = new Date('2026-12-27T08:30:00Z');
+  assert.throws(() => h.api.sendEveningTest('2026-12-27',id,morning));
+  assert.throws(() => h.api.sendEveningTest(pickupDate,'bad id',morning));
+  assert.equal(await h.api.sendEveningTest(pickupDate,id,morning),'sent');
+  assert.equal(await h.api.sendEveningTest(pickupDate,id,morning),'sent');
+  assert.equal(h.delivered,1);
+  assert.equal(h.calls[0].email,'info@strik-patisserie.nl');
+  assert.match(h.calls[0].subject,/^\[TEST\].*28 december 2026/);
+  assert.match(h.calls[0].html,/Voorlopige aantallen/);
+  assert.equal(h.data.has('oliebollen:avondoverzicht:'+pickupDate),false);
+  h.order().lines[0].quantity+=2;
+  assert.equal(await h.api.sendEveningSummary(new Date('2026-12-27T19:04:59Z')), 'skipped');
+  for(const time of ['19:05','19:15','22:55']) assert.equal(await h.api.sendEveningSummary(new Date('2026-12-27T'+time+':00Z')), 'sent');
+  assert.equal(h.delivered,2);
+  const msg=h.calls[1];
+  assert.notEqual(msg.id,h.calls[0].id);
+  assert.equal(msg.email,'info@strik-patisserie.nl');
+  assert.doesNotMatch(msg.subject+msg.html,/TEST|Voorlopige aantallen/);
+  assert.match(msg.subject,/28 december 2026/);
+  assert.match(msg.html,/KLANTBESTELD.*winkelrit/);
+  assert.match(msg.html,/Strik Lent<\/th><td align="right">7</);
+  assert(msg.html.indexOf('Klantbestellingen per winkel') < msg.html.indexOf('Productieoverzicht'));
+  assert.equal(h.data.get('oliebollen:avondoverzicht:'+pickupDate).status,'sent');
+});
+
+test('only shop management can send a test, with no choice of recipients or content', async () => {
+  const id=randomUUID(), pickupDate='2026-12-28', calls=[];
+  for(const allowed of [false,true]) {
+    const route=loader('app/api/oliebollenshop/manage/route.ts',{
+      '../../../lib/auth/session':{getCurrentProfile:async()=>({active:true})},
+      '../../../oliebollenshop/access':{shopStores:()=>['lent'],canManageShop:()=>allowed},
+      '../../../oliebollenshop/eveningSummary.server':{sendEveningTest:async(...a)=>{calls.push(a);return 'sent';}},
+      '../../../oliebollenshop/edits.server':{},
+      '../lib/supabase/admin':{},
+      '../productie/operationalStore.server':{},
+      '../productie/documents.server':{ProductionStoreError:StoreError},
+    });
+    const res=await route.POST(new Request('https://app.test/api/oliebollenshop/manage',{method:'POST',
+      headers:{'Content-Type':'application/json',origin:'https://app.test'},
+      body:JSON.stringify({year:2026, action:'evening-test',id,pickupDate,email:'ignored@example.invalid',html:'ignored'})}));
+    assert.equal(res.status,allowed?200:403);
+  }
+  assert.deepEqual(calls,[[pickupDate,id]]);
 });

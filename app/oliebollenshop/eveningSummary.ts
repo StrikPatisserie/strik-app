@@ -1,14 +1,16 @@
 import { planned, PRODUCTS, type Round } from './business/rounds';
-import { localDate, pickupDateLabel, type Product, type StoreState } from './model';
+import { localDate, pickupDateLabel, pickupDates, type Product, type StoreState } from './model';
 import { shopDistribution } from './shopDistribution';
 
 export function eveningPickupDate(now: Date) {
   const day = localDate(now);
-  if (!['2026-12-28', '2026-12-29', '2026-12-30'].includes(day) || now < new Date(day + 'T20:05:00+01:00')) return null;
-  return localDate(new Date(now.getTime() + 86400000));
+  // Use the same pickup calendar as checkout. Amsterdam is UTC+1 in December.
+  if (!day.startsWith('2026-12-') || now < new Date(day + 'T20:05:00+01:00')) return null;
+  const tomorrow = localDate(new Date(now.getTime() + 86400000));
+  return pickupDates(2026).includes(tomorrow) ? tomorrow : null;
 }
 
-export function eveningMail(states: StoreState[], products: Product[], date: string, capturedAt: Date, rounds: Round[] = []) {
+export function eveningMail(states: StoreState[], products: Product[], date: string, capturedAt: Date, rounds: Round[] = [], test = false) {
   const distribution = shopDistribution(states, products, date);
   const names = new Map(distribution.products.map(p => [p.id, p.name]));
   const stores = distribution.stores.map(store => ({
@@ -37,12 +39,18 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
   const dateLabel = pickupDateLabel(date);
   const clock = new Intl.DateTimeFormat('nl-NL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' }).format(capturedAt);
   return {
-    subject: 'Oliebollen klaarzetten per winkel · ' + dateLabel,
-    html: `<html lang="nl"><body style="font:16px/1.5 Arial,sans-serif;color:#132337"><h2>Oliebollen voor ${dateLabel}</h2>
+    subject: (test ? '[TEST] ' : '') + 'Oliebollen klaarzetten per winkel · ' + dateLabel,
+    html: `<html lang="nl"><body style="font:16px/1.5 Arial,sans-serif;color:#132337">
+      ${test ? '<p style="background:#fed500;padding:12px"><strong>TEST · Voorlopige aantallen. Gebruik voor het inpakken de definitieve avondmail.</strong></p>' : ''}
+      <h2>Oliebollen voor ${dateLabel}</h2>
+      <p><strong>Let op! Zet de klantbestellingen per winkel apart, label ze met de winkelnaam en “KLANTBESTELD” en geef ze mee met de juiste winkelrit.</strong></p>
+      <h3>Klantbestellingen per winkel</h3>
+      <p>Online en in de winkel besteld, inclusief gratis stuks. Houd deze apart van de losse verkoop.</p>
+      ${table('Winkel',[...stores, {name:'Totaal klantbestellingen', amounts:sum(stores)}])}
+      <h3>Productieoverzicht</h3>
       ${table('Productie', [...breakdown,{name:'Totaal inclusief prognoses',amounts:sum(breakdown)}])}
-      <h3>Klantbestellingen per winkel</h3>${table('Winkel',stores)}
       <h3>Extra voorraad voor losse verkoop</h3>${table('Winkel',extras)}
       <h3>Zakelijke bezorgrondes</h3>${business.length?table('Bedrijf en ronde',business):'<p>Geen openstaande zakelijke rondes.</p>'}
-      <p>Stand op ${pickupDateLabel(localDate(capturedAt))} om ${clock}. Aantallen in stuks, inclusief gratis oliebollen bij klantbestellingen.</p></body></html>`,
+      <p>Stand op ${pickupDateLabel(localDate(capturedAt))} om ${clock}. Alle aantallen zijn in stuks.</p></body></html>`,
   };
 }

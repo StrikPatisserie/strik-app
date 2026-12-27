@@ -39,7 +39,7 @@ export default function OrderDesk({ year, initialDate = '', previewOnly = false,
   const [date, setDate] = useState(() => dates.includes(initialDate) ? initialDate : dates.includes(localDate()) ? localDate() : `${year}-12-31`);
   const [store, setStore] = useState(previewOnly ? previewStore || 'ziekerstraat' : initialStore), [query, setQuery] = useState(''), [slot, setSlot] = useState(''), [status, setStatus] = useState('open');
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [fresh, setFresh] = useState(previewOnly), [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'extra' | 'settings' | 'edit' | 'delete' | 'new' | null>(startNewOrder ? 'new' : null), [shown, setShown] = useState(60);
+  const [dialog, setDialog] = useState<'extra' | 'settings' | 'edit' | 'delete' | 'new' | 'evening-test' | null>(startNewOrder ? 'new' : null), [shown, setShown] = useState(60);
   const [entryStore, setEntryStore] = useState(initialEntryStore || initialStore || previewStore || 'ziekerstraat'), [entryLocked, setEntryLocked] = useState(false);
   const [deleting, setDeleting] = useState<(Order & { store: string }) | null>(null);
   const [editing, setEditing] = useState<(Order & { store: string }) | null>(null);
@@ -100,6 +100,8 @@ export default function OrderDesk({ year, initialDate = '', previewOnly = false,
           throw Object.assign(new Error(result.message || 'Opslaan is niet bevestigd.'), { definitive: response.status < 500 });
         }
         rememberPending(null);
+        if (result.testSent) successNotice = 'Proefmail voor ' + pickupDateLabel(String(body.pickupDate)) + ' verstuurd naar info@strik-patisserie.nl.' +
+          (result.cronConfigured ? '' : ' Let op! De automatische verzending is niet geconfigureerd.');
         if (result.changeMailStatus) successNotice = result.changeMailStatus === 'sent' ? 'Gewijzigd. De wijzigingsmail is verstuurd.' : result.changeMailStatus === 'none' ? 'Gewijzigd zonder klantmail.' : result.changeMailStatus === 'uncertain' ? 'Gewijzigd. De verzendstatus van de mail is onzeker; laat beheer dit controleren.' : 'Gewijzigd. De wijzigingsmail wordt nogmaals geprobeerd.';
         await load();
       }
@@ -154,6 +156,10 @@ export default function OrderDesk({ year, initialDate = '', previewOnly = false,
         {data.manager && <details className={styles.manageMenu}><summary>Meer</summary><div className={styles.tools}>
           {data.manager && store && !allShops && <button disabled={!ready} onClick={openExtra}>Extra winkelvoorraad</button>}
           <button onClick={() => { document.querySelectorAll('details[data-production]').forEach(d => d.setAttribute('open', '')); window.print(); }}>Print totalen</button>
+          {!demo && year === 2026 && dates.includes(date) && <button type="button" disabled={!ready} onClick={e => {
+            e.currentTarget.closest('details')?.removeAttribute('open');
+            setError(''); setDialog('evening-test');
+          }}>Avondmail testen</button>}
           <button disabled={!ready} onClick={() => { setDraft(data.config); setDialog('settings'); }}>Instellingen</button>
           <Link href="/oliebollenshop?voorbeeld=1" target="_blank">Shop bekijken ↗</Link>
         </div></details>}
@@ -216,6 +222,13 @@ export default function OrderDesk({ year, initialDate = '', previewOnly = false,
       <EditOrderForm order={editing} config={data.config} stores={data.manager ? data.stores : [editing.store]} disabled={!ready} onSave={(order: OrderInput, targetStore: string, notify: boolean) => run({ action: 'edit', configRevision: data.config.revision, store: editing.store, targetStore, orderId: editing.id, orderRevision: editing.revision, order, notify })} />
       {error && <p className={shopStyles.error} role="alert">{error}</p>}
       {hasPending && !busy && <button onClick={() => { void mutate({ action: '' }, true).catch(() => undefined); }}>Dezelfde wijziging opnieuw controleren</button>}
+    </Modal>}
+    {data.manager && !demo && dialog === 'evening-test' && <Modal title="Avondmail testen" closeDisabled={busy} onClose={() => setDialog(null)}>
+      <p>Stuur de huidige aantallen van alle winkels voor <strong>{pickupDateLabel(date)}</strong> naar <strong>info@strik-patisserie.nl</strong>.</p>
+      <p>De proefmail krijgt het label TEST. De automatische avondmail blijft apart gepland voor de avond vóór het afhalen, vanaf 20.05 uur.</p>
+      {error && <p className={shopStyles.error} role="alert">{error}</p>}
+      {hasPending ? <button disabled={busy} onClick={() => { void mutate({ action: '' }, true).catch(() => undefined); }}>Opnieuw controleren</button>
+        : <button className={shopStyles.primary} disabled={!ready} onClick={() => run({ action: 'evening-test', pickupDate: date })}>Proefmail versturen</button>}
     </Modal>}
     {data.manager && dialog === 'extra' && <Modal title="Extra winkelvoorraad" onClose={() => { if (!busy) setDialog(null); }}><p>Hoeveel stuks wil deze winkel op {pickupDateLabel(date, false)} extra voor de losse verkoop? De klantbestellingen komen daar automatisch bovenop.</p><QuantityPicker products={data.config.products} quantities={extra} onChange={setExtra} disabled={busy} prices={false} /><p className={styles.small}>Vul het gewenste totaal in, ook als je dit later wijzigt. 100 vervangen door 120 betekent 20 stuks extra.</p>{error && <p className={shopStyles.error} role="alert">{error}</p>}{hasPending && <button onClick={() => { void mutate({ action: '' }, true).catch(() => undefined); }} disabled={busy}>Opnieuw controleren</button>}<button className={shopStyles.primary} disabled={!ready} onClick={() => run({ action: 'command', store, command: { kind: 'extra', pickupDate: date, revision: extraRevision, quantities: extra } })}>Winkelvoorraad opslaan</button></Modal>}
     {data.manager && dialog === 'settings' && draft && <Modal title="Oliebollenshop instellen" onClose={() => { if (!busy) setDialog(null); }}><p>Afhalen {year === 2026 ? 'van 28 t/m 31 december' : 'op 31 december'}. Online bestellen kan tot 20:00 op de avond vóór de afhaaldag.</p><label className={styles.check}><input type="checkbox" checked={draft.enabled} onChange={e => setDraft({ ...draft, enabled: e.target.checked })} /> Online bestellen openzetten</label><div className={styles.settingsProducts}>{draft.products.map(p => <div key={p.id}><label><input type="checkbox" checked={p.active} onChange={e => setDraft({ ...draft, products: draft.products.map(x => x.id === p.id ? { ...x, active: e.target.checked } : x) })} />{p.name}</label><label>Prijs incl. btw<input aria-label={`Prijs ${p.name}`} type="number" step="0.01" min="0.01" value={p.priceCents === null ? '' : p.priceCents / 100} onChange={e => setDraft({ ...draft, products: draft.products.map(x => x.id === p.id ? { ...x, priceCents: e.target.value ? Math.round(Number(e.target.value) * 100) : null } : x) })} /></label></div>)}</div><p className={styles.small}>10 + 1 gratis geldt ook voor een mix van naturel en rozijnen. De gratis stuks worden apart getoond en meegeteld bij productie.</p>{configurationProblems(draft).map(p => <p key={p} className={shopStyles.error}>{p}</p>)}{error && <p className={shopStyles.error} role="alert">{error}</p>}{hasPending && <button onClick={() => { void mutate({ action: '' }, true).catch(() => undefined); }} disabled={busy}>Opnieuw controleren</button>}<button className={shopStyles.primary} disabled={!ready} onClick={() => run({ action: 'config', revision: data.config.revision, config: draft })}>Instellingen opslaan</button></Modal>}

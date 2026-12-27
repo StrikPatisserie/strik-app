@@ -1,3 +1,4 @@
+import { sendEveningTest } from '../../../oliebollenshop/eveningSummary.server';
 import { editOrder, sendOrderChange } from '../../../oliebollenshop/edits.server';
 import { getCurrentProfile } from '../../../lib/auth/session';
 import { canManageShop, orderEntryStores, shopStores } from '../../../oliebollenshop/access';
@@ -26,6 +27,14 @@ export async function POST(request: Request) {
     const profile = await getCurrentProfile(), stores = shopStores(profile);
     if (!profile || !stores.length) throw new ShopError('Geen toegang tot de oliebollenbestellingen.', 403);
     const body = await requestBody(request), year = validYear(Number(body.year));
+    if (body.action === 'evening-test') {
+      if (!canManageShop(profile)) throw new ShopError('Alleen beheer kan een proefmail sturen.', 403);
+      if (year !== 2026) throw new ShopError('Ongeldig afhaaljaar.');
+      const status = await sendEveningTest(String(body.pickupDate ?? ''), String(body.id ?? ''));
+      if (status === 'failed') return json({ message: 'Proefmail niet bevestigd. Controleer dezelfde verzending opnieuw.' }, 502);
+      if (status !== 'sent') return json({ message: 'Verzending onzeker. Controleer eerst de info-inbox.' }, 409);
+      return json({ testSent: true, cronConfigured: Boolean(process.env.CRON_SECRET) });
+    }
     const config = await readConfig(year), actor = profile.full_name || profile.email;
     if (body.action === 'config') {
       if (!canManageShop(profile)) throw new ShopError('Alleen beheer kan de shopinstellingen wijzigen.', 403);
