@@ -28,7 +28,7 @@ function HeaderPanel({ search = false, onClose, children }: { search?: boolean; 
   }}>{children}</dialog>;
 }
 
-export default function StrikWebsiteHeader({ active = "bridal", bridalHref = `${site}/bruidstaarten`, businessHref = `${site}/zakelijk/`, booking = false, seasonalLink }: { active?: "bridal" | "business" | "oliebollen" | "none"; bridalHref?: string; businessHref?: string; booking?: boolean; seasonalLink?: { label: string; href: string } }) {
+export default function StrikWebsiteHeader({ active = "bridal", bridalHref = `${site}/bruidstaarten`, businessHref = `${site}/zakelijk/`, booking = false, seasonalLink, onShopClick }: { active?: "bridal" | "business" | "oliebollen" | "none"; bridalHref?: string; businessHref?: string; booking?: boolean; seasonalLink?: { label: string; href: string }; onShopClick?: () => void }) {
   const [panel, setPanel] = useState<"menu" | "search" | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [mobileAboutOpen, setMobileAboutOpen] = useState(false);
@@ -55,7 +55,7 @@ export default function StrikWebsiteHeader({ active = "bridal", bridalHref = `${
         </div>{navigation}
       </nav>
       <div className={styles.actions}>
-        <a className={styles.shop} href={`${site}/webshop`}>shop <Image src={`${site}/wp-content/themes/pc/content/bag.png`} alt="" width={28} height={28} unoptimized /></a>
+        <a className={styles.shop} href={`${site}/webshop`} target={onShopClick ? "_blank" : undefined} rel={onShopClick ? "noopener noreferrer" : undefined} aria-haspopup={onShopClick ? "dialog" : undefined} onClick={onShopClick ? event => { event.preventDefault(); onShopClick(); } : undefined}>shop <Image src={`${site}/wp-content/themes/pc/content/bag.png`} alt="" width={28} height={28} unoptimized /></a>
         <button ref={searchButton} type="button" className={styles.searchButton} aria-label="Zoeken op de website" aria-haspopup="dialog" onClick={() => openPanel("search")}><SearchIcon /></button>
       </div>
     </div></div>
