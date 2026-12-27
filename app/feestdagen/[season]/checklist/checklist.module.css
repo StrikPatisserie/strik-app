@@ -5,7 +5,11 @@
 .header nav, .counter { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
 .counter progress { flex: 1; min-width: 90px; height: 14px; accent-color: #244b34; }
 .header nav > * { font-weight: 700; padding: 11px 15px; border-radius: 12px; font-size: 14px; }
-.header nav a { text-decoration: underline; }
+.header nav.tabs { gap: 6px; }
+.header nav.tabs > button { border-radius: 22px; }
+.links { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 16px; font-size: 14px; }
+.links a { text-decoration: underline; text-underline-offset: 3px; }
+.printTopic { display: none; }
 .header button { background: white; border: 1px solid #879d85; }
 .header button[aria-pressed=true] { color: white; background: #244b34; }
 .title { padding-bottom: 10px; }
@@ -23,6 +27,8 @@
   .header nav > * { padding: 10px; }
 }
 @media print {
+  .printTopic { display: inline; }
+  .group[data-new-topic=true] { break-before: page; }
   .header, .group { padding: 0; margin-bottom: 4mm; color: black; background: white; }
   .header h1 { font-size: 18pt; }
   .counter progress { display: none; }

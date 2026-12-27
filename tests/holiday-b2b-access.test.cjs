@@ -293,16 +293,19 @@ test('only Oud & Nieuw is visible, with independent Christmas evaluation and ord
   const main = '/feestdagen/oud-en-nieuw?jaar=2026';
   const invoices = '/feestdagen/bedrijven?seizoen=kerst&jaar=2026';
   const evaluation = '/feestdagen/kerst/evaluatie?jaar=2026';
-  assert.deepEqual(await links(), [main,invoices,evaluation]);
+  const checklist = '/feestdagen/najaar/checklist?jaar=2027';
+  assert.deepEqual(await links(), [main,checklist,invoices,evaluation]);
+  assert.equal(access.canAccessPath(bakery, '/feestdagen/najaar/checklist'), false);
+  assert.equal(access.canAccessPath(profile, '/feestdagen/najaar/checklist'), true);
   profile = bakery;
   assert.deepEqual(await links(), [main,invoices]);
   profile = {active:true,role:'winkel'};
   assert.deepEqual(await links(), [main]);
   profile = {active:true,role:'manager'};
   editions[1].config.business = false;
-  assert.deepEqual(await links(), [main,evaluation]);
+  assert.deepEqual(await links(), [main,checklist,evaluation]);
   editions[1].state = 'closed';
-  assert.deepEqual(await links(), [main]);
+  assert.deepEqual(await links(), [main,checklist]);
 });
 
 test('winkelritten returns to the selected date and only carries known navigation options', async () => {

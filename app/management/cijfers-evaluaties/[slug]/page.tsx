@@ -381,11 +381,11 @@ export default async function ManagementHolidayEvaluationPage({
         />
 
         {seasonArchive && <SeasonArchivePanel archive={seasonArchive} />}
-        {seasonDefinition?.id === "kerst" && Number(holiday.year) >= 2026 && (
+        {seasonDefinition && ["sint", "kerst", "oud-en-nieuw"].includes(seasonDefinition.id) && Number(holiday.year) >= 2026 && (
           <p className="evaluation-no-print rounded-2xl bg-white/95 p-4 text-sm">
-            <Link className="font-bold underline" href={`/feestdagen/kerst/checklist?jaar=${Number(holiday.year) + 1}`}>
-              Checklist Kerst {Number(holiday.year) + 1}
-            </Link> · Elk jaar op 1 oktober om 09.00 uur krijgt Feline de vaste taken en de tips van de vorige kerst.
+            <Link className="font-bold underline" href={`/feestdagen/najaar/checklist?jaar=${Number(holiday.year) + 1}`}>
+              Najaarschecklist {Number(holiday.year) + 1}
+            </Link> · Elk jaar op 1 september om 09.00 uur krijgt Feline de vaste taken en de tips voor Sinterklaas, Kerst en oliebollen.
             Vul hieronder ‘Tips voor volgende keer’ aan voor de volgende editie.
           </p>
         )}

@@ -7,7 +7,7 @@ import { amsterdamYear } from '../../model';
 
 type Progress = { revision: number; done: string[] };
 
-export async function setChristmasTask(year: number, id: string, checked: boolean) {
+export async function setAutumnTask(year: number, id: string, checked: boolean) {
   const actor = await requireAdminProfile();
   if (!Number.isInteger(year) || year < 2027 || year > amsterdamYear() + 5 ||
     typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) || typeof checked !== 'boolean') return null;

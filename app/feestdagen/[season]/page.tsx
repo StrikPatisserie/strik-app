@@ -17,7 +17,7 @@ export default async function SeasonPage({params,searchParams}:{params:Promise<{
  const season=await getSeason(id,year);
  const config = season?.state === "active" ? season.config : null;
  const modules = [
- ...(id==="kerst"&&manager?[{href:`/feestdagen/kerst/checklist?jaar=${Math.max(2027,year)}`,title:`Checklist Kerst ${Math.max(2027,year)}`,detail:"Vaste taken en de aandachtspunten van afgelopen kerst"}]:[]),
+ ...(["sint","kerst","oud-en-nieuw"].includes(id)&&manager?[{href:`/feestdagen/najaar/checklist?jaar=${Math.max(2027,year)}`,title:`Najaarschecklist ${Math.max(2027,year)}`,detail:"September, Sinterklaas, Kerst en oliebollen"}]:[]),
  ...(config?.letters?[{href:"/sinterklaas/letters",title:"Chocoladeletters",detail:"Winkel, lettershop, productie en verdeellijsten"}]:[]),
  ...(config?.business?[{href:`/feestdagen/bedrijven?seizoen=${id}&jaar=${year}`,permission:id==="kerst"?"/kerst/b2b":"/sinterklaas/b2b",title:"B2B-bestellingen",detail:"De gezamenlijke lijst voor Sint en Kerst"}]:[]),
  ...(config?.mailing?[{href:`/feestdagen/nieuwsbrief?seizoen=${id}&jaar=${year}`,permission:id==="kerst"?"/kerst/mailing":"/sinterklaas/mailing",title:"Nieuwsbrief",detail:"Gedeelde contacten, eigen campagne per seizoen en jaar"}]:[]),

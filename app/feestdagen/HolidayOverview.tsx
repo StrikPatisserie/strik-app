@@ -36,6 +36,9 @@ export default function HolidayOverview({ year, years, ids, editions, manager, b
         <strong>{h.name}</strong>{status && (edition || h.id !== "vierdaagse") && <small>{status}</small>}
       </Link>;
     })}</nav> : <p className={styles.empty}>Er zijn geen feestdagen geselecteerd.</p>}
+    {manager && ids.some(id => ["sint", "kerst", "oud-en-nieuw"].includes(id)) && <nav className={styles.shortcuts} aria-label="Najaarsplanning">
+      <Link href={`/feestdagen/najaar/checklist?jaar=${Math.max(2027, year)}`}>Najaarschecklist {Math.max(2027, year)} <span aria-hidden="true">↗</span></Link>
+    </nav>}
     {(business || mailing) && <nav className={styles.shortcuts} aria-label="Gezamenlijke onderdelen">
       {business && <Link href={`/feestdagen/bedrijven?seizoen=${business.season}&jaar=${year}`}>B2B-bestellingen <span aria-hidden="true">↗</span></Link>}
       {mailing && <Link href={`/feestdagen/nieuwsbrief?seizoen=${mailing.season}&jaar=${year}`}>Nieuwsbrief <span aria-hidden="true">↗</span></Link>}
