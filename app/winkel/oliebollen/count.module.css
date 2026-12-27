@@ -1,0 +1,28 @@
+.sheet {font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums}
+.site,.product>div,.actions {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.site {background:#c3d3bc;border-radius:10px;padding:10px 12px}
+.sheet p {margin:9px 0;font-size:13px}
+.sheet [role=alert] {font-weight:700;color:#923727}
+.sheet input,.sheet select,.sheet button {border:1px solid #c0c9b9;border-radius:8px;background:white;padding:9px 10px;font-size:16px;min-height:44px}
+.sheet input {width:100%;margin-top:3px;color:#21392a}
+.sheet input:read-only {background:#f1f0ec}
+.sheet input:focus {outline:2px solid #a27a8e}
+.product {padding:10px 0;border-top:1px solid #d5d9cd}
+.product b {font-size:13px;color:#305737}
+.product .fields {display:grid;grid-template-columns:1.4fr 1fr 1fr;margin:5px 0 3px}
+.fields label {min-width:0;font-size:12px;font-weight:650}
+.product small {font-size:12px;color:#56524c}
+.preview {padding:12px;background:#e8edde;border-radius:10px}
+.preview>div {display:flex;gap:12px;margin-top:6px;align-items:baseline;font-size:13px}
+.preview>div>b {white-space:nowrap}
+.preview>div>span {display:flex;flex-wrap:wrap;gap:4px 12px}
+.preview p {margin:3px 0 0}
+.sheet button {font-size:13px;font-weight:750;cursor:pointer}
+.actions button:last-child {background:#fed500;border-color:#fed500;color:#132337;flex:1}
+.sheet button:disabled {opacity:.55;cursor:default}
+@media(max-width:500px){
+  .sheet .fields {gap:6px;align-items:end}
+  .fields label {font-size:11px}
+  .sheet input {padding:6px}
+  .actions button {width:100%}
+}

@@ -1,4 +1,5 @@
 import { sendEveningTest } from '../../../oliebollenshop/eveningSummary.server';
+import { saveCounts, type CountInput } from '../../../oliebollenshop/shopForecast';
 import { editOrder, sendOrderChange } from '../../../oliebollenshop/edits.server';
 import { getCurrentProfile } from '../../../lib/auth/session';
 import { canManageShop, orderEntryStores, shopStores } from '../../../oliebollenshop/access';
@@ -14,6 +15,13 @@ export async function GET(request: Request) {
     const year = validYear(Number(params.get('year') || yearNow()));
     const allShops = params.get('winkel') === 'alle' && SHOPS.every(shop => stores.includes(shop.id));
     const manager = canManageShop(profile);
+    if (params.has('telling')) {
+      if (!manager) throw new ShopError('Alleen beheer kan de winkeltelling openen.',403);
+      const store = validStore(params.get('winkel') ?? '');
+      if (!stores.includes(store)) throw new ShopError('Geen toegang tot deze winkel.',403);
+      const { readShopDelivery } = await import('../../../oliebollenshop/shopDelivery.server');
+      return json({delivery: await readShopDelivery(year, params.get('telling') ?? '',store)});
+    }
     const [config, states, businessByDate] = await Promise.all([
       readConfig(year),
       allShops ? readStoreSnapshot(year) : Promise.all(stores.map(s => readStore(year, s))),
@@ -46,6 +54,16 @@ export async function POST(request: Request) {
     const store = validStore(String(body.store ?? ''));
     const allowedStores = body.action === 'order' ? orderEntryStores(profile) : stores;
     if (!allowedStores.includes(store)) throw new ShopError('Geen toegang tot deze winkel.', 403);
+    if (body.action === 'telling') {
+      if (!canManageShop(profile)) throw new ShopError('Alleen beheer kan een winkeltelling opslaan.',403);
+      const date = String(body.date ?? '');
+      const id = String(body.id ?? '');
+      const { readShopDelivery } = await import('../../../oliebollenshop/shopDelivery.server');
+      const delivery = await readShopDelivery(year, date, store);
+      await mutateStore(year, store, profile.id, s => saveCounts(s, date, body.counts as CountInput,
+        delivery, Number(body.revision), id, new Date().toISOString(), actor));
+      return json({ saved:true });
+    }
     if (body.action === 'edit') {
       const target = validStore(String(body.targetStore ?? store));
       if (target !== store && !canManageShop(profile)) throw new ShopError('Alleen management kan de afhaalwinkel wijzigen.', 403);

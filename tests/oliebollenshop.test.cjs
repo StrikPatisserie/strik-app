@@ -805,3 +805,130 @@ test('the oliebollen worksheet accepts package counts and keeps sizes and units 
   await assert.rejects(read([3,-1,2]),/Regel 2/);
   await assert.rejects(read([3,1],columns.slice(0,-1)),/alle drie/);
 });
+
+const forecast = loader('app/oliebollenshop/shopForecast.ts');
+const [d28,d29,d30,d31] = m.pickupDates(2026);
+function heyendaal() {
+  const store = m.emptyStore(2026,'heyendaal');
+  store.extraByDate = {
+    [d28]: {appelbeignet:33, naturel:94, rozijnen:165},
+    [d29]: {appelbeignet:169, naturel:227, rozijnen:492},
+    [d30]: {appelbeignet:396, naturel:462, rozijnen:1122},
+  };
+  store.extra = {appelbeignet:1782,naturel:2244,rozijnen:4554};
+  store.orders = [
+    {status:'collected',pickupDate:d28,lines:[{productId:'appelbeignet',quantity:22},{productId:'rozijnen',quantity:33}]},
+    {status:'cancelled',pickupDate:d28,lines:[{productId:'appelbeignet',quantity:8}]},
+    {status:'open',pickupDate:d29,lines:[{productId:'appelbeignet',quantity:20}]},
+  ];
+  return store;
+}
+const logCount = (s,counts,when=d28+'T14:00:00Z',date=d28,id=randomUUID()) =>
+  forecast.saveCounts(s,date,counts,{},s.revision,id,when,'Test');
+test('only shop management can read and write counts, and the server applies the projection once',async()=>{
+  class Clock extends Date { constructor(...args){ super(...(args.length?args:[d28+'T14:00:00Z'])); } }
+  const url='https://app.test/api/oliebollenshop/manage?year=2026&winkel=heyendaal&telling='+d28;
+  let state=heyendaal(), reads=0;
+  let profile={active:true,role:'winkel',email:'staff@example.invalid',store:'heyendaal',permissions:{}};
+  const api=loader('app/api/oliebollenshop/manage/route.ts',{
+    Date:Clock,
+    '../../../lib/auth/session':{getCurrentProfile:async()=>profile},
+    '../../../oliebollenshop/shopDelivery.server':{readShopDelivery:async()=>{reads++;return {appelbeignet:{source:'Winkelritten',pieces:90}};}},
+    '../../../oliebollenshop/server':{readConfig:async()=>config(),json:(body,status=200)=>Response.json(body,{status}),
+      errorResponse:e=>Response.json({message:e.message},{status:e.status||503}),requestBody:r=>r.json(),
+      mutateStore:async(_year,_store,_actor,apply)=>{state=apply(state);return state;}},
+  });
+  const request={year:2026,store:state.store,date:d28,revision:0,action:'telling',id:randomUUID(),
+    counts:{appelbeignet:{delivered:90,returned:50,short:0}}};
+  const write=()=>api.POST(new Request(url,{method:'POST',body:JSON.stringify(request)}));
+  assert.equal((await api.GET(new Request(url))).status,403);
+  assert.equal((await write()).status,403);
+  assert.equal(reads,0);
+  profile={active:true,id:'test',role:'manager',email:'feline@strik-patisserie.nl'};
+  assert.equal((await (await api.GET(new Request(url))).json()).delivery.appelbeignet.pieces,90);
+  assert.equal((await write()).status,200);
+  assert.equal((await write()).status,200);
+  assert.equal(state.revision,1); assert.equal(state.extraByDate[d29].appelbeignet,144);
+});
+test('Heyendaal: 22 reserved + 33 loose = 90, the 35 top-up pieces absorb returns before any decline',()=>{
+  const state=heyendaal();
+  const row=forecast.countRows(state,d28).find(r=>r.id==='appelbeignet');
+  assert.equal(row.planned,90); assert.equal(row.ordered,22); assert.equal(row.base,33);
+  for(const returned of [0,20,35,36,55,68]) {
+    const updated=logCount(state,{appelbeignet:{delivered:90,returned,short:0}});
+    const trend=forecast.shopTrend(updated.feedback,'appelbeignet');
+    assert.equal(trend.rate,returned<=35?0:returned===36?-1/33:-0.15);
+    assert.equal(updated.extraByDate[d29].appelbeignet,returned<=35?169:returned===36?164:144);
+    assert.deepEqual(updated.orders,state.orders);
+    assert.equal(updated.extra.rozijnen,4554);
+    assert.deepEqual(updated.extraByDate[d28],state.extraByDate[d28]);
+    assert.equal(state.extraByDate[d29].appelbeignet,169);
+  }
+});
+test('shortages, edits, retries, clearing and multiple days recalculate once from the original forecast',()=>{
+  const id=randomUUID(), when=d28+'T12:00:00Z';
+  const first={rozijnen:{delivered:210,returned:0,short:45}};
+  const plus=logCount(heyendaal(),first,when,d28,id);
+  assert.equal(plus.extraByDate[d29].rozijnen,565);
+  assert.equal(plus.extra.rozijnen,5237);
+  assert.equal(logCount(plus,first,when,d28,id),plus);
+  const repeat=logCount(plus,first);
+  assert.equal(repeat.extra.rozijnen,5237);
+  const correction=logCount(repeat,{rozijnen:{delivered:210,returned:0,short:10}});
+  assert.equal(correction.extraByDate[d29].rozijnen,522);
+  const neutral=logCount(correction,{rozijnen:{delivered:540,returned:58,short:0}},d29+'T13:00:00Z',d29);
+  assert.equal(forecast.shopTrend(neutral.feedback,'rozijnen').days,2);
+  assert.equal(neutral.extra.rozijnen,4554);
+  assert.equal(neutral.extraByDate[d29].rozijnen,522);
+  const clear=logCount(plus,{rozijnen:null});
+  assert.equal(clear.extra.rozijnen,4554);
+  assert.equal(clear.feedback.days[d28].rozijnen,undefined);
+  assert.equal(plus.extraByDate[d29].naturel,227);
+});
+test('feedback respects Amsterdam 21:00 cutoff, protects manual changes and only rounds final load after adding orders',()=>{
+  const entry={appelbeignet:{delivered:90,returned:50,short:0}};
+  const before=logCount(heyendaal(),entry,d28+'T19:59:59Z');
+  const after=logCount(heyendaal(),entry,d28+'T20:00:00Z');
+  assert.equal(after.extraByDate[d29].appelbeignet,169);
+  assert.equal(after.extraByDate[d30].appelbeignet,337);
+  const shops=m.SHOPS.map(s=>s.id==='heyendaal'?before:m.emptyStore(2026,s.id));
+  const overview=loader('app/oliebollenshop/crateOverview.ts').crateOverview(shops,config().products,d29,[]);
+  const row=overview.rows.find(r=>r.name==='Heyendaal');
+  assert.equal(row.reserved.appelbeignet,20);
+  assert.equal(row.stock.appelbeignet,160);
+  assert.equal(row.amounts.appelbeignet,180);
+  assert.equal(overview.total.amounts.appelbeignet,180);
+  const second=logCount(before,{appelbeignet:{delivered:180,returned:16,short:0}},d29+'T12:00:00Z',d29);
+  // 180 - 20 reserved - 144 planned = 16 extra. No second penalty.
+  assert.equal(forecast.shopTrend(second.feedback,'appelbeignet').difference,-15);
+  const manual=m.applyCommand(before,{kind:'extra',pickupDate:d30,quantities:{appelbeignet:345},revision:before.revision},config(),randomUUID(),d28+'T16:30:00Z','Test');
+  assert.equal(logCount(manual,{appelbeignet:null}).extraByDate[d30].appelbeignet,345);
+});
+test('future counts, stale updates, changing deliveries, fractional pieces and impossible returns do not alter the plan',()=>{
+  const s=heyendaal(), at=d28+'T10:00:00Z', count={delivered:90,returned:50,short:0};
+  assert.throws(()=>logCount(s,{appelbeignet:count},at,d29),/vandaag/);
+  assert.throws(()=>logCount(s,{appelbeignet:{...count,returned:69}}),/68 stuks/);
+  assert.throws(()=>logCount(s,{appelbeignet:{...count,delivered:19}}),/minder/);
+  for (const short of [-1,0.5,NaN,'5']) assert.throws(()=>logCount(s,{appelbeignet:{...count,short}}),/hele aantallen/);
+  assert.throws(()=>forecast.saveCounts(s,d28,{appelbeignet:count},{appelbeignet:{pieces:100}},0,randomUUID(),at,'Test'),/levering/);
+  assert.throws(()=>forecast.saveCounts(s,d28,{appelbeignet:count},{},1,randomUUID(),at,'Test'),/bijgewerkt/);
+  assert.equal(s.feedback,undefined);
+});
+test('definitive shop receipts replace trip quantities per item, excluding removed, external, copied and undone deliveries',async()=>{
+  const bon=(n,customer='Winkel Heyendaal')=>({receiptNumber:String(n),customer,lines:[{articleNumber:'90402',quantity:'2',description:''}]});
+  const batch={date:d28,status:'definitief',receipts:[bon(1),bon(1),bon(2),bon(3),bon(4,'Extern')]};
+  const handoffs=[{shop:'heyendaal',product:'naturel',quantity:55},{shop:'heyendaal',product:'appelbeignet',quantity:90},
+    {shop:'lent',product:'appelbeignet',quantity:90},{shop:'heyendaal',product:'appelbeignet',quantity:15,undone:{}}];
+  const api=loader('app/oliebollenshop/shopDelivery.server.ts',{
+    '../lib/bakeryLogisticsStorage':{getLogisticsBatchForDate:async()=>batch,readLogisticsReceiptOverridesState:async()=>({overrides:[{id:d28+':3',date:d28,removed:true}]})},
+    '../productie/operationalStore.server':{readOperational:async()=>({handoffs})},
+  });
+  const read=()=>api.readShopDelivery(2026,d28,'heyendaal');
+  const actual=await read();
+  assert.equal(actual.rozijnen.pieces,20); assert.equal(actual.naturel.pieces,20);
+  assert.equal(actual.appelbeignet.pieces,90);
+  assert.equal(actual.appelbeignet.source,'Winkelritten');
+  batch.status='prognose';
+  assert.equal((await read()).naturel.pieces,55);
+  assert.equal((await read()).rozijnen,undefined);
+});

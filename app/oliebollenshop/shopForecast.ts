@@ -1,0 +1,111 @@
+import { PRODUCTS } from './business/rounds';
+import { inventory, localDate, pickupDates, ShopError, shopPlanForDate, storeForDate, type StoreState } from './model';
+import type { ShopDelivery } from './shopDelivery.server';
+
+type Count = { delivered: number; returned: number; short: number };
+type Result = Count & { ordered: number; base: number };
+export type CountInput = Partial<Record<string, Count | null>>;
+export type ShopFeedback = {
+  days: Record<string, Record<string, Result>>;
+  adjustments: Record<string, Record<string, { base: number; applied: number }>>;
+};
+
+// Keep a single result per shop, date and product. Blank is unknown, 0 is a real count.
+export function shopTrend(feedback: ShopFeedback, product: string) {
+  let base = 0, difference = 0, days = 0;
+  for (const day of Object.values(feedback.days)) {
+    const row = day[product];
+    if (!row) continue;
+    // The top-up to a half crate isn't ordinary demand. Returning those
+    // extra pieces is neutral, selling them isn't a reported shortage either.
+    const loose = row.delivered - row.ordered;
+    const surplus = Math.max(0, loose - row.base);
+    base += row.base;
+    difference += row.short - Math.max(0, row.returned - surplus);
+    days++;
+  }
+  const rate = base ? difference / base : difference > 0 ? 0.15 : 0;
+  return { days, base, difference, rate: Math.max(-0.15, Math.min(0.15, rate)) };
+}
+
+export function openForecastDates(year: number, now: Date) {
+  // Tomorrow's list closes when the evening mail starts, in Amsterdam time.
+  return pickupDates(year).filter(date => now.getTime() < Date.parse(date+'T21:00:00+01:00') - 86400000);
+}
+
+export function countRows(state: StoreState, date: string) {
+  const plan = shopPlanForDate(state,date);
+  const rows = inventory(plan, []);
+  const extra = storeForDate(state,date).extra;
+  return PRODUCTS.map(({id,name}) => {
+    const row = rows.find(r => r.id === id);
+    const ordered = row?.ordered ?? 0;
+    const earlier = state.feedback?.adjustments[date]?.[id];
+    // A previous reduction can itself cause a new half-crate top-up.
+    // Never use those top-up pieces as evidence for another reduction.
+    const base = earlier && earlier.applied === extra[id] ? Math.min(earlier.base,earlier.applied) : extra[id];
+    return { id, name, ordered, base, planned: ordered + (plan.extra[id] ?? 0), saved: state.feedback?.days[date]?.[id] };
+  });
+}
+
+export function projectCounts(state: StoreState, date: string, input: CountInput, delivery: ShopDelivery, now: Date) {
+  if (!pickupDates(state.year).includes(date) || date > localDate(now))
+    throw new ShopError('Kies vandaag of een eerdere leverdag.');
+  if (!input || typeof input !== 'object' || Array.isArray(input) || !Object.keys(input).length ||
+      Object.keys(input).some(id => !PRODUCTS.some(p => p.id === id)))
+    throw new ShopError('Vul een telling in voor minimaal één soort.');
+  const feedback: ShopFeedback = structuredClone(state.feedback ?? { days: {}, adjustments: {} });
+  const day = feedback.days[date] ??= {};
+  const next = { ...state, feedback, extra: {...state.extra}, extraByDate: {...state.extraByDate} };
+  const dates = openForecastDates(state.year, now);
+  const changes = [];
+  for (const { id, name, ordered, base } of countRows(state, date)) {
+    const count = input[id];
+    if (count === undefined) continue;
+    if (count === null) {
+      delete day[id];
+    } else {
+      const {delivered, returned, short} = count;
+      if (![delivered, returned, short].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 100000))
+        throw new ShopError('Vul bij ' + name + ' hele aantallen in van 0 tot 100.000.');
+      if (delivery[id] && delivery[id].pieces !== delivered)
+        throw new ShopError('De levering van ' + name + ' is gewijzigd. Controleer het meegegeven aantal.',409);
+      if (delivered < ordered) throw new ShopError(name + ' heeft minder meegegeven stuks dan klantbestellingen. Controleer de levering.');
+      if (returned > delivered - ordered) throw new ShopError(name + ' heeft maar ' + (delivered-ordered) + ' stuks voor losse verkoop.');
+      day[id] = { delivered, ordered, returned, short, base: base || delivered - ordered };
+    }
+    const trend = shopTrend(feedback,id);
+    for (const target of dates) {
+      const current = storeForDate(state,target).extra[id];
+      const previous = feedback.adjustments[target]?.[id];
+      // Respect an explicitly changed shop quantity after an earlier automatic adjustment.
+      if (current === undefined || (previous && previous.applied !== current)) continue;
+      const base = previous?.base ?? current;
+      const limit = Math.floor(base * 15 / 100);
+      const delta = Math.min(limit, Math.round(base * Math.abs(trend.rate)));
+      const applied = Math.min(100000, base + Math.sign(trend.rate) * delta);
+      (feedback.adjustments[target] ??= {})[id] = {base, applied};
+      if (applied === current) continue;
+      if (target.endsWith('-12-31')) next.extra[id] = applied;
+      else next.extraByDate[target] = {...next.extraByDate[target], [id]: applied};
+      changes.push({id, name, date:target, current, applied});
+    }
+  }
+  return {next, changes, dates};
+}
+
+export function saveCounts(state: StoreState, date: string, input: CountInput, delivery: ShopDelivery,
+  revision: number, action: string, at: string, actor: string) {
+  if (state.actions.includes(action)) return state;
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(action)) throw new ShopError('Open de telling opnieuw.');
+  if (revision !== state.revision) throw new ShopError('De winkel is intussen bijgewerkt. Controleer de aantallen en sla opnieuw op.',409);
+  const {next, changes} = projectCounts(state,date,input,delivery,new Date(at));
+  if (changes.some(c => c.date.endsWith('-12-31'))) next.extraUpdatedAt = at;
+  const lines = PRODUCTS.filter(p => input[p.id] !== undefined).map(({id,name}) => {
+    const row = next.feedback.days[date][id];
+    return name + (row ? ' ' + row.returned + ' retour, ' + row.short + ' tekort' : ' telling gewist');
+  });
+  const event = {id:action, at, actor, kind:'telling', description:[date, ...lines, ...changes.map(c =>
+    c.date + ' ' + c.name + ' ' + c.current + ' → ' + c.applied)].join(' · ')};
+  return {...next, revision:state.revision+1, actions:[...state.actions,action], events:[...state.events,event]};
+}

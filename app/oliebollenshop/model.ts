@@ -1,4 +1,5 @@
 import { LETTERSHOP_SHOPS } from '../lettershop/shops';
+import type { ShopFeedback } from './shopForecast';
 
 const SHOP_NAMES: Record<string, string> = { ziekerstraat: 'Ziekerstraat', heyendaal: 'Heyendaal', daalseweg: 'Daalseweg', lent: 'Lent' };
 export const SHOPS = LETTERSHOP_SHOPS.map(shop => ({ ...shop, name: `Strik ${SHOP_NAMES[shop.id]}` }));
@@ -31,6 +32,7 @@ export type Order = {
 export type StockEvent = { id: string; at: string; actor: string; kind: string; description: string };
 export type StoreState = {
   revision: number; year: number; store: string; sequence: number;
+  feedback?: ShopFeedback;
   extra: Record<string, number>; extraByDate?: Record<string, Record<string, number>>; extraUpdatedAt: string | null;
   orders: Order[]; events: StockEvent[]; actions: string[];
 };

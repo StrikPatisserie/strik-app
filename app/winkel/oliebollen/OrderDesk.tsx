@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { addOrder, applyCommand, configurationProblems, emptyConfig, emptyStore, estimatedReservedCrates, inventory, pickupDates, pickupDateLabel, localDate, slotsForDate, storeForDate, shopPlanForDate, shopCrateLabel, matchesOrder, money, SHOPS, SLOTS, type Command, type OrderInput, type Order, type ShopConfig, type StoreState } from '../../oliebollenshop/model';
 import EditOrderForm from './EditOrderForm';
+import ShopCount from './ShopCount';
 import NewOrderEntry from './NewOrderEntry';
 import { dayProduction, type BusinessByDate } from '../../oliebollenshop/dayProduction';
 import { editedStates } from '../../oliebollenshop/edits';
@@ -39,7 +40,7 @@ export default function OrderDesk({ year, fromHoliday = false, initialDate = '',
   const [date, setDate] = useState(() => dates.includes(initialDate) ? initialDate : dates.includes(localDate()) ? localDate() : `${year}-12-31`);
   const [store, setStore] = useState(previewOnly ? previewStore || 'ziekerstraat' : initialStore), [query, setQuery] = useState(''), [slot, setSlot] = useState(''), [status, setStatus] = useState('open');
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [fresh, setFresh] = useState(previewOnly), [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'extra' | 'settings' | 'edit' | 'delete' | 'new' | 'evening-test' | null>(startNewOrder ? 'new' : null), [shown, setShown] = useState(60);
+  const [dialog, setDialog] = useState<'extra' | 'telling' | 'settings' | 'edit' | 'delete' | 'new' | 'evening-test' | null>(startNewOrder ? 'new' : null), [shown, setShown] = useState(60);
   const [entryStore, setEntryStore] = useState(initialEntryStore || initialStore || previewStore || 'ziekerstraat'), [entryLocked, setEntryLocked] = useState(false);
   const [deleting, setDeleting] = useState<(Order & { store: string }) | null>(null);
   const [editing, setEditing] = useState<(Order & { store: string }) | null>(null);
@@ -100,6 +101,7 @@ export default function OrderDesk({ year, fromHoliday = false, initialDate = '',
           throw Object.assign(new Error(result.message || 'Opslaan is niet bevestigd.'), { definitive: response.status < 500 });
         }
         rememberPending(null);
+        if (body.action === 'telling') successNotice = 'Telling opgeslagen voor ' + SHOPS.find(s=>s.id===body.store)?.name + ' · ' + pickupDateLabel(String(body.date),false) + '.';
         if (result.testSent) successNotice = 'Proefmail voor ' + pickupDateLabel(String(body.pickupDate)) + ' verstuurd naar info@strik-patisserie.nl.' +
           (result.cronConfigured ? '' : ' Let op! De automatische verzending is niet geconfigureerd.');
         if (result.changeMailStatus) successNotice = result.changeMailStatus === 'sent' ? 'Gewijzigd. De wijzigingsmail is verstuurd.' : result.changeMailStatus === 'none' ? 'Gewijzigd zonder klantmail.' : result.changeMailStatus === 'uncertain' ? 'Gewijzigd. De verzendstatus van de mail is onzeker; laat beheer dit controleren.' : 'Gewijzigd. De wijzigingsmail wordt nogmaals geprobeerd.';
@@ -110,7 +112,7 @@ export default function OrderDesk({ year, fromHoliday = false, initialDate = '',
       setLastCollected(savedCommand?.kind === 'collect' ? { id: savedCommand.orderId, store: String(body.store) } : null);
       setNotice(demo ? 'Voorbeeld bijgewerkt; niets echt opgeslagen.' : successNotice); setDialog(null);
       return true;
-    } catch (e) { setError(e instanceof Error ? e.message : 'Opslaan is niet bevestigd.'); if ((e as Error & { definitive?: boolean }).definitive) setDialog(null); if (!demo) await load(); throw e; }
+    } catch (e) { setError(e instanceof Error ? e.message : 'Opslaan is niet bevestigd.'); if (body.action !== 'telling' && (e as Error & { definitive?: boolean }).definitive) setDialog(null); if (!demo) await load(); throw e; }
     finally { busyRef.current = false; setBusy(false); }
   }
   function run(action: Action) { void mutate(action).catch(() => undefined); }
@@ -156,6 +158,9 @@ export default function OrderDesk({ year, fromHoliday = false, initialDate = '',
       </div>
       <div className={styles.tools}>
         <button type="button" className={styles.newOrderLink} disabled={!ready || !dates.includes(date)} onClick={() => { setEntryStore(allShops ? '' : store); setDialog('new'); }}>＋ Bestelling invoeren</button>
+        {data.manager && !demo && dates.includes(date) && <button type="button" disabled={!ready} onClick={() => {
+          setError(''); setDialog('telling');
+        }}>Retouren &amp; tekorten</button>}
         {data.manager && <details className={styles.manageMenu}><summary>Meer</summary><div className={styles.tools}>
           {data.manager && store && !allShops && <button disabled={!ready} onClick={openExtra}>Extra winkelvoorraad</button>}
           <button onClick={() => { document.querySelectorAll('details[data-production]').forEach(d => d.setAttribute('open', '')); window.print(); }}>Print totalen</button>
@@ -225,6 +230,12 @@ export default function OrderDesk({ year, fromHoliday = false, initialDate = '',
       <EditOrderForm order={editing} config={data.config} stores={data.manager ? data.stores : [editing.store]} disabled={!ready} onSave={(order: OrderInput, targetStore: string, notify: boolean) => run({ action: 'edit', configRevision: data.config.revision, store: editing.store, targetStore, orderId: editing.id, orderRevision: editing.revision, order, notify })} />
       {error && <p className={shopStyles.error} role="alert">{error}</p>}
       {hasPending && !busy && <button onClick={() => { void mutate({ action: '' }, true).catch(() => undefined); }}>Dezelfde wijziging opnieuw controleren</button>}
+    </Modal>}
+    {data.manager && !demo && dialog === 'telling' && <Modal title="Retouren & tekorten" closeDisabled={busy || hasPending} onClose={() => setDialog(null)}>
+      <ShopCount states={data.states} date={date} initialStore={store} ready={ready} busy={busy || hasPending}
+        onSave={(shop,counts,revision) => run({action:'telling',store:shop,date,counts,revision})} />
+      {error && <p className={shopStyles.error} role="alert">{error}</p>}
+      {hasPending && <button disabled={busy || !fresh} onClick={() => { void mutate({ action: '' }, true).catch(() => undefined); }}>Opnieuw controleren</button>}
     </Modal>}
     {data.manager && !demo && dialog === 'evening-test' && <Modal title="Avondmail testen" closeDisabled={busy} onClose={() => setDialog(null)}>
       <p>Stuur de krattenlijst en de verdeelvellen voor <strong>{pickupDateLabel(date)}</strong> als twee pdf’s naar <strong>info@strik-patisserie.nl</strong>.</p>
