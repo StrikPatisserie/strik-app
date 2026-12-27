@@ -12,6 +12,7 @@ function load(file, imports = {}, expose = '') {
 }
 const campaignModule = load('app/bakkerij/logistiek/sinterklaasAcquisitionCampaign.ts');
 const dashboard = load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx', {
+  './shopRoutes': load('app/bakkerij/logistiek/shopRoutes.ts'),
   './sinterklaasAcquisitionCampaign': campaignModule,
   './routePrintPagination': load('app/bakkerij/logistiek/routePrintPagination.ts'),
   './routeHistory': load('app/bakkerij/logistiek/routeHistory.ts'),

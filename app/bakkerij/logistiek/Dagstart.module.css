@@ -285,6 +285,25 @@
   border-color: color-mix(in srgb, var(--bus-accent) 72%, #aeb8a9);
   background: color-mix(in srgb, var(--bus-accent) 33%, white);
 }
+.olieShop { background: #132337; border-color: #132337; }
+.olieShop:hover { border-color: #fed500; }
+.olieShop span { color: #d3dfed; }
+.olieShop > span > span:first-child { color: white; }
+.olieShop .busMarker { background: #fed500; color: #132337; border-color: #fed500; }
+.olieAdd {
+  margin-top: 6px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: .75rem;
+  font-weight: 700;
+  color: #132337;
+  background-color: #f0f5fa;
+  border: 1px solid #aebed0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.olieAdd:disabled { opacity: .6; cursor: wait; }
 .departures { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .departure {
   display: inline-flex;

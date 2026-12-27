@@ -6,7 +6,7 @@ function load(file,imports={},expose=''){
  vm.runInNewContext(code+'\n'+expose,{exports,require:name=>name==='next/dynamic'?{default:()=>()=>null}:imports[name]||{},Date,Map,Set,URL,Intl});return exports;
 }
 const h=load('app/bakkerij/logistiek/routeHistory.ts');
-const imports={'./routeHistory':h};
+const imports={'./routeHistory':h,'./shopRoutes':load('app/bakkerij/logistiek/shopRoutes.ts')};
 for(const name of ['roadRouting','receiptDelivery','specialSchoolDelivery','specialProCollegeDelivery'])imports['./'+name]=load('app/bakkerij/logistiek/'+name+'.ts');
 const d=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',imports,'exports.improve=applyRouteHistory;exports.assess=routeProposalAssessment;exports.timing=buildRouteTiming;exports.groupTimings=buildRouteGroupTimings;exports.reconcile=reconcileRouteDraftRounds;exports.plan=buildRouteRounds;');
 const plain=x=>JSON.parse(JSON.stringify(x));

@@ -7,7 +7,7 @@ const ts = require('typescript');
 function load(file, imports = {}, globals = {}, expose = '') {
   const exports = {};
   const source = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-  vm.runInNewContext(source + '\n' + expose, { exports, require: name => name === './BusDriverPicker' ? {BusDriverPicker:()=>null} : name.endsWith('.module.css') ? {default:{}} : name === 'next/dynamic' ? {default:()=>()=>null} : name === './routeHistory' ? load('app/bakkerij/logistiek/routeHistory.ts') : name === './roadRouting' ? load('app/bakkerij/logistiek/roadRouting.ts') : imports[name] || (name === './routePrintPagination' ? load('app/bakkerij/logistiek/routePrintPagination.ts') : {}), URL, Intl, Date, ...globals });
+  vm.runInNewContext(source + '\n' + expose, { exports, require: name => name === './shopRoutes' ? load('app/bakkerij/logistiek/shopRoutes.ts') : name === './BusDriverPicker' ? {BusDriverPicker:()=>null} : name.endsWith('.module.css') ? {default:{}} : name === 'next/dynamic' ? {default:()=>()=>null} : name === './routeHistory' ? load('app/bakkerij/logistiek/routeHistory.ts') : name === './roadRouting' ? load('app/bakkerij/logistiek/roadRouting.ts') : imports[name] || (name === './routePrintPagination' ? load('app/bakkerij/logistiek/routePrintPagination.ts') : {}), URL, Intl, Date, ...globals });
   return exports;
 }
 const dashboard = 'app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx';
@@ -19,6 +19,18 @@ function routeInput() {
   ] } };
 }
 const { render } = load(dashboard, {}, {}, 'exports.render = createBusRoutePrintHtml;');
+test('shop oliebollen visits print the address without a load, including an extra visit', () => {
+  const { oliebollenShopStop } = load('app/bakkerij/logistiek/shopRoutes.ts');
+  const input = routeInput();
+  input.plan.date = '2026-12-30';
+  input.routeGroup.routes[0].stops = [oliebollenShopStop('lent', 'repeat')];
+  input.routeGroup.routes[1].stops = [oliebollenShopStop('lent')];
+  const html = render(input);
+  assert.equal(html.match(/class="stop-card olie-shop"/g)?.length, 2);
+  assert.equal(html.match(/Oliebollen · Lent/g)?.length, 2);
+  assert.equal(html.match(/Oranje Marieplein 11, Lent/g)?.length, 2);
+  assert.doesNotMatch(html, /\d+ (?:kratten|stuks|naturel|met rozijnen|appelbeignets)/i);
+});
 test('the route sheet prints the complete oliebollen load once below the delivery address', () => {
   const input = routeInput();
   const load = 'Oliebollen · ronde 1 · 21 kratten · 400 naturel · 500 met rozijnen · 400 appelbeignets · 1 doos poedersuikerzakjes';
@@ -58,6 +70,13 @@ test('screen print buttons stay disabled until the latest order data has loaded'
   const ready = renderToStaticMarkup(React.createElement(Panel, { ...props, routePrintBlockedReason: '' }));
   assert.doesNotMatch(ready, /aria-label="Route printen voor Bus A"[^>]*disabled=""/);
   assert(!ready.includes('Brievenbuspakketjes'), 'Closed or missing campaigns do not show a package panel');
+  assert(!ready.includes('Extra oliebollenstop'));
+  const { oliebollenShopStop } = load('app/bakkerij/logistiek/shopRoutes.ts');
+  props.routeRounds[1].stops = [oliebollenShopStop('lent')];
+  const festive = renderToStaticMarkup(React.createElement(Panel, { ...props, selectedPlan:{date:'2026-12-28'}, routePrintBlockedReason:'' }));
+  assert.equal(festive.match(/\+ Extra oliebollenstop/g)?.length, 2);
+  assert.equal(festive.match(/<option[^>]*disabled=""[^>]*>Lent<\/option>/g)?.length, 1);
+  assert.match(festive, /Oliebollen · Lent/);
 });
 test('all ten screen stops, including the four business addresses, appear on the route print', () => {
   const input = routeInput();

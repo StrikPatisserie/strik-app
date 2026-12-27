@@ -1,4 +1,5 @@
 import { compactRouteHistory } from "@/app/bakkerij/logistiek/routeHistory";
+import { withOliebollenShopStops } from "@/app/bakkerij/logistiek/shopRoutes";
 import {cleanLocation,cleanRoad,correctClinicRound,isMaartenskliniekCustomer,maartenskliniekCustomerNumbers,maartenskliniekAddress} from "@/app/bakkerij/logistiek/roadRouting";
 import "server-only";
 import { webshopPhotoDuplicateKey } from "@/app/bakkerij/logistiek/webshopPhotoIdentity";
@@ -2053,7 +2054,9 @@ export async function getLogisticsRouteDraftForDate(date: string, strict = false
   const state = await readLogisticsRouteDraftsState(strict);
 
   const draft = sortRouteDrafts(state.drafts).find(item => item.date === date);
-  return draft ? { ...draft, routes: draft.routes.map(correctClinicRound) } : null;
+  if (!draft) return null;
+  const routes = withOliebollenShopStops(date, draft.routes.map(correctClinicRound), draft.excludedSourceIds);
+  return { ...draft, routes };
 }
 
 export async function getLogisticsRouteLearning(beforeDate = new Date().toISOString().slice(0, 10)) {

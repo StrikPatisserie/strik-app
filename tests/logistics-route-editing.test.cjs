@@ -6,11 +6,12 @@ const ts = require('typescript');
 function load(file, imports = {}, expose = '') {
  const exports = {};
  const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
- vm.runInNewContext(code+'\n'+expose,{exports,require:name=>name==='next/dynamic'?{default:()=>()=>null}:imports[name]||{},Date,Map,Set,URL,Intl});
+ vm.runInNewContext(code+'\n'+expose,{exports,require:name=>name==='next/dynamic'?{default:()=>()=>null}:imports[name]||{},Date,Map,Set,URL,Intl,structuredClone});
  return exports;
 }
 const {createRouteSaveQueue}=load('app/bakkerij/logistiek/routeSaveQueue.ts');
-const dashboard=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',{'./receiptDelivery':load('app/bakkerij/logistiek/receiptDelivery.ts'),'./roadRouting':load('app/bakkerij/logistiek/roadRouting.ts'),'./routeHistory':load('app/bakkerij/logistiek/routeHistory.ts')},'exports.print=routePrintTimeParts;exports.add=addRouteRoundAfter;exports.remove=deleteRouteRoundFromRounds;exports.plan=buildRouteRounds;exports.move=moveRouteStopInRounds;exports.reconcile=reconcileRouteDraftRounds;exports.serialize=serializeRouteRounds;exports.shops=shopRouteMeta;exports.group=groupShopStops;exports.packaging=shopEmballageStop;');
+const shopRoutes=load('app/bakkerij/logistiek/shopRoutes.ts');
+const dashboard=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',{'./shopRoutes':shopRoutes,'./receiptDelivery':load('app/bakkerij/logistiek/receiptDelivery.ts'),'./roadRouting':load('app/bakkerij/logistiek/roadRouting.ts'),'./routeHistory':load('app/bakkerij/logistiek/routeHistory.ts')},'exports.print=routePrintTimeParts;exports.add=addRouteRoundAfter;exports.remove=deleteRouteRoundFromRounds;exports.plan=buildRouteRounds;exports.move=moveRouteStopInRounds;exports.reconcile=reconcileRouteDraftRounds;exports.serialize=serializeRouteRounds;exports.group=groupShopStops;exports.packaging=shopEmballageStop;');
 const plain=value=>JSON.parse(JSON.stringify(value));
 const gate=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',{},'exports.future=futurePlanGateMessage;').future;
 test('future delivery routes remain visible before daily receipts arrive, only for their own date',()=>{
@@ -53,7 +54,7 @@ test('packaging pickups can be removed without returning after refresh',()=>{
 test('every shop has one combined delivery and one optional packaging stop, weekdays and Saturday',()=>{
  for(const date of ['2026-11-04','2026-11-07','2026-11-08']){
   const rounds=dashboard.plan({date,isFuture:false},[],profile,null),stops=rounds.flatMap(r=>r.stops);
-  for(const key of Object.keys(dashboard.shops)){
+  for(const key of Object.keys(shopRoutes.shopRouteMeta)){
    const deliveries=stops.filter(s=>s.sourceId===`shop:${key}`),packaging=stops.filter(s=>s.sourceId===`shop:${key}:emballage`);
    assert.equal(deliveries.length,1,`${date} delivery ${key}`);assert.equal(packaging.length,1,`${date} packaging ${key}`);
    assert(packaging[0].badges.includes('indien tijd'));
@@ -61,6 +62,86 @@ test('every shop has one combined delivery and one optional packaging stop, week
   assert(!stops.some(s=>/\bvers\b|\bhoudbaar\b/.test(s.label)));
   assert(!stops.some(s=>s.sourceId.endsWith(':shelf')));
  }
+});
+test('only 28–31 December get a second-round oliebollen visit per shop, separate from delivery and packaging',()=>{
+ for(const date of ['2026-12-27','2026-12-28','2026-12-29','2026-12-30','2026-12-31','2027-01-01','2027-12-28']){
+  const routes=dashboard.plan({date,isFuture:true},[],profile,null);
+  const stops=routes.flatMap(route=>route.stops);
+  const active=date>='2026-12-28' && date<='2026-12-31';
+  assert.equal(stops.filter(shopRoutes.isOliebollenShopStop).length,active?4:0,date);
+  if(!active)continue;
+  for(const [bus,keys] of [['A',['heyendaalseweg','daalseweg']],['B',['ziekerstraat','lent']]]){
+   const second=routes.find(route=>route.id==='bus-'+bus+'-2');
+   for(const key of keys){
+    const source='shop:'+key;
+    const stop=second.stops.find(s=>s.sourceId===source+':oliebollen');
+    const meta=shopRoutes.shopRouteMeta[key];
+    assert.equal(stop.label,'Oliebollen · '+meta.shortLabel);
+    assert.equal(stop.detail,meta.address);
+    assert.equal(stop.learningTarget,meta.address);
+    assert.deepEqual(plain(stop.badges),['winkel','oliebollen']);
+    assert.equal(stops.filter(s=>s.sourceId===source).length,1);
+    assert.equal(stops.filter(s=>s.sourceId===source+':emballage').length,1);
+   }
+  }
+  assert.deepEqual(plain(shopRoutes.withOliebollenShopStops(date,routes)),plain(routes));
+ }
+});
+test('existing routes keep their early departure and depot return, moved, repeated and excluded shop stops survive reload',async()=>{
+ const date='2026-12-28';
+ const auto=dashboard.plan({date,isFuture:true},[],profile,null);
+ const earlier=plain(auto);
+ for(const route of earlier)route.stops=route.stops.filter(s=>!shopRoutes.isOliebollenShopStop(s));
+ const first=earlier.find(r=>r.id==='bus-A-1');
+ first.departure='vertrek 06:30';
+ first.stops.unshift({...arend,id:'gennep',sourceId:'receipt:gennep'}, {...arend,id:'malden',sourceId:'manual:malden'});
+ const schedule=shopRoutes.withOliebollenShopStops(date,earlier);
+ assert.deepEqual(plain(schedule.find(r=>r.id==='bus-A-1')),first);
+ const moved=dashboard.move(schedule,{sourceRouteId:'bus-B-2',targetRouteId:'bus-A-2',stopId:'shop-lent-oliebollen',position:'end'},profile);
+ const repeated=shopRoutes.oliebollenShopStop('lent','extra');
+ moved.find(r=>r.id==='bus-B-1').stops.push(repeated);
+ const excludedSourceIds=['shop:daalseweg:oliebollen'];
+ for(const r of moved) r.stops=r.stops.filter(s=>!excludedSourceIds.includes(s.sourceId));
+ const response=await apiHarness().post({date,routes:dashboard.serialize(moved),excludedSourceIds,learn:false});
+ assert.equal(response.status,200);
+ const saved=(await response.json()).routeDraft;
+ saved.routes=shopRoutes.withOliebollenShopStops(date,saved.routes,saved.excludedSourceIds);
+ const restored=dashboard.reconcile(saved,auto,profile);
+ assert.equal(restored.find(r=>r.id==='bus-A-1').departure,'vertrek 06:30');
+ const visits=restored.flatMap(r=>r.stops.filter(shopRoutes.isOliebollenShopStop).map(s=>[r.id,s.sourceId]));
+ assert.equal(visits.length,4);
+ assert(visits.some(([id,key])=>id==='bus-A-2' && key==='shop:lent:oliebollen'));
+ assert(visits.some(([id,key])=>id==='bus-B-1' && key===repeated.sourceId));
+ assert(!visits.some(([,key])=>excludedSourceIds.includes(key)));
+});
+test('the driver sees shop names and addresses from a previously saved final plan without a resave or product quantities',async()=>{
+ const date='2026-12-28';
+ const original={id:date,date,isFinal:true,updatedAt:'2026-12-27T18:00:00Z',routes:[
+  {...round('bus-A-2',[]),vehicle:'Bus A',title:'Ronde 2',departure:'na ronde 1'},
+  {...round('bus-B-2',[]),title:'Ronde 2',departure:'na ronde 1'},
+  {...round('bus-B-3-extra-20',[shopRoutes.oliebollenShopStop('lent','again')]),title:'Ronde 3'}
+ ]};
+ const db={from(){return this},select(){return this},eq(){return this},maybeSingle(){return {data:{value:{drafts:[original]}}}}};
+ const road=load('app/bakkerij/logistiek/roadRouting.ts');
+ const storage=load('app/lib/bakeryLogisticsStorage.ts',{
+  './supabase/admin':{createAdminClient:()=>db},
+  '@/app/bakkerij/logistiek/roadRouting':road,
+  '@/app/bakkerij/logistiek/shopRoutes':shopRoutes,
+ });
+ const {fromRound}=load('app/bezorgers/planning.ts',{
+  '../bakkerij/logistiek/roadRouting':road,
+  './ritmodel.mjs':await import('../app/bezorgers/ritmodel.mjs'),
+ });
+ const draft=await storage.getLogisticsRouteDraftForDate(date,true);
+ const visits=draft.routes.flatMap(r=>fromRound(date,r).state.stops);
+ assert.deepEqual(plain(visits.map(s=>s.place)),['hey','daal','ziek','lent','lent']);
+ for(const stop of visits){
+  assert.match(stop.custom.name,/^Oliebollen · [A-Za-z]+$/);
+  assert(stop.custom.address);
+  assert.equal(stop.custom.note,'');
+ }
+ assert.equal(original.routes[0].stops.length,0);
+ assert.equal(draft.isFinal,true);
 });
 test('legacy fresh and shelf drafts become combined shop plus packaging without duplicating customers',()=>{
  const routes=dashboard.plan({date:'2026-11-04'},[],profile,null);
@@ -303,7 +384,8 @@ test('Gennep goes first without Bake-it, exactly once with the same bon, and sur
   assert.equal(merged.length,1);
   const routes=dashboard.plan(plan,merged,profile,null);
   for(const candidate of [routes,dashboard.reconcile(draft,routes,profile)]){
-   assert.equal(candidate.flatMap(r=>r.stops).filter(s=>s.badges.includes('oliebollen')).length,1);
+   assert.equal(candidate.flatMap(r=>r.stops).filter(s=>s.badges.includes('oliebollen') && s.learningKind==='receipt').length,1);
+   assert.equal(candidate.flatMap(r=>r.stops).filter(shopRoutes.isOliebollenShopStop).length,4);
    const route=candidate.find(r=>r.id==='bus-A-1');
    assert.match(route.departure,/07:30/);
    const stop=route.stops[0],print=dashboard.print(stop);

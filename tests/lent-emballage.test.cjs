@@ -6,7 +6,7 @@ const ts=require('typescript');
 function load(file,imports={},extra='') {
  const exports={};
  const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
- vm.runInNewContext(code+'\n'+extra,{exports,require:name=>name==='next/dynamic'?{default:()=>()=>null}:imports[name]||{},Date,Map,Set,URL,Intl,Response,Error,AbortSignal,console,process:{env:{VERCEL_ENV:'production'}}});
+ vm.runInNewContext(code+'\n'+extra,{exports,require:name=>name==='./shopRoutes'?load('app/bakkerij/logistiek/shopRoutes.ts'):name==='next/dynamic'?{default:()=>()=>null}:imports[name]||{},Date,Map,Set,URL,Intl,Response,Error,AbortSignal,console,process:{env:{VERCEL_ENV:'production'}}});
  return exports;
 }
 const road=load('app/bakkerij/logistiek/roadRouting.ts');

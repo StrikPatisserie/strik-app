@@ -4,6 +4,7 @@ import {useEffect,useRef,useState} from 'react';
 import {strikIcons} from '../StrikUI';
 import {oliebollenLoadFromDetail} from '../bakkerij/logistiek/roadRouting';
 import {OliebollenNote} from '../bakkerij/logistiek/SupplyNotice';
+import {isOliebollenShopStop} from '../bakkerij/logistiek/shopRoutes';
 import {assignedDriverName,assignmentGroups,previousRound,scheduledRound} from './rondes';
 import {dateOf,depotReturn,duration,runStatus,schedule,shops,stopInfo,timeOf} from './ritmodel.mjs';
 import type {Action,Counts,Stop} from './types';
@@ -86,9 +87,9 @@ export default function Ritten({day,planner,actor,name,previewRound}:Props){
     {group[0]?.bus===run.bus && group[1]&&<button onClick={()=>selectRound(group[1].bus)}>Bekijk ronde 2</button>}
   </section>:!run.state.stops.length?<section className={styles.card}><h2>Nog geen stops</h2><p>De adressen verschijnen zodra de planning deze ronde in Dagstart opslaat.</p></section>:
   <section className={styles.card}><p className={styles.kicker}>{!run.state.start?'Vertrekpunt':first?.arr?'Op locatie':first?'Volgende stop':'Terugkomst'}</p>
-  <h2>{!run.state.start||!first?shops.basis.name:info.name}</h2>
+  <h2 className={run.state.start && first && isOliebollenShopStop(first) ? styles.olieShop : undefined}>{!run.state.start||!first?shops.basis.name:info.name}</h2>
   <p>{!run.state.start||!first?shops.basis.address:info.address}</p>
-  {!run.state.start&&first&&<p>Eerste stop · {info.name}</p>}
+  {!run.state.start&&first&&<p className={isOliebollenShopStop(first) ? styles.olieShop : undefined}>Eerste stop · {info.name}</p>}
   {first && info.note && info.note !== first.note && <p><OliebollenNote note={info.note}/></p>}
   {first?.note && <p className={styles.note}>{first.note}</p>}
   {locked&&<p>Ronde 2 begint na de terugkomst van ronde 1 in Malden.</p>}
@@ -106,7 +107,7 @@ export default function Ritten({day,planner,actor,name,previewRound}:Props){
   <details className={styles.card}><summary>Mijn stops</summary>
   <article className={styles.depot}><strong>Vertrek · Bakkerij Malden</strong><p>{shops.basis.address}</p><p>{run.state.start?'Vertrokken '+timeOf(run.state.start):prev?'Na terugkomst van ronde 1':'Gepland '+timeOf(run.plannedStart)}</p></article>
   {schedule(run,data?.stats||{},now).map((s:Stop & {eta:number;travel:number|null;plannedTravel:number;source:string;service:number|null},i:number)=><article className={styles.balance} key={s.id}>
-   <div className={styles.stopHeading}><strong>{s.done?'✓':i+1+'.'} {stopInfo(s).name}</strong>{stopInfo(s).address&&crateButton(s)}</div><p>{stopInfo(s).address}</p>
+   <div className={styles.stopHeading}><strong className={isOliebollenShopStop(s) ? styles.olieShop : undefined}>{s.done?'✓':i+1+'.'} {stopInfo(s).name}</strong>{stopInfo(s).address&&crateButton(s)}</div><p>{stopInfo(s).address}</p>
    {oliebollenLoadFromDetail(s.custom?.note) && <p className={styles.note}><OliebollenNote note={oliebollenLoadFromDetail(s.custom?.note)}/></p>}
    <p>{s.done?'Vertrokken '+timeOf(s.done):s.arr?'Aangekomen '+timeOf(s.arr):'Verwacht '+timeOf(s.eta)}{s.done&&s.arr?' · aankomst '+timeOf(s.arr):''}{s.travel!=null?' · reistijd '+duration(s.travel):' · '+s.plannedTravel+' min rijden'+(s.source==='Schatting'?' (schatting)':'')}</p>
    {s.changed&&<span className={styles.tag}>{s.changed}</span>}{s.note&&<p>{s.noticeId?'Melding bij aankomst · ':''}{s.note}</p>}

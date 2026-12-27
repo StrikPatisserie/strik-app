@@ -11,6 +11,7 @@ import {isMaartenskliniekCustomer,maartenskliniekLocation,oliebollenLoadFromDeta
 import { useRoadRouteTimes } from "./useRoadRouteTimes";
 const AddRouteStopDialog=dynamic(()=>import("./AddRouteStopDialog"));
 import { createRouteSaveQueue } from "./routeSaveQueue";
+import { isOliebollenShopDay, isOliebollenShopStop, oliebollenShopStop, routeLoadLineForStops, shopRouteMeta, withOliebollenShopStops, type ShopKey } from "./shopRoutes";
 import { buildRouteHistoryModel, deliveryWindow, routeStopDeliveryTime, isPackagingOnlyRound, type RouteHistoryModel } from "./routeHistory";
 import { sinterklaasAcquisitionEndDate } from "./sinterklaasAcquisitionCampaign";
 import { StrikPageHeader, StrikShell, strikIcons } from "../../StrikUI";
@@ -218,7 +219,6 @@ type RouteStopDeleteChoice = {
 };
 
 type BusId = "A" | "B";
-type ShopKey = "heyendaalseweg" | "daalseweg" | "ziekerstraat" | "lent";
 type NijmegenRouteZone = "city-red" | "outside-blue" | "flex-yellow";
 type ReceiptTone =
   | "neutral"
@@ -413,41 +413,6 @@ type RoutePoint = {
 };
 
 const depotRoutePoint: RoutePoint = { x: 0, y: 0 };
-
-const shopRouteMeta: Record<
-  ShopKey,
-  {
-    label: string;
-    shortLabel: string;
-    address: string;
-    point: RoutePoint;
-  }
-> = {
-  heyendaalseweg: {
-    label: "Winkel Heyendaalseweg",
-    shortLabel: "Heyendaal",
-    address: "Heyendaalseweg 217, Nijmegen",
-    point: { x: 0.8, y: 2.5 },
-  },
-  daalseweg: {
-    label: "Winkel Daalseweg",
-    shortLabel: "Daalseweg",
-    address: "Daalseweg 254, Nijmegen",
-    point: { x: 0.9, y: 3.6 },
-  },
-  ziekerstraat: {
-    label: "Winkel Ziekerstraat",
-    shortLabel: "Ziekerstraat",
-    address: "Ziekerstraat 124, Nijmegen",
-    point: { x: -0.1, y: 3.3 },
-  },
-  lent: {
-    label: "Winkel Lent",
-    shortLabel: "Lent",
-    address: "Oranje Marieplein 11, Lent",
-    point: { x: 0.1, y: 5.7 },
-  },
-};
 
 const busRouteMeta: Record<
   BusId,
@@ -5035,7 +5000,7 @@ function createBusRoutePrintHtml(input: {
                 : "";
 
               return `
-                <article class="stop-card${missesDeadline ? " missed-deadline" : ""}${isAcquisitionStop ? " acquisition" : ""}">
+                <article class="stop-card${missesDeadline ? " missed-deadline" : ""}${isAcquisitionStop ? " acquisition" : ""}${isOliebollenShopStop(stop) ? " olie-shop" : ""}">
                   <div class="stop-number">${index + 1}</div>
                   <div class="stop-content">
                     <div class="stop-heading">
@@ -5294,6 +5259,16 @@ function createBusRoutePrintHtml(input: {
       }
       .stop-card.missed-deadline {
         border-color: #a92f20;
+      }
+      .stop-card.olie-shop {
+        border: 1.5px solid #132337;
+        border-left-width: 6px;
+      }
+      .olie-shop .stop-number {
+        background: #132337;
+        color: white;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
       }
       .stop-card.acquisition {
         background: #fff0d7;
@@ -8130,28 +8105,6 @@ function routeLoadLineForReceipts(receipts: ReceiptSummary[]) {
   return detailParts.join(" · ");
 }
 
-function routeLoadLineForStops(stops: RouteStop[]) {
-  const shopCount = stops.filter((stop) => stop.badges.includes("winkel")).length;
-  const largeCount = stops.filter((stop) => stop.badges.includes("groot")).length;
-  const iceTubs = stops.reduce((total, stop) => {
-    const stopIceTubs = stop.badges.reduce((badgeTotal, badge) => {
-      const match = badge.match(/^(\d+)\s+ijs$/i);
-
-      return badgeTotal + (match ? Number(match[1]) : 0);
-    }, 0);
-
-    return total + stopIceTubs;
-  }, 0);
-  const detailParts = [
-    `${stops.length} stops`,
-    shopCount ? `${shopCount} winkel` : "",
-    largeCount ? `${largeCount} groot` : "",
-    iceTubs ? `${iceTubs} ijs / ${Math.ceil(iceTubs / 3)} tempex` : "",
-  ].filter(Boolean);
-
-  return detailParts.join(" · ");
-}
-
 function busLoadLine(bus: PlannedBus, round: "first" | "second" | "ice") {
   if (round === "first") {
     return routeLoadLineForReceipts([
@@ -8702,7 +8655,8 @@ function buildRouteRounds(
   const complete = rounds.map(route => ({ ...refreshRouteRoundAfterManualMove({ ...route,
     stops: placeLentEmballageAfterLastAreaStop([...route.stops, ...(packagingByRoute.get(route.id) || [])]),
   }, loadProfile), reason: route.reason }));
-  return applyRouteHistory(complete, plan.date, loadProfile, routeLearning);
+  const planned = applyRouteHistory(complete, plan.date, loadProfile, routeLearning);
+  return withOliebollenShopStops(plan.date, planned);
 }
 
 function buildBaseRouteRounds(
@@ -9934,7 +9888,7 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
   const activeBusinessData = businessData.date === dateState.selectedDate ? businessData : null;
   const futureGateMessage = futurePlanGateMessage(
     dateState,
-    Boolean(activeImportedBatch || fileSnapshot || activeBusinessData?.receipts.length || deliveries?.length),
+    Boolean(activeImportedBatch || fileSnapshot || activeBusinessData?.receipts.length || deliveries?.length || isOliebollenShopDay(dateState.selectedDate)),
     routeDraft
   );
   const futureGateLoading = Boolean(futureGateMessage && batchLoadState === "loading");
@@ -9949,7 +9903,8 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
   const pendingOliebollen = needsOliebollen && (!activeOlie || activeOlie.failed);
   const baseReceiptSummaries = useMemo(
     () => {
-      const current = deliveries?.length && !activeImportedBatch?.receipts.length ? [] : buildReceiptSummaries(selectedPlan, activeImportedBatch);
+      const current = (deliveries?.length || isOliebollenShopDay(selectedPlan.date)) && !activeImportedBatch?.receipts.length
+        ? [] : buildReceiptSummaries(selectedPlan, activeImportedBatch);
       return mergeDispatch(mergeBusinessRouteReceipts(current, (activeBusinessData?.receipts || []).map(normalizeImportedReceipt)), deliveries || []);
     },
     [selectedPlan, activeImportedBatch, activeBusinessData, deliveries]
@@ -10584,11 +10539,6 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
     const cleanDetail = detail.replace(/\s+/g, " ").trim();
     if (!cleanLabel) return;
 
-    const currentRoutes = routeRounds;
-    const target=currentRoutes.find(route=>route.id===routeId);
-    if(!target)return false;
-    if(smart&&smart.snapshot!==routeFingerprint(target.stops)){setRouteSaveMessage("Route gewijzigd; bereken de nieuwe stop opnieuw.");return false;}
-
     const stopId = `manual-${Date.now()}-${Math.random()
       .toString(36)
       .slice(2, 8)}`;
@@ -10605,12 +10555,24 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
       detail: cleanDetail || "Handmatige stop",
       badges: cleanLabel.startsWith("Brievenbuspakketje · ") ? ["handmatig", "acquisitie", "sinterklaasfolder"] : ["handmatig"],
     };
+    return insertManualStop(routeId, manualStop, smart);
+  }
+
+  function insertManualStop(routeId: string, manualStop: RouteStop, smart?: SmartStopInsertion) {
+    const currentRoutes = routeRounds;
+    const target = currentRoutes.find(route => route.id === routeId);
+    if (!target) return false;
+    if (smart && smart.snapshot !== routeFingerprint(target.stops)) {
+      setRouteSaveMessage("Route gewijzigd. Bereken de nieuwe stop opnieuw.");
+      return false;
+    }
+    const stopId = manualStop.id;
     const nextRoutes = currentRoutes.map((route) =>
       route.id === routeId
         ? refreshRouteRoundAfterManualMove(
             {
               ...route,
-              road:smart?.road?renameRoadPoint(smart.road,NEW_STOP_ID,stopId):route.road,
+              road: smart?.road ? renameRoadPoint(smart.road, NEW_STOP_ID, stopId) : route.road,
               stops: smart?[...route.stops.slice(0,smart.index),manualStop,...route.stops.slice(smart.index)].map(stop=>({...stop,location:stop.id===stopId?smart.location:smart.road?.locations[stop.id]||stop.location})):[...route.stops,manualStop],
             },
             loadProfile
@@ -11918,6 +11880,7 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
               onRouteAdd={addRouteRound}
               onRouteDelete={deleteRouteRound}
               onRouteStopAdd={addManualRouteStop}
+              onOliebollenAdd={(routeId, key) => insertManualStop(routeId, oliebollenShopStop(key, crypto.randomUUID()))}
               onRouteStopDelete={deleteRouteStop}
               onRouteStopMove={moveRouteStop}
               onRouteStopUndo={undoRouteStopDelete}
@@ -12805,6 +12768,7 @@ function RoutesPanel({
   onRouteAdd,
   onRouteDelete,
   onRouteStopAdd,
+  onOliebollenAdd,
   onRouteStopDelete,
   onRouteStopMove,
   onRouteStopUndo,
@@ -12829,6 +12793,7 @@ function RoutesPanel({
   onRouteAdd: (afterRouteId: string) => void;
   onRouteDelete: (routeId: string) => void;
   onRouteStopAdd: (routeId: string, label: string, detail: string, smart?:SmartStopInsertion) => boolean|void;
+  onOliebollenAdd: (routeId: string, key: ShopKey) => void;
   onRouteStopDelete: (routeId: string, stopId: string) => void;
   onRouteStopMove: (move: RouteStopMove) => void;
   onRouteStopUndo: () => void;
@@ -13202,6 +13167,7 @@ function RoutesPanel({
                         );
                         const isAcquisitionStop =
                           stop.badges.includes("acquisitie");
+                        const isOliebollenDelivery = isOliebollenShopStop(stop);
 
                         return (
                           <li
@@ -13222,7 +13188,9 @@ function RoutesPanel({
                             handleStopDrop(event, route.id, stop.id)
                           }
                           className={`relative grid cursor-grab grid-cols-[1rem_1.45rem_minmax(0,1fr)_auto_1.5rem] items-center gap-1.5 rounded-md border px-1.5 py-1.5 transition hover:shadow-sm active:cursor-grabbing ${
-                            isAcquisitionStop
+                            isOliebollenDelivery
+                              ? styles.olieShop
+                              : isAcquisitionStop
                               ? "border-2 border-[#d96a3c] bg-[#fff0d7] shadow-[inset_5px_0_0_#8c3f25] hover:border-[#b94f27]"
                               : missesDeadline
                               ? "border-[#ef9d8f] bg-[#fff4f1] hover:border-[#d86755]"
@@ -13273,7 +13241,12 @@ function RoutesPanel({
                               </span>
                             )}
                           </span>
-                          {isAcquisitionStop ? (
+                          {isOliebollenDelivery ? (
+                            <svg viewBox="0 0 32 28" width="28" height="24" fill="#fed500" aria-hidden="true">
+                              <circle cx="16" cy="8" r="6" /><circle cx="9" cy="20" r="6" /><circle cx="23" cy="20" r="6" />
+                              <path d="M5 3v6M2 6h6M27 5v4M25 7h4" stroke="white" strokeWidth="1.5" strokeLinecap="round" />
+                            </svg>
+                          ) : isAcquisitionStop ? (
                             <span className="flex items-center gap-1 whitespace-nowrap rounded-full border border-[#d96a3c] bg-[#8c3f25] px-1.5 py-1 text-[0.58rem] font-black tracking-normal text-white">
                               <GiftIcon />
                               <span className="sm:hidden">SINT</span>
@@ -13335,6 +13308,25 @@ function RoutesPanel({
                       </span>
                       Adres toevoegen
                     </button>
+                    {isOliebollenShopDay(selectedPlan.date) && (
+                      <select
+                        aria-label={`Extra oliebollenstop in ${group.vehicle} · ${route.title}`}
+                        className={styles.olieAdd}
+                        value=""
+                        disabled={Boolean(routePrintBlockedReason)}
+                        onChange={event => {
+                          const key = event.target.value as ShopKey;
+                          if (key) onOliebollenAdd(route.id, key);
+                        }}
+                      >
+                        <option disabled value="">+ Extra oliebollenstop</option>
+                        {(Object.keys(shopRouteMeta) as ShopKey[]).map(key => (
+                          <option key={key} value={key} disabled={route.stops.some(stop => stop.learningKey === `shop:${key}:oliebollen`)}>
+                            {shopRouteMeta[key].shortLabel}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <button
                       type="button"
                       className={styles.addRound}

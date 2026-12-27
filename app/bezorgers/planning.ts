@@ -7,7 +7,7 @@ export function fromRound(day:string, round:LogisticsRouteDraftRound): Run {
   const match=round.departure.match(/(\d{1,2})[:.](\d{2})/);
   const initial:Stop[]=round.stops.map(stop=>{
     const address=roadStopAddress(stop);
-    const shop=stop.sourceId.match(/^shop:(heyendaalseweg|ziekerstraat|daalseweg|lent)(?::|$)/)?.[1];
+    const shop=stop.sourceId.match(/^(?:manual:)?shop:(heyendaalseweg|ziekerstraat|daalseweg|lent)(?::|$)/)?.[1];
     const shopId=shop && ({heyendaalseweg:'hey',ziekerstraat:'ziek',daalseweg:'daal',lent:'lent'}[shop]);
     return {id:stop.id, place:shopId || (address?addressKey(address):'stop:'+stop.sourceId),
       serviceMinutes:stop.serviceMinutes, custom:{name:stop.label,address,note:stop.detail===address?'':stop.detail}};
