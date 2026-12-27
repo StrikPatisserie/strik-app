@@ -511,7 +511,7 @@ export function canAccessPath(
   if (pathname === "/winkel/oliebollen" || pathname.startsWith("/winkel/oliebollen/")) return hasFullAccess(profile) || canAccessLogistiek(profile) || canManageProduction(profile) || getAllowedWinkelStoreIds(profile).length > 0;
   if (/^\/(?:feestdagen\/bedrijven|kerst\/b2b)(?:\/|$)/.test(pathname)) return canAccessHolidayOrders(profile);
   if (/^\/(?:feestdagen\/nieuwsbrief|kerst\/mailing)(?:\/|$)/.test(pathname)) return canAccessHolidayNewsletter(profile);
-  if (pathname.startsWith("/feestdagen/")) return /^\/feestdagen\/[^/]+\/(?:start|afsluiten|evaluatie|assortiment|documenten)(?:\/|$)/.test(pathname) ? hasFullAccess(profile) : true;
+  if (pathname.startsWith("/feestdagen/")) return /^\/feestdagen\/[^/]+\/(?:start|afsluiten|evaluatie|assortiment|documenten|checklist)(?:\/|$)/.test(pathname) ? hasFullAccess(profile) : true;
   if (isVierdaagsePath(pathname) || pathname === "/kerst") return true;
 
   if (isSinterklaasPath(pathname)) {
