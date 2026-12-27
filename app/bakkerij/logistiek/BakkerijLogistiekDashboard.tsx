@@ -2,11 +2,12 @@
 
 import { mergeDispatch } from "../../oliebollenshop/business/dispatch";
 import type { DispatchState } from "./OliebollenDistribution";
+import { OliebollenNote } from "./SupplyNotice";
 import { mergeBusinessRouteReceipts } from "../../lib/businessRouteReceipts";
 import { isBusinessReceiptForValue, type BusinessValueExclusion } from "../../lib/businessReceiptValue";
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import {isMaartenskliniekCustomer,maartenskliniekLocation,oliebollenLoadFromDetail,roadLegMinutes,roadStopAddress,renameRoadPoint,routeFingerprint,DEPOT_ID,NEW_STOP_ID,type AddressLocation,type RoadRoute,type SmartStopInsertion} from "./roadRouting";
+import {isMaartenskliniekCustomer,maartenskliniekLocation,oliebollenLoadFromDetail,splitOliebollenSupplies,roadLegMinutes,roadStopAddress,renameRoadPoint,routeFingerprint,DEPOT_ID,NEW_STOP_ID,type AddressLocation,type RoadRoute,type SmartStopInsertion} from "./roadRouting";
 import { useRoadRouteTimes } from "./useRoadRouteTimes";
 const AddRouteStopDialog=dynamic(()=>import("./AddRouteStopDialog"));
 import { createRouteSaveQueue } from "./routeSaveQueue";
@@ -5016,6 +5017,7 @@ function createBusRoutePrintHtml(input: {
           const rowsHtml = route.stops
             .map((stop, index) => {
               const detailParts = routePrintTimeParts(stop);
+              const { text: load, supplies } = splitOliebollenSupplies(detailParts.load);
               const timeBadge = routePrintTimeBadgeHtml(stop);
               const isAcquisitionStop = stop.badges.includes("acquisitie");
               const stopTiming = routeTiming?.stops[index];
@@ -5046,7 +5048,8 @@ function createBusRoutePrintHtml(input: {
                         : ""
                     }
                     <p>${escapeHtml(detailParts.detail || "Adres controleren")}</p>
-                    ${detailParts.load ? `<p><b>${escapeHtml(detailParts.load)}</b></p>` : ""}
+                    ${load ? `<p><b>${escapeHtml(load)}</b></p>` : ""}
+                    ${supplies.length ? `<p class="supply-notice"><span aria-hidden="true">!</span> OOK MEEGEVEN · ${escapeHtml(supplies.join(" · "))}</p>` : ""}
                     ${isAcquisitionStop && /t\.a\.v\.\s*(.+)$/i.test(stop.detail)
                       ? `<p><b>Afgeven bij:</b> ${escapeHtml(stop.detail.match(/t\.a\.v\.\s*(.+)$/i)![1])}</p>`
                       : ""}
@@ -5339,6 +5342,26 @@ function createBusRoutePrintHtml(input: {
         font-weight: 700;
         line-height: 1.2;
         margin: 0.4mm 0 0;
+      }
+      .stop-content .supply-notice {
+        background: #000;
+        color: #fff;
+        padding: 1.2mm 2mm;
+        margin-top: 1mm;
+        font-size: 13px;
+        font-weight: 900;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+      }
+      .supply-notice span {
+        display: inline-block;
+        text-align: center;
+        width: 16px;
+        line-height: 16px;
+        border-radius: 50%;
+        margin-right: 1mm;
+        color: #000;
+        background: #fff;
       }
       .stop-content .planned-time {
         color: #426145;
@@ -13231,7 +13254,7 @@ function RoutesPanel({
                             <span className="mt-0.5 block truncate text-[0.72rem] font-normal leading-tight tracking-normal text-[#6b645b]">
                               {routeStopAddressLabel(stop)}
                             </span>
-                            {oliebollenLoadFromDetail(stop.detail) && <span className="block text-xs font-bold">{oliebollenLoadFromDetail(stop.detail)}</span>}
+                            {oliebollenLoadFromDetail(stop.detail) && <span className="block text-xs font-bold"><OliebollenNote note={oliebollenLoadFromDetail(stop.detail)} /></span>}
                             {stopTiming && (
                               <span className="mt-0.5 block text-[0.59rem] font-bold leading-tight tracking-normal text-[#527057]">
                                 <span className="flex flex-wrap items-center gap-1">

@@ -129,7 +129,20 @@ test('already stored receipts can recover an explicit delivery address without u
   assert.deepEqual(delivery.normalizeReceiptDelivery(normalized), normalized, 'Normalization is idempotent');
 });
 
+const notices = load('app/bakkerij/logistiek/SupplyNotice.tsx', {
+  './roadRouting': load('app/bakkerij/logistiek/roadRouting.ts'),
+});
+test('the driver and logistics alert keeps the destination and shows the supplies once', () => {
+  const note = 'AH Gennep · Oliebollen · ronde 1 · 21 kratten';
+  const render = value => renderToStaticMarkup(React.createElement(notices.OliebollenNote, { note:value }));
+  assert.equal(render(note),note);
+  const html = render(note + ' · 1 doos poedersuikerzakjes');
+  assert(html.startsWith(note));
+  assert.match(html, /!<\/span><span>OOK MEEGEVEN · 1 doos poedersuikerzakjes/);
+  assert.equal(html.match(/poedersuikerzakjes/g).length,1);
+});
 const dashboard = load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx', {
+  './SupplyNotice': notices,
   '../../oliebollenshop/business/dispatch': {},
   '../../lib/businessRouteReceipts': {}, '../../lib/businessReceiptValue': load('app/lib/businessReceiptValue.ts', {'./businessOrderDeliveries': {}}),
   '../../productie/ProductionIcon': {}, './DagstartNaslag': {},

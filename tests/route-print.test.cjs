@@ -27,8 +27,19 @@ test('the route sheet prints the complete oliebollen load once below the deliver
     detail:'vóór 09:00 · Wilhelminaplein 4, 6591 GX Gennep · ' + load,
   };
   const html = render(input);
-  assert(html.includes('<p><b>' + load + '</b></p>'));
+  assert(html.includes('<p><b>' + load.split(' · 1 doos')[0] + '</b></p>'));
+  assert.match(html, /<p class="supply-notice"><span aria-hidden="true">!<\/span> OOK MEEGEVEN · 1 doos poedersuikerzakjes<\/p>/);
   assert.equal(html.match(/1 doos poedersuikerzakjes/g)?.length,1);
+});
+test('packing alerts group all extras while leaving normal routes and unrelated notes unchanged', () => {
+  const { splitOliebollenSupplies } = load('app/bakkerij/logistiek/roadRouting.ts');
+  const note = 'vóór 09:00 · Voorbeeldstraat 1 · Oliebollen · ronde 2 · PROGNOSE · 0 kratten';
+  const labels = ['2 dozen oliebolzakken', '1 zak losse poedersuiker', '3 dozen poedersuikerzakjes'];
+  const split = splitOliebollenSupplies([note,...labels].join(' · '));
+  assert.equal(split.text, note);
+  assert.deepEqual(Array.from(split.supplies), labels);
+  assert.equal(splitOliebollenSupplies('Afleveren · 1 doos poedersuikerzakjes').supplies.length,0);
+  assert.doesNotMatch(render(routeInput()), /class="supply-notice"/);
 });
 test('an initial, loading, failed or importing batch never enables route printing', () => {
   const { getRoutePrintBlockedReason } = load('app/bakkerij/logistiek/routePrintWindow.ts');

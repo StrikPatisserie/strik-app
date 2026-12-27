@@ -144,6 +144,7 @@ test('evening email uses the following pickup day, across both channels, with ph
   assert(msg.subject.includes('29 december 2026'));
   const table = readTable(msg.html);
   assert.deepEqual(table[0],['Bestemming','MET','ZONDER','BEIGNET']);
+  assert.doesNotMatch(msg.html,/OOK MEEGEVEN/);
   const lentIndex = table.findIndex(([title])=>title.startsWith('Lent '));
   assert.deepEqual(table[lentIndex],['Lent 11 kratten','12 1 krat','510 8½ krat','8 1 krat']);
   assert.deepEqual(table[lentIndex+1],['Waarvan klantbesteld','12 st.','10 st.','8 st.']);
@@ -463,6 +464,8 @@ test('one packing table with reserved pieces included, shop totals packed togeth
   const html=h.calls[0].html, table=readTable(html);
   assert.deepEqual(table[1],['AH Gennep 21 kratten Ronde 1 · vóór 09:00','500 9 kratten','400 7 kratten','400 5 kratten']);
   assert.match(table[2][0],/2 dozen oliebolzakken · 1 zak losse poedersuiker · 3 dozen poedersuikerzakjes/);
+  assert.equal(html.match(/bgcolor="#000000"[^>]*background-color:#000000;color:#ffffff/g)?.length,2);
+  assert.equal(html.match(/>!<\/span> OOK MEEGEVEN/g)?.length,2);
   assert.match(table[3][0],/AH Malden 0 kratten/);
   assert.match(table[4][0],/1 doos oliebolzakken/);
   assert.deepEqual(table.at(-4),['Lent 3 kratten','60 1 krat','60 1 krat','90 1 krat']);

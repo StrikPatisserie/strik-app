@@ -3,6 +3,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {strikIcons} from '../StrikUI';
 import {oliebollenLoadFromDetail} from '../bakkerij/logistiek/roadRouting';
+import {OliebollenNote} from '../bakkerij/logistiek/SupplyNotice';
 import {assignedDriverName,assignmentGroups,previousRound,scheduledRound} from './rondes';
 import {dateOf,depotReturn,duration,runStatus,schedule,shops,stopInfo,timeOf} from './ritmodel.mjs';
 import type {Action,Counts,Stop} from './types';
@@ -88,7 +89,7 @@ export default function Ritten({day,planner,actor,name,previewRound}:Props){
   <h2>{!run.state.start||!first?shops.basis.name:info.name}</h2>
   <p>{!run.state.start||!first?shops.basis.address:info.address}</p>
   {!run.state.start&&first&&<p>Eerste stop · {info.name}</p>}
-  {first && info.note && info.note !== first.note && <p>{info.note}</p>}
+  {first && info.note && info.note !== first.note && <p><OliebollenNote note={info.note}/></p>}
   {first?.note && <p className={styles.note}>{first.note}</p>}
   {locked&&<p>Ronde 2 begint na de terugkomst van ronde 1 in Malden.</p>}
   <button className={styles.primary} disabled={preview||blocked||locked} onClick={()=>void submit(!run.state.start?'start':!first?'return':first.arr?'leave':'arrive')}>{!run.state.start?'Vertrek uit Malden':!first?'Ik ben terug in Malden':first.arr?'Klaar en vertrekken':'Ik ben aangekomen'}</button>
@@ -106,7 +107,7 @@ export default function Ritten({day,planner,actor,name,previewRound}:Props){
   <article className={styles.depot}><strong>Vertrek · Bakkerij Malden</strong><p>{shops.basis.address}</p><p>{run.state.start?'Vertrokken '+timeOf(run.state.start):prev?'Na terugkomst van ronde 1':'Gepland '+timeOf(run.plannedStart)}</p></article>
   {schedule(run,data?.stats||{},now).map((s:Stop & {eta:number;travel:number|null;plannedTravel:number;source:string;service:number|null},i:number)=><article className={styles.balance} key={s.id}>
    <div className={styles.stopHeading}><strong>{s.done?'✓':i+1+'.'} {stopInfo(s).name}</strong>{stopInfo(s).address&&crateButton(s)}</div><p>{stopInfo(s).address}</p>
-   {oliebollenLoadFromDetail(s.custom?.note) && <p className={styles.note}>{oliebollenLoadFromDetail(s.custom?.note)}</p>}
+   {oliebollenLoadFromDetail(s.custom?.note) && <p className={styles.note}><OliebollenNote note={oliebollenLoadFromDetail(s.custom?.note)}/></p>}
    <p>{s.done?'Vertrokken '+timeOf(s.done):s.arr?'Aangekomen '+timeOf(s.arr):'Verwacht '+timeOf(s.eta)}{s.done&&s.arr?' · aankomst '+timeOf(s.arr):''}{s.travel!=null?' · reistijd '+duration(s.travel):' · '+s.plannedTravel+' min rijden'+(s.source==='Schatting'?' (schatting)':'')}</p>
    {s.changed&&<span className={styles.tag}>{s.changed}</span>}{s.note&&<p>{s.noticeId?'Melding bij aankomst · ':''}{s.note}</p>}
    </article>)}

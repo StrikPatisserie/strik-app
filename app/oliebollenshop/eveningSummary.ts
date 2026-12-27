@@ -28,7 +28,8 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
     const stock = row.stock;
     const loose = stock ? `<tr><td style="${small};padding-bottom:8px">Losse verkoop</td>${COLUMNS.map(({ id }) =>
       `<td align="center" style="${small};padding-bottom:8px">${stockLabel(stock[id])}</td>`).join('')}</tr>` : '';
-    const supplies = row.extras.length ? `<tr><td colspan="4" style="padding:0 2px 10px"><b>Ook meegeven</b> · ${row.extras.join(' · ')}</td></tr>` : '';
+    const supplies = row.extras.length ? `<tr><td colspan="4" bgcolor="#000000" style="padding:10px 12px;background-color:#000000;color:#ffffff;font-size:16px;line-height:1.45;font-weight:bold;-webkit-print-color-adjust:exact;print-color-adjust:exact">
+      <span style="white-space:nowrap"><span aria-hidden="true" style="display:inline-block;width:20px;line-height:20px;text-align:center;border-radius:50%;background-color:#ffffff;color:#000000;font-weight:bold">!</span> OOK MEEGEVEN</span> · ${row.extras.map(escape).join(' · ')}</td></tr>` : '';
     return `<tr><th scope="row" align="left" style="${cell};overflow-wrap:anywhere">${escape(row.name)}<br><span style="${small}">${totalCrates(row)}${row.detail ? '<br>' + escape(row.detail) : ''}</span></th>${counts}</tr>${split}${loose}${supplies}`;
   };
   return {

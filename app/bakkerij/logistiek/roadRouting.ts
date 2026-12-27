@@ -32,6 +32,20 @@ export function oliebollenLoadFromDetail(detail = "") {
     const index = detail.indexOf(" · Oliebollen · ");
     return index < 0 ? "" : detail.slice(index + 3);
 }
+// Route snapshots store the load as text. Highlight only the package labels
+// appended by mergeDispatch, without changing the saved stop or its quantities.
+export function splitOliebollenSupplies(note: string) {
+    const loadStart = note.indexOf("Oliebollen · ronde ");
+    const supplies: string[] = [];
+    if (loadStart < 0) return { text: note, supplies };
+    const parts = note.slice(loadStart).split(" · ");
+    const text = parts.filter(part => {
+        if (!/^\d+ (?:doos|dozen|zak|zakken) (?:oliebolzakken|losse poedersuiker|poedersuikerzakjes)$/i.test(part)) return true;
+        supplies.push(part);
+        return false;
+    }).join(" · ");
+    return { text: note.slice(0, loadStart) + text, supplies };
+}
 export function roadStopAddress(stop: { learningTarget?: string; detail: string }) {
     return stop.learningTarget?.trim() || stop.detail.split(" · ").map(part => part.trim())
         .find(part => part && !/^vast:/i.test(part) && !/\b\d{1,2}:\d{2}\b/.test(part)) || "";

@@ -8,7 +8,7 @@ const { renderToStaticMarkup } = require('react-dom/server');
 
 function load(file, imports = {}, globals = {}, expose = '') {
   const exports = {};
-  const unusedDashboardImports = ["../../productie/ProductionIcon", "./DagstartNaslag", "../../oliebollenshop/business/dispatch", "../../lib/businessRouteReceipts", "../../lib/businessReceiptValue"];
+  const unusedDashboardImports = ["../../productie/ProductionIcon", "./DagstartNaslag", "./SupplyNotice", "../../oliebollenshop/business/dispatch", "../../lib/businessRouteReceipts", "../../lib/businessReceiptValue"];
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;

@@ -8,6 +8,8 @@ import { crateOverview, crateRowLabel, stockLabel, totalCrates, COLUMNS, type Cr
 const ink = rgb(.10, .12, .10), grey = rgb(.29, .30, .29), sage = rgb(195/255,211/255,188/255);
 const left = 32, right = 563, width = right - left, height = 842;
 const centers = [255, 377, 499];
+const black = rgb(0,0,0), white = rgb(1,1,1);
+const suppliesOffset = 151, supplySize = 13, supplyLeading = 16;
 const clean = (s: string) => s.normalize('NFC').replace(/[^\x20-\x7e\xa0-\xff–—’]/g,' ').trim();
 
 export async function createCratePdf(states: StoreState[], products: Product[], date: string, rounds: Round[],
@@ -61,12 +63,30 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
     });
   }
 
+  function drawSupplies(extras: string[], top: number, barHeight: number) {
+    const mid = top + barHeight/2;
+    page.drawRectangle({ x:left, y:height-top-barHeight, width, height:barHeight, color:black });
+    page.drawCircle({ x:left+16, y:height-mid, size:9, color:white });
+    text('!',left+16,mid+5,15,true,'center',black);
+    text('OOK MEEGEVEN',left+33,mid+4,11.5,true,'left',white);
+    page.drawRectangle({ x:left+suppliesOffset-11, y:height-top-barHeight+7, width:1, height:barHeight-14, color:white });
+    extras.forEach((s,i) => text(s,left+suppliesOffset,top+19+i*supplyLeading,supplySize,true,'left',white));
+  }
   function layout(row: CrateRow) {
     const name = wrap(row.name, 157, 15, true);
     const info = wrap(row.detail, 157, 10.5);
-    const extras = row.extras.length ? wrap('Ook meegeven  ·  '+row.extras.join('  ·  '), width-1, 11, true) : [];
+    // Keep a package count and its name on the same line.
+    const extras: string[] = [];
+    for (const label of row.extras) {
+      const last = extras.at(-1);
+      const combined = last ? last + '  ·  ' + label : label;
+      if (last && bold.widthOfTextAtSize(combined, supplySize) <= width-suppliesOffset-10) {
+        extras[extras.length-1] = combined;
+      } else extras.push(label);
+    }
+    const barHeight = extras.length ? extras.length * supplyLeading + 14 : 0;
     const content = Math.max(34, name.length*17 + 14 + info.length*13);
-    return { row, name, info, extras, content, h: content + (row.reserved ? 18 : 0) + (row.stock ? 18 : 0) + extras.length*15 + 23 };
+    return { row, name, info, extras, barHeight, content, h: content + (row.reserved ? 18 : 0) + (row.stock ? 18 : 0) + (barHeight ? barHeight+5 : 0) + 23 };
   }
   const lines = [...rows,total].map(layout);
   const top = 136, bottom = 743;
@@ -75,7 +95,7 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
   start();
   let y = top;
   for (const [index,line] of lines.entries()) {
-    const {row,name,info,extras,content,h} = line;
+    const {row,name,info,extras,barHeight,content,h} = line;
     // Keep an entire destination together and the day total beside the final destination.
     const needed = h + pad + (index === lines.length-2 ? lines[index+1].h + pad : 0);
     if (y + needed > bottom) { start(); y = top; }
@@ -102,7 +122,7 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
       COLUMNS.forEach(({id},i) => text(stockLabel(stock[id]),centers[i],extraY,10.5,false,'center'));
       extraY += 18;
     }
-    extras.forEach((s,i) => text(s,left,extraY+i*15,11,true));
+    if (barHeight) drawSupplies(extras, extraY-6, barHeight);
     y += h + pad;
   }
   doc.getPages().forEach((p,i) => {
