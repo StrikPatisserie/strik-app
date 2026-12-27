@@ -5,6 +5,7 @@ import { crateText } from './business/dispatch';
 import type { Round } from './business/rounds';
 import { COLUMNS, crateOverview, crateRowLabel, type CrateRow } from './crateOverview';
 import { localDate, pickupDateLabel, piecesPerCrate, type Product, type StoreState } from './model';
+import { destinationIcon, packingIcons } from './packingIcons.server';
 
 const black = rgb(0,0,0), white = rgb(1,1,1), grey = rgb(.28,.28,.28), light = rgb(.92,.92,.92);
 const [width, height] = PageSizes.A4;
@@ -16,7 +17,7 @@ const printable = (s: string) => s.normalize('NFC').replace(/[^\x20-\x7e\xa0-\xf
 function byDestination(rows: CrateRow[]) {
   const groups = new Map<string, CrateRow[]>();
   for (const row of rows) {
-    const key = (row.detail ? 'customer:' : 'shop:') + row.name.normalize('NFC').toLocaleLowerCase('nl-NL');
+    const key = row.kind + ':' + row.name.normalize('NFC').toLocaleLowerCase('nl-NL');
     const group = groups.get(key);
     if (group) group.push(row);
     else groups.set(key, [row]);
@@ -31,6 +32,7 @@ export async function createDistributionPdf(states: StoreState[], products: Prod
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const normal = await doc.embedFont(StandardFonts.Helvetica);
   const logo = await doc.embedPng(await readFile(join(process.cwd(),'public','STRIK_LOGO_2021_BW.png')));
+  const drawIcon = await packingIcons(doc);
   const day = pickupDateLabel(date);
   const clock = new Intl.DateTimeFormat('nl-NL',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Amsterdam'}).format(now);
   doc.setTitle((test ? 'TEST · ' : '') + 'Verdeelvellen · ' + day);
@@ -53,14 +55,17 @@ export async function createDistributionPdf(states: StoreState[], products: Prod
     text(day,right,56,16,244,'right');
     bar(92,1.5);
     const name = printable(row.name);
-    const size = Math.min(51, span / bold.widthOfTextAtSize(name,1));
-    if (size >= 23) text(name,left,155,size);
+    const icon = destinationIcon(row);
+    const nameX = left + (icon ? 70 : 0), available = right-nameX;
+    const size = Math.min(51, available / bold.widthOfTextAtSize(name,1));
+    if (icon) drawIcon(page,icon,left+28,136,56);
+    if (size >= 23) text(name,nameX,136+size*.36,size,available);
     else {
       let mid = Math.floor(name.length / 2);
       const space = name.lastIndexOf(' ',mid);
       if (space > mid-12) mid = space;
-      text(name.slice(0,mid),left,127,24);
-      text(name.slice(mid),left,155,24);
+      text(name.slice(0,mid),nameX,127,24,available);
+      text(name.slice(mid),nameX,155,24,available);
     }
     bar(789,1,grey);
     text(test ? 'TEST · VOORLOPIG' : 'STRIK PATISSERIE',left,809,11,150);
@@ -91,7 +96,7 @@ export async function createDistributionPdf(states: StoreState[], products: Prod
       text(String(n),left+249,y+61,40,130,'center');
       bar(y+16,60,black,right-182,182);
       text(crateRowLabel(row,id) ?? '–',right-91,y+56,28,164,'center',white);
-      if (row.detail) {
+      if (row.kind === 'customer') {
         if (n) text(crateText(id,n),right-91,y+105,17,180,'center');
       } else {
         text('Klantbesteld',left+10,y+112,15,110,'left',grey,normal);

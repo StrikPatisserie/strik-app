@@ -472,6 +472,48 @@ test('both PDFs are frozen with the message and a missing second confirmation do
  assert.match(doc.getTitle(),/28 december/);
 });
 
+test('packing icons apply to AH branches and actual Strik stores only', () => {
+  const { destinationIcon } = loader('app/oliebollenshop/packingIcons.server.ts');
+  for (const name of ['AH Gennep','ah Malden','AH-Boxmeer','Albert Heijn Boxmeer','ALBERT HEIJN']) {
+    assert.equal(destinationIcon({kind:'customer',name}),'ah');
+  }
+  for (const name of ['RU','Radboudumc','Lent','Strik','Ahoy','Albert Heijnstraat']) {
+    assert.equal(destinationIcon({kind:'customer',name}),null);
+  }
+  const { crateOverview } = loader('app/oliebollenshop/crateOverview.ts');
+  const { rows, total } = crateOverview(m.SHOPS.map(s=>m.emptyStore(2026,s.id)),config.products,'2026-12-28',[]);
+  assert.equal(rows.length,4);
+  for (const row of rows) assert.equal(destinationIcon(row),'strik');
+  assert.equal(destinationIcon(total),null);
+});
+
+test('the compact overview fits four shops, five customers and three supplies notices on one A4', async () => {
+  const { PDFDocument, PageSizes }=require('pdf-lib');
+  const date='2026-12-28', b=loader('app/oliebollenshop/business/rounds.ts');
+  const stores=m.SHOPS.map(shop=>{
+    const s=state(shop.id,{pickupDate:date});
+    s.extraByDate = {[date]:{naturel:110,rozijnen:150,appelbeignet:48}};
+    return s;
+  });
+  const rows=['AH Gennep','AH Malden','Albert Heijn Boxmeer','RU','Radboudumc'].map((company,i)=>({
+    company,date,round:1,before:'09:00',deliveryAddress:'Test',amounts:{naturel:400,rozijnen:500,appelbeignet:400},
+    supplies:{bags:i===0?1:0,sugar:i===1?1:0,sticks:i===2?1:0},
+  }));
+  const h=harness(stores,{evening:true});
+  h.data.set(b.bookKey(2026),b.changeBook(b.emptyBook(),2026,{kind:'confirmed',rows},'Test',date));
+  assert.equal(await h.api.sendEveningSummary(new Date('2026-12-27T20:00:00Z')),'sent');
+  const job=h.calls[0];
+  const summary=await PDFDocument.load(Buffer.from(job.oliebollenPdf,'base64'));
+  const sheets=await PDFDocument.load(Buffer.from(job.verdeelvellenPdf,'base64'));
+  assert.equal(summary.getPageCount(),1);
+  assert.deepEqual([summary.getPage(0).getWidth(),summary.getPage(0).getHeight()],PageSizes.A4);
+  assert.equal(sheets.getPageCount(),9);
+  const images=page=>page.node.Resources().lookup(require('pdf-lib').PDFName.of('XObject')).keys().length;
+  assert.equal(images(summary.getPage(0)),8,'one header logo, three AH marks and four bows');
+  assert.equal(sheets.getPages().filter(p=>images(p)===1).length,2,'two customers with the header logo only');
+  assert.equal(sheets.getPages().filter(p=>images(p)===2).length,7);
+});
+
 test('one packing table with reserved pieces included, shop totals packed together, and supplies outside crate totals', async () => {
   const b=loader('app/oliebollenshop/business/rounds.ts'), date='2026-12-28';
   const s=state('lent',{pickupDate:date});

@@ -9,6 +9,7 @@ export const COLUMNS = [
   { id: 'appelbeignet', title: 'BEIGNET', detail: 'appel' },
 ] as const;
 export type CrateRow = {
+  kind: 'customer' | 'shop' | 'total';
   name: string;
   detail: string;
   amounts: Amounts;
@@ -34,7 +35,7 @@ function cratesFor(amounts: Amounts) {
 // One source for the email, attachment and day logistics printout.
 export function crateOverview(states: StoreState[], products: Product[], date: string, rounds: Round[]) {
   const rows: CrateRow[] = dispatchRows(rounds, date).map(d => ({
-    name: d.company,
+    kind: 'customer', name: d.company,
     detail: ['Ronde ' + d.round, d.before && 'vóór ' + d.before, !d.confirmed && 'prognose', !d.address && 'adres ontbreekt'].filter(Boolean).join(' · '),
     amounts: d.amounts, crates: cratesFor(d.amounts), extras: supplyLabels(d.supplies),
   }));
@@ -47,14 +48,14 @@ export function crateOverview(states: StoreState[], products: Product[], date: s
     }
     const amounts = sumAmounts([ordered, extra]);
     rows.push({
-      name: store.name.replace(/^Strik /, ''), detail: '', extras: [],
+      kind: 'shop', name: store.name.replace(/^Strik /, ''), detail: '', extras: [],
       amounts, crates: cratesFor(amounts),
       reserved: COLUMNS.some(p => ordered[p.id]) ? ordered : undefined,
       stock: COLUMNS.some(p => extra[p.id]) ? extra : undefined,
     });
   }
   const total: CrateRow = {
-    name: 'Dagtotaal', detail: '', extras: [],
+    kind: 'total', name: 'Dagtotaal', detail: '', extras: [],
     amounts: sumAmounts(rows.map(r => r.amounts)),
     crates: sumAmounts(rows.map(r => r.crates)),
   };
