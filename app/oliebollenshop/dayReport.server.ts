@@ -1,6 +1,6 @@
 import 'server-only';
 import { readOperational } from '../productie/operationalStore.server';
-import { bookKey, emptyBook, planned, PRODUCTS, sumAmounts, type Round } from './business/rounds';
+import { bookKey, emptyBook, hasLoad, PRODUCTS, supplyLabels, sumAmounts, type Round } from './business/rounds';
 import { isGennep } from './business/dispatch';
 import { deliverSnapshot } from './eveningSummary.server';
 import { localDate, pickupDateLabel, pickupDates } from './model';
@@ -11,12 +11,13 @@ const time = new Intl.DateTimeFormat('nl-NL',{timeZone:'Europe/Amsterdam',hour:'
 export function dayReport(date: string, rounds: Round[]) {
   const relevant = rounds.filter(r => r.date===date && isGennep(r.company)).sort((a,b)=>a.round-b.round);
   // A planned or reopened delivery must never be reported as received.
-  if (relevant.some(r=>!r.receipt && PRODUCTS.some(p=>planned(r)[p.id]>0))) return null;
+  if (relevant.some(r=>!r.receipt && hasLoad(r))) return null;
   const receipts = relevant.flatMap(r=>r.receipt ? [{round:r.round, ...r.receipt}] : []);
   if (!receipts.length || receipts.some(r=>localDate(new Date(r.at)) !== date)) return null;
   const total = sumAmounts(receipts.map(r=>r.amounts));
   const rows = receipts.map(r=>'<tr><td>'+r.round+'</td><td>'+time.format(new Date(r.at))+'</td><td>'+safe(r.recipient)+'</td>'+
-    PRODUCTS.map(p=>'<td align="right">'+r.amounts[p.id]+'</td>').join('')+'</tr>').join('');
+    PRODUCTS.map(p=>'<td align="right">'+r.amounts[p.id]+'</td>').join('')+'</tr>'+
+    (supplyLabels(r.supplies).length ? '<tr><td colspan="6">Ook ontvangen bij ronde '+r.round+' · '+supplyLabels(r.supplies).join(' · ')+'</td></tr>' : '')).join('');
   const label = pickupDateLabel(date);
   return {
     subject:'Leveringen AH Gennep · '+label,

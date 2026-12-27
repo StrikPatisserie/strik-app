@@ -1,7 +1,8 @@
 import type { WorkBook } from 'xlsx';
-import { normalizePlan, PRODUCTS, type Plan, type Round } from './rounds';
+import { normalizePlan, PRODUCTS, SUPPLIES, NO_SUPPLIES, type Plan, type Round } from './rounds';
 
 const HEADERS = ['Bedrijf', 'Datum', 'Ronde', 'Naturel', 'Rozijnen', 'Appelbeignets'];
+const SUPPLY_HEADERS = SUPPLIES.map(p => p.name + ' (' + p.plural + ' van ' + p.size + ')');
 const header = (cell: unknown) => String(cell ?? '').trim().toLowerCase();
 function integer(cell: unknown) {
   const value = String(cell ?? '').trim();
@@ -20,6 +21,13 @@ export async function planFromSheet(workbook: WorkBook, sheet: string, year: num
     if (index < 0 || index !== headers.lastIndexOf(header(name))) throw Error('Gebruik één kolom met de naam ‘' + name + '’.');
     return index;
   });
+  const packaging = SUPPLY_HEADERS.map(name => {
+    const index = headers.indexOf(header(name));
+    if (index !== headers.lastIndexOf(header(name))) throw Error('Gebruik één kolom met de naam ‘' + name + '’.');
+    return index;
+  });
+  const withSupplies = packaging.some(index => index >= 0);
+  if (withSupplies && packaging.includes(-1)) throw Error('Gebruik alle drie de kolommen voor oliebolzakken en poedersuiker uit het sjabloon.');
   const result: Plan[] = [];
   for (const [i,row] of rows.slice(1).entries()) {
     if (!row.some(value => String(value ?? '').trim())) continue;
@@ -33,7 +41,14 @@ export async function planFromSheet(workbook: WorkBook, sheet: string, year: num
       if (match) date = [match[3], match[2].padStart(2,'0'), match[1].padStart(2,'0')].join('-');
     }
     try {
-      result.push(normalizePlan({ company: typeof company === 'string' ? company : '', date, round: String(round ?? '').trim() ? integer(round) : 1,
+      const supplies = { ...NO_SUPPLIES };
+      // A completely blank optional section also works when updating older forecasts.
+      const entered = withSupplies && packaging.some(index => String(row[index] ?? '').trim() !== '');
+      if (entered) SUPPLIES.forEach(({id}, j) => {
+        const value = row[packaging[j]];
+        supplies[id] = String(value ?? '').trim() ? integer(value) : 0;
+      });
+      result.push(normalizePlan({ ...(entered && { supplies }), company: typeof company === 'string' ? company : '', date, round: String(round ?? '').trim() ? integer(round) : 1,
         amounts: { naturel: integer(naturel), rozijnen: integer(rozijnen), appelbeignet: integer(appelbeignet) } }, year));
     } catch (e) { throw Error('Regel ' + (range.s.r + i + 2) + ' · ' + (e instanceof Error ? e.message : 'Controleer de invoer.')); }
   }
@@ -48,10 +63,11 @@ async function download(rows: (string|number)[][], name: string, sheetName: stri
   xlsx.utils.book_append_sheet(book, sheet, sheetName);
   xlsx.writeFile(book, name + '.xlsx');
 }
-export const downloadTemplate = () => download([HEADERS], 'Oliebollen-prognosesjabloon', 'Prognoses');
+export const downloadTemplate = () => download([[...HEADERS, ...SUPPLY_HEADERS]], 'Oliebollen-prognosesjabloon', 'Prognoses');
 export function downloadReceipts(rounds: Round[], year: number) {
-  const rows = rounds.flatMap(r => r.receipt ? [[r.company,r.date,r.round,...PRODUCTS.map(({id}) => r.receipt!.amounts[id]),r.receipt.recipient,
+  const rows = rounds.flatMap(r => r.receipt ? [[r.company,r.date,r.round,...PRODUCTS.map(({id}) => r.receipt!.amounts[id]),
+    ...SUPPLIES.map(p => r.receipt!.supplies?.[p.id] ?? 0),r.receipt.recipient,
     new Date(r.receipt.at).toLocaleString('nl-NL',{timeZone:'Europe/Amsterdam'}),r.receipt.by]] : []);
-  return download([['Bedrijf','Leverdatum','Ronde',...PRODUCTS.map(p=>p.name),'Ontvangen door','Afgevinkt op','Afgevinkt door'], ...rows],
+  return download([['Bedrijf','Leverdatum','Ronde',...PRODUCTS.map(p=>p.name),...SUPPLY_HEADERS,'Ontvangen door','Afgevinkt op','Afgevinkt door'], ...rows],
     'Oliebollen-geleverde-rondes-' + year, 'Geleverd');
 }

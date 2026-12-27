@@ -27,6 +27,10 @@
 .page .check { display: flex; align-items: center; gap: 8px; }
 .page .check input { min-height: 22px; width: 22px; }
 .fields { align-items: end; }
+.supplies { min-width: 0; padding-block: 8px; }
+.supplies legend { font-weight: 750; }
+.supplies .fields label { flex-basis: 185px; }
+.supplies small { font-size: .8rem; font-weight: 450; color: #51604f; }
 .fields label { flex: 1 1 110px; }
 .card { background: #fff; border: 1px solid #d5dacd; }
 .card p { margin-top: 8px; }

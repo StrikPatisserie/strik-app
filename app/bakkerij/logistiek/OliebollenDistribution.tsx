@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { piecesPerCrate, pickupDateLabel, pickupDates } from '../../oliebollenshop/model';
 import type { ShopDistribution } from '../../oliebollenshop/shopDistribution';
-import { PRODUCTS } from '../../oliebollenshop/business/rounds';
+import { PRODUCTS, supplyLabels } from '../../oliebollenshop/business/rounds';
 import { packing, crateText, type Dispatch } from '../../oliebollenshop/business/dispatch';
 import styles from './OliebollenDistribution.module.css';
 
@@ -25,6 +25,7 @@ function ShopTable({ data }: { data: Day }) {
         <thead><tr><th scope="col">Bezorgadres</th>{PRODUCTS.map(p=><th key={p.id} scope="col">{p.name}</th>)}<th scope="col">Kratten</th></tr></thead>
         <tbody>{data.deliveries.map(d=><tr key={d.id}>
           <th scope="row">{d.company} · Ronde {d.round}{d.before && ' · vóór '+d.before} · {d.confirmed?'Bevestigd':'Prognose'}
+            {supplyLabels(d.supplies).map(label => <div key={label}>{label}</div>)}
             <br/>{d.address || <span role="alert">Vul het adres in bij B2B. Deze stop staat nog niet in de route.</span>}</th>
           {PRODUCTS.map(({id})=><td key={id}><strong>{d.amounts[id]}</strong><small>{crateText(id,d.amounts[id])}</small></td>)}
           <td><strong>{PRODUCTS.reduce((n,p)=>n+packing(p.id,d.amounts[p.id]).crates,0)}</strong></td>

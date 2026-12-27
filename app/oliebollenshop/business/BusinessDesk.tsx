@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { localDate, pickupDates } from '../model';
 import { saveRounds } from './actions';
-import { changeBook, effective, planned, roundKey, normalizePlan, PRODUCTS, sumAmounts, ZERO, type Amounts, type Book, type Change, type Plan, type Round } from './rounds';
+import { changeBook, effective, planned, plannedSupplies, roundKey, normalizePlan, PRODUCTS, SUPPLIES, NO_SUPPLIES, supplyLabels, type Supplies, sumAmounts, ZERO, type Amounts, type Book, type Change, type Plan, type Round } from './rounds';
 import { downloadReceipts, downloadTemplate, planFromSheet } from './sheets';
 import type { WorkBook } from 'xlsx';
 import styles from './business.module.css';
@@ -12,10 +12,22 @@ import styles from './business.module.css';
 function quantityFields(amounts: Amounts) {
   return PRODUCTS.map(({id,name}) => <label key={id}>{name}<input type="number" inputMode="numeric" name={id} min="0" max="100000" required defaultValue={amounts[id]} /></label>);
 }
+function supplyFields(supplies: Supplies = NO_SUPPLIES) {
+  return <fieldset className={styles.supplies}>
+    <legend>Oliebolzakken en poedersuiker</legend>
+    <div className={styles.fields}>{SUPPLIES.map(p => <label key={p.id}>{p.name}
+      <small>Aantal {p.plural} van {p.size}</small>
+      <input type="number" inputMode="numeric" name={p.id} min="0" max="100000" placeholder="0" defaultValue={supplies[p.id] || ''} />
+    </label>)}</div>
+  </fieldset>;
+}
 function formAmounts(data: FormData): Amounts {
   return { naturel: Number(data.get('naturel')), rozijnen: Number(data.get('rozijnen')), appelbeignet: Number(data.get('appelbeignet')) };
 }
-const amountLabel = (a: Amounts) => PRODUCTS.filter(({id}) => a[id] > 0).map(({id,name}) => a[id] + ' ' + name.toLowerCase()).join(' · ') || '0 stuks';
+const amountLabel = (a: Amounts, supplies?: Supplies) => [
+  ...PRODUCTS.filter(({id}) => a[id] > 0).map(({id,name}) => a[id] + ' ' + name.toLowerCase()),
+  ...supplyLabels(supplies),
+].join(' · ') || '0 stuks';
 const dayLabel = (day: string) => new Intl.DateTimeFormat('nl-NL', {weekday:'short', day:'numeric', month:'short', timeZone:'Europe/Amsterdam'}).format(new Date(day+'T12:00:00Z'));
 type Editor = { kind: 'forecast'|'confirmed'|'deliver'|'reopen'; round?: Round; extraFor?: Round };
 export default function BusinessDesk({year, initial, initialDay, initialTab, fromDayStart}: {
@@ -74,11 +86,12 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
     if (!editor || busy) return;
     const data = new FormData(e.currentTarget);
     const amounts = formAmounts(data);
-    if (editor.kind === 'deliver' && editor.round) void save({kind:'deliver',key:editor.round.key,amounts,recipient:String(data.get('recipient') || ''),carryRemainder:data.get('carry')==='on'}, 'Levering afgevinkt.');
+    const supplies = { bags: Number(data.get('bags')), sugar: Number(data.get('sugar')), sticks: Number(data.get('sticks')) };
+    if (editor.kind === 'deliver' && editor.round) void save({kind:'deliver',key:editor.round.key,amounts,supplies,recipient:String(data.get('recipient') || ''),carryRemainder:data.get('carry')==='on'}, 'Levering afgevinkt.');
     else if (editor.kind==='reopen' && editor.round) void save({kind:'reopen',key:editor.round.key}, 'Deze ronde staat weer open.');
     else if (editor.kind==='forecast' || editor.kind==='confirmed') {
       const row = {company: editor.round?.company ?? String(data.get('company')), date: editor.round?.date ?? String(data.get('date')),
-        round: editor.round?.round ?? Number(data.get('round')), deliveryAddress:String(data.get('address') || ''), before:String(data.get('before') || ''), amounts};
+        round: editor.round?.round ?? Number(data.get('round')), deliveryAddress:String(data.get('address') || ''), before:String(data.get('before') || ''), amounts, supplies};
       if (!editor.round) {
         try {
           if (book.rounds.some(r=>r.key===roundKey(normalizePlan(row,year)))) {
@@ -92,8 +105,9 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
   async function readSheet(wb: WorkBook, name: string) {
     setSheet(name); setPreview([]); setError('');
     const rows = await planFromSheet(wb,name,year);
-    changeBook(book,year,{kind:'forecast',rows},'','');
-    setPreview(rows);
+    const updated = changeBook(book,year,{kind:'forecast',rows},'','');
+    const packages = new Map(updated.rounds.map(r => [r.key, r.forecastSupplies]));
+    setPreview(rows.map(r => ({ ...r, supplies: packages.get(roundKey(r)) })));
   }
   async function readFile(file?: File) {
     setWorkbook(null); setPreview([]); setError(''); if (!file) return;
@@ -111,6 +125,7 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
   const addition = editor?.extraFor;
   const nextRound = addition ? Math.max(...book.rounds.filter(r=>r.company===addition.company && r.date===addition.date).map(r=>r.round)) + 1 : 1;
   const entryAmounts = editing ? (editor?.kind==='forecast' ? editing.forecast ?? ZERO : planned(editing)) : ZERO;
+  const entrySupplies = editing ? (editor?.kind==='forecast' ? editing.forecastSupplies : plannedSupplies(editing)) : NO_SUPPLIES;
   const editorForm = editor && <form className={styles.form} onSubmit={submit} key={editor.kind+(editing?.key ?? 'new')}>
     <h3>{editor.kind==='deliver'?'Levering afvinken':editor.kind==='reopen'?'Levering heropenen':editor.kind==='confirmed'?(addition?'Bijbestelling voor een nieuwe ronde':'Bevestigde bestelling'):'Prognose invoeren'}</h3>
     {editing ? <p>{editing.company} · {dayLabel(editing.date)} · Ronde {editing.round}</p> :
@@ -122,6 +137,7 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
         <label>Bezorgadres voor de route<input name="address" maxLength={180} defaultValue={editing?.deliveryAddress ?? addition?.deliveryAddress ?? ''} placeholder="Straat, huisnummer en plaats" /></label>
         <label>Bezorgen vóór<input name="before" type="time" defaultValue={editing?.before ?? ''} /></label>
       </div>}<div className={styles.fields}>{quantityFields(entryAmounts)}</div>
+      {supplyFields(entrySupplies)}
       {editor.kind==='deliver' && <><label>Ontvangen door<input name="recipient" maxLength={100} required placeholder="Naam op de afleverbon" /></label><label className={styles.check}><input type="checkbox" name="carry" /> Restant klaarzetten voor een volgende ronde op dezelfde dag</label></>}</>}
     <div className={styles.buttons}><button className={styles.primary} disabled={busy}>{editor.kind==='deliver'?'Geleverde aantallen afvinken':editor.kind==='reopen'?'Ja, heropenen':'Opslaan'}</button>
       <button type="button" onClick={reset} disabled={busy}>Annuleren</button></div>
@@ -146,10 +162,10 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
       status==='done' && delivered.length>0 && <button onClick={()=>void downloadReceipts(delivered,year)}>Geleverde aantallen downloaden</button>}
     {error && <p role="alert" className={styles.error}>{error}</p>}{notice && <p role="status" className={styles.notice}>{notice}</p>}
     {editor && !editing && !addition && editorForm}
-    {importOpen && <section className={styles.form}><h3>Prognoses inladen</h3><p>Gebruik één regel per bedrijf en leverdatum, of splits een dag in rondes. Een lege ronde geldt als ronde 1. Vul 0 in voor producten die niet meegaan. Opnieuw inladen werkt de prognose van dezelfde ronde bij.</p>
+    {importOpen && <section className={styles.form}><h3>Prognoses inladen</h3><p>Gebruik één regel per bedrijf en leverdatum, of splits een dag in rondes. Een lege ronde geldt als ronde 1. Vul 0 in voor producten die niet meegaan. Vul oliebolzakken en poedersuiker per doos of zak in. Laat je die drie kolommen leeg, dan blijven de bestaande extra’s staan.</p>
       <div className={styles.buttons}><button onClick={()=>void downloadTemplate()}>Excel-sjabloon downloaden</button><label>Bestand kiezen<input type="file" accept=".xlsx,.xls,.csv" disabled={busy} onChange={e=>void readFile(e.target.files?.[0])} /></label></div>
       {workbook && workbook.SheetNames.length>1 && <label>Werkblad<select disabled={busy} value={sheet} onChange={async e=>{setBusy(true); try { await readSheet(workbook,e.target.value) } catch(e) {setError(e instanceof Error?e.message:'Controleer dit werkblad.')} finally {setBusy(false)}}}>{workbook.SheetNames.map(s=><option key={s}>{s}</option>)}</select></label>}
-      {preview.length>0 && <div className={styles.preview}><table><caption>Controleer {preview.length} {preview.length===1?'regel':'regels'}</caption><thead><tr>{['Bedrijf','Datum','Ronde',...PRODUCTS.map(p=>p.name)].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{preview.map(r=><tr key={JSON.stringify([r.company,r.date,r.round])}><td>{r.company}</td><td>{dayLabel(r.date)}</td><td>{r.round}</td>{PRODUCTS.map(({id})=><td key={id}>{r.amounts[id]}</td>)}</tr>)}</tbody></table></div>}
+      {preview.length>0 && <div className={styles.preview}><table><caption>Controleer {preview.length} {preview.length===1?'regel':'regels'}</caption><thead><tr>{['Bedrijf','Datum','Ronde',...PRODUCTS.map(p=>p.name),'Ook meegeven'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{preview.map(r=><tr key={JSON.stringify([r.company,r.date,r.round])}><td>{r.company}</td><td>{dayLabel(r.date)}</td><td>{r.round}</td>{PRODUCTS.map(({id})=><td key={id}>{r.amounts[id]}</td>)}<td>{supplyLabels(r.supplies).join(' · ') || '–'}</td></tr>)}</tbody></table></div>}
       <div className={styles.buttons}><button className={styles.primary} disabled={busy || !preview.length} onClick={()=>void save({kind:'forecast',rows:preview},'Prognoses ingeladen.')}>Prognoses opslaan</button>
         <button disabled={busy} onClick={reset}>Sluiten</button></div></section>}
     <datalist id="b2b-companies">{companies.map(c=><option key={c} value={c}/>)}</datalist>
@@ -157,10 +173,10 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
     {visible.map(r=><article key={r.key} className={styles.card}>
       <div className={styles.title}><div><small>{dayLabel(r.date)} · Ronde {r.round}</small><h2>{r.company}</h2></div><strong>{r.receipt?'Geleverd':r.confirmed?'Bevestigd':'Prognose'}</strong></div>
       {(r.before || r.deliveryAddress) && <p><b>{r.before && 'Vóór ' + r.before + ' uur · '}</b>{r.deliveryAddress}</p>}
-      {tab==='plan' && r.forecast && <p><b>Prognose</b> {amountLabel(r.forecast)}</p>}
-      {tab==='plan' && r.confirmed && <p><b>Besteld</b> {amountLabel(r.confirmed)}</p>}
-      {tab==='deliver' && !r.receipt && <p><b>Klaarzetten</b> {amountLabel(planned(r))}</p>}
-      {r.receipt && <p><b>Geleverd</b> {amountLabel(r.receipt.amounts)}<br/>Ontvangen door {r.receipt.recipient} · {new Date(r.receipt.at).toLocaleString('nl-NL',{timeZone:'Europe/Amsterdam',dateStyle:'short',timeStyle:'short'})} · Afgevinkt door {r.receipt.by}</p>}
+      {tab==='plan' && r.forecast && <p><b>Prognose</b> {amountLabel(r.forecast, r.forecastSupplies)}</p>}
+      {tab==='plan' && r.confirmed && <p><b>Besteld</b> {amountLabel(r.confirmed, r.confirmedSupplies)}</p>}
+      {tab==='deliver' && !r.receipt && <p><b>Klaarzetten</b> {amountLabel(planned(r), plannedSupplies(r))}</p>}
+      {r.receipt && <p><b>Geleverd</b> {amountLabel(r.receipt.amounts, r.receipt.supplies)}<br/>Ontvangen door {r.receipt.recipient} · {new Date(r.receipt.at).toLocaleString('nl-NL',{timeZone:'Europe/Amsterdam',dateStyle:'short',timeStyle:'short'})} · Afgevinkt door {r.receipt.by}</p>}
       {(editing?.key===r.key || addition?.key===r.key) ? editorForm : <div className={styles.buttons}>
         {tab==='plan' && !r.receipt && <><button disabled={busy} onClick={()=>begin({kind:'forecast',round:r})}>Prognose wijzigen</button><button disabled={busy} onClick={()=>begin({kind:'confirmed',round:r})}>{r.confirmed?'Bestelling wijzigen':'Bestelling bevestigen'}</button></>}
         {tab==='plan' && <button disabled={busy} onClick={()=>begin({kind:'confirmed',extraFor:r})}>+ Bijbestelling</button>}

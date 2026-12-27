@@ -29,7 +29,7 @@ async function sendSummary(date: string, now: Date, key: string, test: boolean) 
   return deliverSnapshot(key, 'info@strik-patisserie.nl', 'INTERNAL_CONFIRMATION', async () => {
     const year = Number(date.slice(0, 4));
     const [states, config, business] = await Promise.all([readStoreSnapshot(year), readConfig(year), readOperational(bookKey(year), emptyBook())]);
-    const pdf = await createCratePdf(states, config.products, date, business.rounds, now, test, true);
+    const pdf = await createCratePdf(states, config.products, date, business.rounds, now, test);
     return { ...eveningMail(states, config.products, date, now, business.rounds, test), oliebollenPdf: pdf.toString('base64') };
   });
 }

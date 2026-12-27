@@ -1,6 +1,6 @@
-import { planned, PRODUCTS, type Round } from './business/rounds';
+import type { Round } from './business/rounds';
 import { localDate, pickupDateLabel, pickupDates, type Product, type StoreState } from './model';
-import { shopDistribution } from './shopDistribution';
+import { COLUMNS, crateCount, crateOverview, totalCrates, type CrateRow } from './crateOverview';
 
 export function eveningPickupDate(now: Date) {
   const day = localDate(now);
@@ -11,47 +11,37 @@ export function eveningPickupDate(now: Date) {
 }
 
 export function eveningMail(states: StoreState[], products: Product[], date: string, capturedAt: Date, rounds: Round[] = [], test = false) {
-  const distribution = shopDistribution(states, products, date);
-  const names = new Map(distribution.products.map(p => [p.id, p.name]));
-  const stores = distribution.stores.map(store => ({
-    name: store.name,
-    amounts: new Map(store.lines.map(line => [line.id, line.ordered])),
-    extra: new Map(store.lines.map(line => [line.id, line.extra])),
-  }));
+  const { rows, total } = crateOverview(states, products, date, rounds);
   const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const open = rounds.filter(r=>r.date===date && !r.receipt && PRODUCTS.some(p=>planned(r)[p.id]>0)).sort((a,b)=>a.round-b.round || a.company.localeCompare(b.company,'nl'));
-  for (const {id,name} of PRODUCTS) if (open.some(r=>planned(r)[id]) && !names.has(id)) names.set(id,name);
-  const columns = [...names.keys()];
-  const numbers = (amounts: Map<string, number>) => columns.map(id => '<td align="right">' + (amounts.get(id) || 0) + '</td>').join('');
-  type Row = { name: string; amounts: Map<string,number> };
-  const sum = (rows: Row[]) => new Map(columns.map(id=>[id,rows.reduce((n,r)=>n+(r.amounts.get(id)||0),0)]));
-  const table = (heading: string, rows: Row[]) => {
-    const tr = (r: Row) => '<tr><th align="left">'+escape(r.name)+'</th>'+numbers(r.amounts)+'</tr>';
-    const headings = [...names.values()].map(n=>'<th>'+escape(n)+'</th>').join('');
-    return '<table cellpadding="8" cellspacing="0"><thead style="background:#c3d3bc"><tr><th align="left">'+heading+'</th>'+headings+'</tr></thead><tbody>'+rows.map(tr).join('')+'</tbody></table>';
-  };
-  const extras = stores.map(s=>({ name:s.name, amounts:s.extra }));
-  const business = open.map(r=>({name:r.company+' · ronde '+r.round+(r.confirmed?' · bevestigd':' · prognose')+(r.before?' · vóór '+r.before:''), confirmed: Boolean(r.confirmed), amounts:new Map(Object.entries(planned(r)))}));
-  const breakdown: Row[] = [
-    {name:'Klantbestellingen',amounts:sum(stores)}, {name:'Extra winkelvoorraad',amounts:sum(extras)},
-    {name:'B2B bevestigd',amounts:sum(business.filter(r=>r.confirmed))}, {name:'B2B alleen prognose',amounts:sum(business.filter(r=>!r.confirmed))},
-  ];
   const dateLabel = pickupDateLabel(date);
   const clock = new Intl.DateTimeFormat('nl-NL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' }).format(capturedAt);
+  const small = 'font-size:13px;font-weight:400;color:#514a45';
+  const render = (row: CrateRow) => {
+    const border = row === total ? '2px solid #342e29' : '1px solid #c3d3bc';
+    const cell = 'vertical-align:top;padding:10px 2px 6px;border-top:' + border;
+    const counts = COLUMNS.map(({ id }) =>
+      `<td align="center" style="${cell}"><strong style="font-size:19px">${row.amounts[id]}</strong><br><span style="${small}">${crateCount(row.crates[id])}</span></td>`
+    ).join('');
+    const reserved = row.reserved;
+    const split = reserved ? `<tr><td style="${small};padding-bottom:8px">Waarvan klantbesteld</td>${COLUMNS.map(({ id }) =>
+      `<td align="center" style="${small};padding-bottom:8px">${reserved[id]} st.</td>`).join('')}</tr>` : '';
+    const supplies = row.extras.length ? `<tr><td colspan="4" style="padding:0 2px 10px"><b>Ook meegeven</b> · ${row.extras.join(' · ')}</td></tr>` : '';
+    return `<tr><th scope="row" align="left" style="${cell};overflow-wrap:anywhere">${escape(row.name)}<br><span style="${small}">${totalCrates(row)}${row.detail ? '<br>' + escape(row.detail) : ''}</span></th>${counts}</tr>${split}${supplies}`;
+  };
   return {
     subject: (test ? '[TEST] ' : '') + 'Oliebollen klaarzetten per winkel · ' + dateLabel,
-    html: `<html lang="nl"><body style="font:16px/1.5 Arial,sans-serif;color:#132337">
-      ${test ? '<p style="background:#fed500;padding:12px"><strong>TEST · Voorlopige aantallen. Gebruik voor het inpakken de definitieve avondmail.</strong></p>' : ''}
-      <h2>Oliebollen voor ${dateLabel}</h2>
-      <p><strong>Let op! Zet de klantbestellingen per winkel apart, label ze met de winkelnaam en “KLANTBESTELD” en geef ze mee met de juiste winkelrit.</strong></p>
-      <p>Print de krattenlijst uit de bijlage. De lijst toont volle en aangebroken kratten per soort.${date.endsWith('-31')?' Verdeel de dagtotalen over de winkelritten.':' De vooruitblik toont alleen de losse winkelvoorraad voor de volgende dagen.'}</p>
-      <h3>Klantbestellingen per winkel</h3>
-      <p>Online en in de winkel besteld, inclusief gratis stuks. Houd deze apart van de losse verkoop.</p>
-      ${table('Winkel',[...stores, {name:'Totaal klantbestellingen', amounts:sum(stores)}])}
-      <h3>Productieoverzicht</h3>
-      ${table('Productie', [...breakdown,{name:'Totaal inclusief prognoses',amounts:sum(breakdown)}])}
-      <h3>Extra voorraad voor losse verkoop</h3>${table('Winkel',extras)}
-      <h3>Zakelijke bezorgrondes</h3>${business.length?table('Bedrijf en ronde',business):'<p>Geen openstaande zakelijke rondes.</p>'}
-      <p>Stand op ${pickupDateLabel(localDate(capturedAt))} om ${clock}. Alle aantallen zijn in stuks.</p></body></html>`,
+    html: `<html lang="nl"><body style="font:16px/1.4 Arial,sans-serif;color:#302b27"><div style="max-width:680px">
+      ${test ? '<p><strong>TEST · Voorlopige aantallen. Gebruik voor het inpakken de definitieve avondmail.</strong></p>' : ''}
+      <h2 style="margin:0 0 12px;font-size:23px">Oliebollen voor ${dateLabel}</h2>
+      <p>Hoi allemaal,</p>
+      <p><strong>Print de pdf in de bijlage</strong> en gebruik die bij het verdelen. Zet de klantbestellingen per winkel apart. Schrijf de winkelnaam en <strong>KLANTBESTELD</strong> op de kratten en geef ze mee met de juiste winkelrit.</p>
+      <p>In totaal gaan er <strong>${total.amounts.rozijnen} oliebollen met rozijnen, ${total.amounts.naturel} zonder rozijnen en ${total.amounts.appelbeignet} appelbeignets</strong> mee. De klantbestellingen zitten al in de winkeltotalen.</p>
+      <table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;table-layout:fixed;font-family:Arial,sans-serif">
+        <thead><tr><th width="34%" align="left">Bestemming</th>${COLUMNS.map(p => `<th width="22%" align="center" style="font-size:15px;padding:8px 0">${p.title}</th>`).join('')}</tr></thead>
+        <tbody>${rows.map(render).join('')}${render(total)}</tbody>
+      </table>
+      <p style="${small}">Per krat passen er 60 oliebollen of 90 appelbeignets. Ook een gedeeltelijk gevulde krat telt mee.</p>
+      <p style="${small}">Stand van ${pickupDateLabel(localDate(capturedAt))} om ${clock} uur</p>
+    </div></body></html>`,
   };
 }

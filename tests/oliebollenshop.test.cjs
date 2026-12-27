@@ -720,3 +720,56 @@ test('winkelritten count partial crates separately and register actual quantitie
   assert.equal(row(revised).remaining,1);
   for(const pieces of [0,1,1.1,121]) assert.throws(()=>t.applyTripChange(empty,demand,{...cmd,pieces},'Test',at),/werkelijke/);
 });
+
+test('packaging is independent of product quantities and travels with the actual receipt and any remainder', () => {
+  const b = loader('app/oliebollenshop/business/rounds.ts');
+  const dispatch = loader('app/oliebollenshop/business/dispatch.ts');
+  const date = '2026-12-28', supplies = {bags:2, sugar:1, sticks:3};
+  const row = {company:'AH Malden', date, deliveryAddress:'Voorbeeld 1', round:1, amounts:{...b.ZERO,rozijnen:60}};
+  const change = (book,cmd) => b.changeBook(book,2026,cmd,'Test',at);
+  let book = change(b.emptyBook(),{kind:'forecast', rows:[{...row,supplies}]});
+  assert.equal(change(book,{kind:'forecast',rows:[row]}),book, 'an earlier template cannot erase packaging');
+  book = change(book,{kind:'confirmed',rows:[row]});
+  const key = book.rounds[0].key;
+  assert.equal(b.plannedSupplies(book.rounds[0]).sticks,3);
+  assert.throws(()=>change(book,{kind:'confirmed',rows:[{...row,supplies:{...supplies,sugar:0.5}}]}),/heel aantal/);
+  assert.throws(()=>change(book,{kind:'confirmed',rows:[{...row,supplies:{...supplies,bags:-1}}]}),/heel aantal/);
+  book = change(book,{kind:'confirmed',rows:[{...row,supplies:{...supplies,sticks:2}}]});
+  assert.equal(book.rounds[0].forecastSupplies.sticks,3);
+  assert.equal(b.plannedSupplies(book.rounds[0]).sticks,2);
+  const rows = dispatch.dispatchRows(book.rounds,date);
+  const [bon] = dispatch.mergeDispatch([],rows);
+  assert.match(bon.oliebollenLoad,/1 krat · 60 met rozijnen · 2 dozen oliebolzakken · 1 zak losse poedersuiker · 2 dozen poedersuikerzakjes/);
+  assert.equal(bon.lines.length,4);
+  assert.equal(dispatch.mergeDispatch([{...bon,tags:['bezorgen']}],rows).length,1);
+  const delivery = {kind:'deliver',key,recipient:'Winkelchef',amounts:row.amounts,carryRemainder:true};
+  assert.throws(()=>change(book,delivery),/controleer ook/);
+  book = change(book,{...delivery,supplies:{bags:2, sugar:1, sticks:1}});
+  assert.equal(book.rounds[0].receipt.supplies.sticks,1);
+  const next = dispatch.dispatchRows(book.rounds,date);
+  assert.equal(next.length,1);
+  assert.equal(next[0].round,2);
+  assert.equal(next[0].supplies.sticks,1);
+  assert.equal(next[0].amounts.rozijnen,0);
+  assert.equal(dispatch.mergeDispatch([{...bon,lines:[{quantity:'1',description:'Appeltaart'}]}],next).length,2);
+  assert.match(dispatch.mergeDispatch([],next)[0].oliebollenLoad,/0 kratten · 1 doos poedersuikerzakjes/);
+  const edited = change(book,{kind:'confirmed',rows:[{...row,round:2,amounts:b.ZERO,supplies}]});
+  assert.throws(()=>change(edited,{kind:'reopen',key}),/gewijzigd/);
+  const reopened = change(book,{kind:'reopen',key});
+  assert.equal(reopened.rounds.length,1);
+  assert.equal(reopened.rounds[0].previousReceipts[0].supplies.sticks,1);
+  assert.equal(b.plannedSupplies(reopened.rounds[0]).sticks,2);
+});
+
+test('the oliebollen worksheet accepts package counts and keeps sizes and units distinct', async () => {
+  const x = require('xlsx'), b = loader('app/oliebollenshop/business/sheets.ts');
+  const columns = ['Bedrijf','Datum','Ronde','Naturel','Rozijnen','Appelbeignets','Oliebolzakken (dozen van 1.000 stuks)','Losse poedersuiker (zakken van 25 kg)','Poedersuikerzakjes (dozen van 500 × 10 g)'];
+  const read = (cells,head=columns)=>b.planFromSheet({Sheets:{Test:x.utils.aoa_to_sheet([head,['AH Gennep','28-12-2026',1,400,500,400,...cells]])}},'Test',2026);
+  assert.equal((await read(['','','']))[0].supplies,undefined);
+  assert.deepEqual({...(await read([0,0,0]))[0].supplies},{bags:0,sugar:0,sticks:0});
+  const [plan] = await read([3,1,2]);
+  assert.deepEqual({...plan.supplies},{bags:3,sugar:1,sticks:2});
+  assert.deepEqual({...plan.amounts},{naturel:400,rozijnen:500,appelbeignet:400});
+  await assert.rejects(read([3,-1,2]),/Regel 2/);
+  await assert.rejects(read([3,1],columns.slice(0,-1)),/alle drie/);
+});

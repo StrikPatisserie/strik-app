@@ -227,7 +227,7 @@ export default function OrderDesk({ year, fromHoliday = false, initialDate = '',
       {hasPending && !busy && <button onClick={() => { void mutate({ action: '' }, true).catch(() => undefined); }}>Dezelfde wijziging opnieuw controleren</button>}
     </Modal>}
     {data.manager && !demo && dialog === 'evening-test' && <Modal title="Avondmail testen" closeDisabled={busy} onClose={() => setDialog(null)}>
-      <p>Stuur de huidige aantallen van alle winkels voor <strong>{pickupDateLabel(date)}</strong> naar <strong>info@strik-patisserie.nl</strong>.</p>
+      <p>Stuur de krattenlijst met winkels en zakelijke leveringen voor <strong>{pickupDateLabel(date)}</strong> naar <strong>info@strik-patisserie.nl</strong>.</p>
       <p>De proefmail krijgt het label TEST. De automatische avondmail blijft apart gepland voor de avond vóór het afhalen, vanaf 20.05 uur.</p>
       {error && <p className={shopStyles.error} role="alert">{error}</p>}
       {hasPending ? <button disabled={busy} onClick={() => { void mutate({ action: '' }, true).catch(() => undefined); }}>Opnieuw controleren</button>

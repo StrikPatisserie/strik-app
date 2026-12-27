@@ -108,6 +108,12 @@ test('early afternoon order, receipt and reminder use noon; legacy 14:00 reminde
   for (const slot of ['08-10','12-14','after14']) assert.throws(() => m.normalizeInput({...input,slot},config,true), /tijdvak/);
   assert.throws(() => m.normalizeInput({...input,pickupDate:'2026-12-31'},config,true), /tijdvak/);
 });
+function readTable(html) {
+  return [...html.matchAll(/<tr>(.*?)<\/tr>/gs)].map(([,row]) =>
+    [...row.matchAll(/<t[hd]\b[^>]*>(.*?)<\/t[hd]>/gs)].map(([,cell]) =>
+      cell.replace(/<br>/g,' ').replace(/<[^>]+>/g,'')));
+}
+
 test('evening email uses the following pickup day, across both channels, with physical units and zero shops', async () => {
   const overview = loader('app/oliebollenshop/eveningSummary.ts');
   const cron = JSON.parse(fs.readFileSync('vercel.json')).crons.find(c=>c.path==='/api/oliebollenshop/avondoverzicht');
@@ -135,10 +141,15 @@ test('evening email uses the following pickup day, across both channels, with ph
   const msg=h.calls[0];
   assert.equal(msg.email,'info@strik-patisserie.nl'); assert.equal(msg.template,'INTERNAL_CONFIRMATION');
   assert(msg.subject.includes('29 december 2026'));
-  assert.match(msg.html, /Strik Lent<\/th><td align="right">10<\/td><td align="right">12<\/td><td align="right">8<\/td>/);
-  assert.match(msg.html, /Totaal inclusief prognoses<\/th><td align="right">545<\/td>/);
-  assert.match(msg.html, /Test &amp; Co · ronde 1 · bevestigd/); assert(!msg.html.includes('ronde 3'));
-  for (const name of ['Ziekerstraat','Heyendaal','Daalseweg']) assert(msg.html.includes(name+'</th><td align="right">0</td>'));
+  const table = readTable(msg.html);
+  assert.deepEqual(table[0],['Bestemming','MET','ZONDER','BEIGNET']);
+  const lentIndex = table.findIndex(([title])=>title.startsWith('Lent '));
+  assert.deepEqual(table[lentIndex],['Lent 12 kratten','12 1 krat','510 10 kratten','8 1 krat']);
+  assert.deepEqual(table[lentIndex+1],['Waarvan klantbesteld','12 st.','10 st.','8 st.']);
+  assert.deepEqual(table.at(-1),['Dagtotaal 14 kratten','12 1 krat','545 12 kratten','8 1 krat']);
+  assert.match(table[1][0], /Test &amp; Co .*Ronde 1/); assert.doesNotMatch(table[1][0], /prognose/);
+  assert.match(table[2][0], /Ronde 2 .*prognose/); assert(!msg.html.includes('Ronde 3'));
+  for (const name of ['Ziekerstraat','Heyendaal','Daalseweg']) assert.deepEqual(table.find(([s])=>s.startsWith(name+' ')), [name+' 0 kratten', ...Array(3).fill('0 0 kratten')]);
   assert(!msg.html.includes('Testklant')); assert(!msg.html.includes('example.invalid'));
   assert.equal(await h.api.sendEveningSummary(now),'sent'); assert.equal(h.delivered,1);
 });
@@ -203,7 +214,7 @@ test('no evening mail with incomplete data; lost response is retried using the o
   assert.equal(await h.api.sendEveningSummary(now),'failed');
   h.order().status='cancelled';
   assert.equal(await h.api.sendEveningSummary(now),'sent'); assert.equal(h.delivered,1);
-  assert.deepEqual(h.calls[0],h.calls[1]); assert.match(h.calls[0].html, /Strik Lent<\/th><td align="right">5</);
+  assert.deepEqual(h.calls[0],h.calls[1]); assert.equal(readTable(h.calls[0].html).find(([s])=>s.startsWith('Lent '))[2], '5 1 krat');
 });
 
 test('email shows exact pickup address, slot, physical quantities, free item, amount and escaped name', () => {
@@ -365,8 +376,9 @@ test('27 December test is clearly marked and never freezes, sends or consumes th
   assert.doesNotMatch(msg.subject+msg.html,/TEST|Voorlopige aantallen/);
   assert.match(msg.subject,/28 december 2026/);
   assert.match(msg.html,/KLANTBESTELD.*winkelrit/);
-  assert.match(msg.html,/Strik Lent<\/th><td align="right">7</);
-  assert(msg.html.indexOf('Klantbestellingen per winkel') < msg.html.indexOf('Productieoverzicht'));
+  assert.equal(readTable(msg.html).find(([s])=>s.startsWith('Lent '))[2], '7 1 krat');
+  assert.match(msg.html, /Print de pdf in de bijlage/);
+  assert.equal(msg.html.match(/<table/g).length,1);
   assert.equal(h.data.get('oliebollen:avondoverzicht:'+pickupDate).status,'sent');
 });
 
@@ -433,6 +445,42 @@ test('both the overview and the PDF are in the same frozen job, missing attachme
  const job=h.data.get('oliebollen:avondoverzicht:2026-12-28');
  assert.equal(job.oliebollenPdf,h.calls[0].oliebollenPdf);
  const doc=await require('pdf-lib').PDFDocument.load(Buffer.from(job.oliebollenPdf,'base64'));
- assert.equal(doc.getPageCount(),2);
+ assert.equal(doc.getPageCount(),1);
  assert.match(doc.getTitle(),/28 december/);
+});
+
+test('one packing table with reserved pieces included, partial crates kept separate, and supplies outside crate totals', async () => {
+  const b=loader('app/oliebollenshop/business/rounds.ts'), date='2026-12-28';
+  const s=state('lent',{pickupDate:date});
+  s.extraByDate = {[date]:{naturel:50,rozijnen:54,appelbeignet:86}};
+  const h=harness([s],{evening:true});
+  const amounts={naturel:400,rozijnen:500,appelbeignet:400};
+  const rows=[{company:'AH Gennep',date,round:1,before:'09:00',amounts,supplies:{bags:2,sugar:1,sticks:3}},
+    {company:'AH Malden',date,round:2,amounts:b.ZERO,supplies:{bags:1,sugar:0,sticks:0}}];
+  h.data.set(b.bookKey(2026),b.changeBook(b.emptyBook(),2026,{kind:'confirmed',rows},'Test',date));
+  await h.api.sendEveningSummary(new Date('2026-12-27T19:05:00Z'));
+  const html=h.calls[0].html, table=readTable(html);
+  assert.deepEqual(table[1],['AH Gennep 21 kratten Ronde 1 · vóór 09:00','500 9 kratten','400 7 kratten','400 5 kratten']);
+  assert.match(table[2][0],/2 dozen oliebolzakken · 1 zak losse poedersuiker · 3 dozen poedersuikerzakjes/);
+  assert.match(table[3][0],/AH Malden 0 kratten/);
+  assert.match(table[4][0],/1 doos oliebolzakken/);
+  assert.deepEqual(table.at(-3),['Lent 6 kratten','60 2 kratten','55 2 kratten','90 2 kratten']);
+  assert.deepEqual(table.at(-1),['Dagtotaal 27 kratten','560 11 kratten','455 9 kratten','490 7 kratten']);
+  assert.doesNotMatch(html,/Vooruitblik|<input|background:/);
+  assert.match(html,/560 oliebollen met rozijnen, 455 zonder rozijnen en 490 appelbeignets/);
+  const doc=await require('pdf-lib').PDFDocument.load(Buffer.from(h.calls[0].oliebollenPdf,'base64'));
+  assert.equal(doc.getPageCount(),1);
+});
+
+test('AH Gennep reports only delivered packages and waits for an outstanding packages-only round', () => {
+  const b = loader('app/oliebollenshop/business/rounds.ts');
+  const {dayReport} = loader('app/oliebollenshop/dayReport.server.ts',{'./eveningSummary.server':{},'../productie/operationalStore.server':{}});
+  const date='2026-12-28', at='2026-12-28T07:39:00Z';
+  const base={company:'AH Gennep',date,confirmed:b.ZERO,confirmedSupplies:{bags:5,sugar:2,sticks:2}};
+  const receipt={at,recipient:'Winkelchef',amounts:b.ZERO,supplies:{bags:1,sugar:1,sticks:1}};
+  const round={...base,round:1,receipt};
+  assert.equal(dayReport(date,[round,{...base,round:2,receipt:null}]),null);
+  const report=dayReport(date,[round]);
+  assert.match(report.html,/1 doos oliebolzakken · 1 zak losse poedersuiker · 1 doos poedersuikerzakjes/);
+  assert.doesNotMatch(report.html,/5 dozen/);
 });
