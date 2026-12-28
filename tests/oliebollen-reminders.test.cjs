@@ -483,18 +483,69 @@ test('AH Gennep report requires enabled recipient and completed rounds and sends
  assert.equal(await h.api.sendDayReport(now),'sent');
  assert.equal(h.delivered,1);
 });
-test('the day report runs after 20:10 Amsterdam time behind the cron authorization check',async()=>{
+test('Gennep check-offs send once with actuals, even with concurrent retries, and a distinct day total',async()=>{
+ const h=harness([],{day:true}), now=new Date('2026-12-28T08:13:00Z');
+ const config={enabled:true,email:'ruud@example.invalid'};
+ const receipt={at:'2026-12-28T08:12:00Z',recipient:'Ontvanger <Test>',by:'intern',amounts:{naturel:390,rozijnen:495,appelbeignet:391},supplies:{bags:0,sugar:0,sticks:1}};
+ const first={key:'a',company:'AH Gennep',date:'2026-12-28',round:1,confirmed:{naturel:400,rozijnen:500,appelbeignet:400},receipt};
+ const second={...first,key:'b',company:'Albert Heijn Gennep',round:2,receipt:null};
+ const other={...first,key:'c',company:'AH Malden',round:4,receipt:{...receipt,recipient:'Ander filiaal'}};
+ h.data.set('oliebollen:b2b:2026',{rounds:[first,second,other]});
+ h.data.set('oliebollen:dagmail:gennep:2026',config);
+ await h.api.sendDeliveryNotices(now);
+ config.confirmationsFrom='2026-12-28T08:12:01Z';
+ await h.api.sendDeliveryNotices(now);
+ config.confirmationsFrom='2026-12-28T08:00:00Z';
+ await h.api.sendDeliveryNotices(now,'c');
+ await h.api.sendDeliveryNotices(new Date('2026-12-29T08:13:00Z'));
+ assert.equal(h.calls.length,0);
+ await Promise.all([h.api.sendDeliveryNotices(now,'a'),h.api.sendDeliveryNotices(now)]);
+ assert.equal(h.delivered,1);
+ const msg=h.calls[0];
+ assert.equal(msg.email,config.email);
+ assert.match(msg.subject,/Afgevinkt voor levering.*AH Gennep.*ronde 1/);
+ assert.match(msg.html,/09:12.*390.*495.*391.*1 doos poedersuikerzakjes.*Ontvanger &lt;Test&gt;/);
+ assert.doesNotMatch(msg.html,/intern|Ander filiaal|400|500/);
+ second.receipt={...receipt,amounts:{naturel:10,rozijnen:5,appelbeignet:9}};
+ await h.api.sendDeliveryNotices(now);
+ assert.equal(h.delivered,2);
+ await h.api.sendDayReport(new Date('2026-12-28T19:10:00Z'));
+ assert.equal(h.delivered,3);
+ assert.match(h.calls.at(-1).html,/Totaal geleverd.*400.*500.*400.*2 dozen poedersuikerzakjes/);
+});
+test('Gennep retry uses the same mail ID and only a rechecked round can send a correction',async()=>{
+ const h=harness([],{day:true,timeoutAfterAcceptance:true}),now=new Date('2026-12-28T08:30:00Z');
+ const receipt={at:'2026-12-28T08:00:00Z',recipient:'Chef',amounts:{naturel:10,rozijnen:0,appelbeignet:0}};
+ const round={company:'AH Gennep',key:'test',date:'2026-12-28',round:1,receipt,previousReceipts:[]};
+ h.data.set('oliebollen:b2b:2026',{rounds:[round]});
+ h.data.set('oliebollen:dagmail:gennep:2026',{enabled:true,email:'ruud@example.invalid',confirmationsFrom:'2026-12-28T07:00:00Z'});
+ assert.equal((await h.api.sendDeliveryNotices(now))[0],'failed');
+ assert.equal((await h.api.sendDeliveryNotices(now))[0],'sent');
+ assert.equal(h.calls[0].id,h.calls[1].id);
+ assert.equal(h.delivered,1);
+ round.previousReceipts.push(receipt);
+ round.receipt=null;
+ await h.api.sendDeliveryNotices(now);
+ assert.equal(h.calls.length,2);
+ round.receipt={...receipt,at:'2026-12-28T08:29:00Z',amounts:{naturel:13,rozijnen:0,appelbeignet:0}};
+ await h.api.sendDeliveryNotices(now);
+ assert.equal(h.delivered,2);
+ assert.match(h.calls.at(-1).subject,/Correctie/);
+ assert.match(h.calls.at(-1).html,/vervangen.*13/);
+});
+test('the protected cron retries check-offs every five minutes and handles the day report separately',async()=>{
  const schedule=JSON.parse(fs.readFileSync('vercel.json')).crons.find(c=>c.path==='/api/oliebollenshop/dagoverzicht');
- assert.equal(schedule.schedule,'10,20,30,40,50 19-22 28-31 12 *');
- let calls=0;
+ assert.equal(schedule.schedule,'*/5 0-22 28-31 12 *');
+ let calls=0, checks=0;
  const {GET}=loader('app/api/oliebollenshop/dagoverzicht/route.ts',{
-   '../../../oliebollenshop/dayReport.server':{sendDayReport:async()=>{calls++;return 'disabled';}},
+   '../../../oliebollenshop/dayReport.server':{sendDayReport:async()=>{calls++;return 'disabled';},sendDeliveryNotices:async()=>{checks++;return [];}},
    '../../../oliebollenshop/server':{json:(body,status=200)=>Response.json(body,{status})}
  },{},{CRON_SECRET:'test'});
  assert.equal((await GET(new Request('https://example.test/'))).status,403);
  assert.equal(calls,0);
  assert.equal((await GET(new Request('https://example.test/',{headers:{authorization:'Bearer test'}}))).status,200);
  assert.equal(calls,1);
+ assert.equal(checks,1);
 });
 test('both PDFs are frozen with the message and a missing second confirmation does not trigger a repeat',async()=>{
  const h=harness([state()],{evening:true,transport:()=>Response.json({sent:true,cratePdf:'Krattenlijst.pdf'})});

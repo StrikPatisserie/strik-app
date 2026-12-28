@@ -59,7 +59,7 @@
     },
     {
       "path": "/api/oliebollenshop/dagoverzicht",
-      "schedule": "10,20,30,40,50 19-22 28-31 12 *"
+      "schedule": "*/5 0-22 28-31 12 *"
     },
     {
       "path": "/api/feestdagen/kerstchecklist",

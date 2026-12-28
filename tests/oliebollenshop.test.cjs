@@ -73,6 +73,8 @@ test('business writes and direct URLs deny stores and reject stale edits before 
   let profile = { active:true, role:'winkel', email:'winkel@example.invalid',permissions:{'bakkerij.view':true} };
   let reads=0, writes=0, saved;
   const api=loader('app/oliebollenshop/business/actions.ts',{
+    'next/server':{after:()=>assert.fail('Do not notify for forecasts or rejected writes')},
+    '../dayReport.server':{},
     '../../lib/auth/session':{getCurrentProfile:async()=>profile},
     '../../feestdagen/visibility.server':{getHolidaySelection:async()=>({ids:['oud-en-nieuw']})},
     '../../productie/documents.server':{ProductionStoreError:class extends Error{}},
@@ -89,6 +91,38 @@ test('business writes and direct URLs deny stores and reject stale edits before 
   profile={active:true,role:'bakkerij',email:'bakker@example.invalid',full_name:'Bakker'};
   assert.equal((await api.saveRounds(2026,0,cmd)).book.revision,1);
   assert.match((await api.saveRounds(2026,0,cmd)).error,/bijgewerkt/); assert.equal(writes,1);
+});
+test('only a persisted Gennep check-off schedules a delivery notice, independent of email outages', async () => {
+  const pending=[], calls=[];
+  let saved, offline=false;
+  const api=loader('app/oliebollenshop/business/actions.ts',{
+    'next/server':{after:fn=>{assert.ok(saved.rounds[0].receipt);pending.push(fn);}},
+    '../dayReport.server':{sendDeliveryNotices:async(now,key)=>{calls.push(key);throw Error('offline');}},
+    '../../lib/auth/session':{getCurrentProfile:async()=>({active:true,role:'manager',full_name:'Test'})},
+    '../../feestdagen/visibility.server':{getHolidaySelection:async()=>({ids:['oud-en-nieuw']})},
+    '../../productie/documents.server':{ProductionStoreError:class extends Error{}},
+    '../../productie/operationalStore.server':{
+      readOperational:async(key,empty)=>saved||empty,
+      saveOperational:async(key,v,next)=>{if(offline)throw Error('offline');saved=next;},
+    },
+  });
+  const amounts={naturel:3,rozijnen:4,appelbeignet:0};
+  const rows=['AH Gennep','AH Malden'].map(company=>({company,date:'2026-12-28',round:1,amounts}));
+  const rounds=(await api.saveRounds(2026,0,{kind:'confirmed',rows})).book.rounds;
+  const cmd={kind:'deliver',key:rounds[0].key,amounts,recipient:'Winkelchef'};
+  offline=true;
+  assert.ok((await api.saveRounds(2026,1,cmd)).error);
+  offline=false;
+  assert.equal(pending.length,0);
+  assert.equal((await api.saveRounds(2026,1,cmd)).book.revision,2);
+  assert.ok((await api.saveRounds(2026,1,cmd)).error);
+  assert.equal((await api.saveRounds(2026,2,{...cmd,key:rounds[1].key})).book.revision,3);
+  assert.equal(pending.length,1);
+  await pending[0]();
+  assert.deepEqual(calls,[cmd.key]);
+  assert.equal(saved.rounds[0].receipt.recipient,'Winkelchef');
+  await api.saveRounds(2026,3,{kind:'reopen',key:cmd.key});
+  assert.equal(pending.length,1);
 });
 test('mixed 5+5 produces 11, charges 10 and never discounts beignets', () => {
   const state = orderState(); const o = state.orders[0];
