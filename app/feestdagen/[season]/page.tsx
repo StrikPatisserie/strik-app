@@ -3,7 +3,8 @@ import Image from "next/image";
 import {notFound} from "next/navigation";
 import {StrikShell,strikIcons} from "../../StrikUI";
 import {requireCurrentProfile} from "../../lib/auth/session";
-import {hasFullAccess,canAccessPath,canAccessOliebollenB2B} from "../../lib/auth/access";
+import {hasFullAccess,canAccessPath,canAccessOliebollenB2B,getPickupIpadStoreId} from "../../lib/auth/access";
+import {localDate,pickupDates,pickupDateLabel,SHOPS} from "../../oliebollenshop/model";
 import {getHolidaySelection} from "../visibility.server";
 import {getSeason,getActiveSeason} from "../server";
 import {amsterdamYear,holiday} from "../model";
@@ -16,6 +17,9 @@ export default async function SeasonPage({params,searchParams}:{params:Promise<{
  const year=/^20\d{2}$/.test(query.jaar||"")?Number(query.jaar):(await getActiveSeason(h.id))?.year||amsterdamYear();
  const season=await getSeason(id,year);
  const config = season?.state === "active" ? season.config : null;
+ const ipadStore = id === "oud-en-nieuw" ? getPickupIpadStoreId(profile) : "";
+ const ipadShop = ipadStore && SHOPS.find(shop => shop.id === ipadStore);
+ const days = ipadShop ? pickupDates(year) : [];
  const modules = [
  ...(["sint","kerst","oud-en-nieuw"].includes(id)&&manager?[{href:`/feestdagen/najaar/checklist?jaar=${Math.max(2027,year)}`,title:`Najaarschecklist ${Math.max(2027,year)}`,detail:"September, Sinterklaas, Kerst en oliebollen"}]:[]),
  ...(config?.letters?[{href:"/sinterklaas/letters",title:"Chocoladeletters",detail:"Winkel, lettershop, productie en verdeellijsten"}]:[]),
@@ -26,6 +30,16 @@ export default async function SeasonPage({params,searchParams}:{params:Promise<{
  return <StrikShell extraWide backHref={`/feestdagen?jaar=${year}`} backLabel="Feestdagen"><div className={styles.page}><header className={styles.header}><div><p className={styles.eyebrow}>Feestdagen · {year}</p><h1>{h.name}</h1></div>{(season || id !== "vierdaagse") && <span className={`${styles.badge} ${season?.state==="active"?"":styles.off}`}>{season?.state==="active"?"Aan":season?.state==="closed"?"Afgesloten":season?"Nog afronden":"In voorbereiding"}</span>}</header>
  {modules.length>0&&<div className={styles.grid}>{modules.filter(m=>canAccessPath(profile,("permission" in m?m.permission:undefined)||m.href)).map(m=><Link key={m.href} className={styles.card} href={m.href}><h2>{m.title}</h2><p className={styles.muted}>{m.detail}</p><span>Open →</span></Link>)}</div>}
  {id === "oud-en-nieuw" && <nav className={styles.oliebollenMenu} aria-label="Oliebollen">
+   {ipadShop && (days.includes(localDate()) ? <>
+     <Link className={styles.oliebollenButton} href="/winkel/oliebollen/afhalen?van=oud-en-nieuw">
+       <Image src="/evaluation-icons/oud-en-nieuw.svg" width={52} height={52} alt="" />
+       <span>{ipadShop.name.replace(/^Strik /, "")}</span><strong>Oliebollen afhalen</strong>
+     </Link>
+     <Link className={styles.oliebollenButton} href="/winkel/oliebollen/afhalen?telling=1&van=oud-en-nieuw">
+       <Image src={strikIcons.afsluitplan} width={52} height={52} alt="" />
+       <span>{ipadShop.name.replace(/^Strik /, "")}</span><strong>Retouren &amp; tekorten</strong>
+     </Link>
+   </> : <p className={styles.muted}>Afhalen en tellen bij {ipadShop.name} kan op {days.map(day => pickupDateLabel(day, false)).join(", ")}.</p>)}
    {canAccessPath(profile, "/winkel/oliebollen") && <Link className={styles.oliebollenButton} href={`/winkel/oliebollen?jaar=${year}&van=oud-en-nieuw`}>
      <Image src="/APP_icons_strikk__winkel.svg" width={52} height={52} alt="" />
      <span>Oliebollen</span><strong>Winkel &amp; webshop</strong>

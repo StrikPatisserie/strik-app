@@ -16,12 +16,20 @@ export default async function Afhalen({ searchParams }: { searchParams: Promise<
   const { van, telling } = await searchParams;
   const ice = getIjsIpadAccount(profile.email);
   if (telling === '1') {
-    const back = van === 'start' ? '/' :
-      van === 'afhalen-start' ? '/winkel/oliebollen/afhalen?van=start' :
-      van === 'afhalen' ? '/winkel/oliebollen/afhalen' :
-      van === 'overzicht' && !ice ? '/winkel/oliebollen' : ice ? '/ijs' : '/winkel';
+    const destinations = new Map([
+      ['start', '/'],
+      ['oud-en-nieuw', '/feestdagen/oud-en-nieuw?jaar=' + year],
+      ['afhalen-start', '/winkel/oliebollen/afhalen?van=start'],
+      ['afhalen-oud-en-nieuw', '/winkel/oliebollen/afhalen?van=oud-en-nieuw'],
+      ['afhalen', '/winkel/oliebollen/afhalen'],
+    ]);
+    if (!ice) {
+      destinations.set('overzicht', '/winkel/oliebollen');
+      destinations.set('overzicht-oud-en-nieuw', '/winkel/oliebollen?jaar=' + year + '&van=oud-en-nieuw');
+    }
+    const back = destinations.get(van ?? '') ?? (ice ? '/ijs' : '/winkel');
     return <LocalShopCount key={store + today} store={store} date={today} back={back} />;
   }
-  return <OrderDesk year={year} initialStore={store} initialDate={today}
+  return <OrderDesk year={year} initialStore={store} initialDate={today} fromHoliday={van === 'oud-en-nieuw'}
     pickupOnly={van === 'start' ? 'start' : ice ? 'ijs' : 'winkel'} />;
 }

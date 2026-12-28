@@ -141,11 +141,13 @@ export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = 
   }
   const back = pickupOnly === 'start'
     ? <Link href="/" className={styles.back}>← Start</Link>
-    : pickupOnly === 'ijs'
-    ? <Link href="/ijs" className={styles.back}>← IJssalons</Link>
     : fromHoliday
     ? <Link href={`/feestdagen/oud-en-nieuw?jaar=${year}`} className={styles.back}>← Oud &amp; Nieuw</Link>
+    : pickupOnly === 'ijs'
+    ? <Link href="/ijs" className={styles.back}>← IJssalons</Link>
     : <Link href="/winkel" className={styles.back}>← Winkel</Link>;
+  const countOrigin = (pickupOnly ? 'afhalen' : 'overzicht') + (fromHoliday ? '-oud-en-nieuw' : pickupOnly === 'start' ? '-start' : '');
+  const countHref = '/winkel/oliebollen/afhalen?telling=1&van=' + countOrigin;
   if (!data) return <div data-app-background="sand" className={`${styles.page} ${styles.compactDesk}`}>{back}<h1>Oliebollen · {pickupDateLabel(date, false)}</h1><p>{error || 'Bestellingen ophalen…'}</p><button onClick={() => void load()}>Opnieuw laden</button></div>;
   const canSeeAll = SHOPS.every(shop => data.stores.includes(shop.id));
   const allShops = requestAllShops && canSeeAll;
@@ -179,11 +181,11 @@ export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = 
         {!pickupOnly && <label>Afhaaldag<select value={date} onChange={event => { setDate(event.target.value); setSlot(''); setQuery(''); setStatus('open'); setShown(60); setNotice(''); setLastCollected(null); }}>{overviewDates.map(day => <option key={day} value={day}>{pickupDateLabel(day, false)}</option>)}</select></label>}
       </div>
       {pickupOnly ? <div className={styles.tools}>
-        <Link href={'/winkel/oliebollen/afhalen?telling=1&van=' + (pickupOnly === 'start' ? 'afhalen-start' : 'afhalen')}>Retouren &amp; tekorten</Link>
+        <Link href={countHref}>Retouren &amp; tekorten</Link>
       </div> : <div className={styles.tools}>
         <button type="button" className={styles.newOrderLink} disabled={!ready || !dates.includes(date)} onClick={() => { setEntryStore(allShops ? '' : store); setDialog('new'); }}>＋ Bestelling invoeren</button>
         {!demo && !data.manager && countStore === store && date === localDate() && dates.includes(date) &&
-          <Link href="/winkel/oliebollen/afhalen?telling=1&van=overzicht">Retouren &amp; tekorten</Link>}
+          <Link href={countHref}>Retouren &amp; tekorten</Link>}
         {data.manager && !demo && dates.includes(date) && <button type="button" disabled={!ready} onClick={() => {
           setError(''); setDialog('telling');
         }}>Retouren &amp; tekorten</button>}
