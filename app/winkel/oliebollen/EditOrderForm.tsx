@@ -36,7 +36,7 @@ export default function EditOrderForm({ order, config, stores, disabled, onSave 
         }}>{pickupDates(config.year).map(date => <option key={date} value={date}>{pickupDateLabel(date)}</option>)}</select></label>
         <label className={shopStyles.field}>Afhaaltijdvak<select required value={input.slot} onChange={e => setInput({ ...input, slot: e.target.value })}><option value="">Kies je tijdvak</option>{availableSlots(pickupDate).map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
       </div>
-      <div className={styles.editSummary}>{lines.map(l => <span key={l.productId}>{l.quantity} × {l.name}{l.freeQuantity > 0 && ` (incl. ${l.freeQuantity} gratis)`}</span>)}<strong>Te betalen bij afhalen: {money(total)}</strong></div>
+      <div className={styles.editSummary}>{lines.map(l => <span key={l.productId}>{l.quantity} × {l.name}{l.freeQuantity > 0 && ` (incl. ${l.freeQuantity} gratis)`}</span>)}<strong>{order.payByInvoice ? 'Op factuur' : 'Te betalen bij afhalen'} · {money(total)}</strong></div>
       {priceError && <p className={shopStyles.error} role="alert">{priceError}</p>}
       <fieldset className={styles.mailChoice}><legend>Klant een wijzigingsmail sturen?</legend>
         <label><input type="radio" name="notify-change" required value="yes" checked={notify === 'yes'} onChange={() => setNotify('yes')} /> Ja, stuur het nieuwe overzicht</label>

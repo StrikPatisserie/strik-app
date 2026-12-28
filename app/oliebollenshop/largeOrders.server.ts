@@ -6,6 +6,7 @@ import { mailConfigured, mutateStore, readStore, sendShopMail } from './server';
 import { largeOrderMail } from './mail';
 import { SHOPS, yearNow, ShopError, validStore, validYear, type Order } from './model';
 import { needsLargeOrderAlert, LARGE_ORDER_RECIPIENT } from './largeOrders';
+import { needsInvoiceCheck, sendInvoiceCheck } from './invoiceCheck.server';
 
 type Job = { detailsVersion: number; revision: number; id: string; email: string; subject: string; html: string; status: 'pending' | 'sent' | 'failed' | 'uncertain'; attempts: number; sentAt: string | null; lastAttemptAt: string | null };
 type Result = Job['status'] | 'skipped';
@@ -62,12 +63,17 @@ export async function runLargeOrderAlerts(year = yearNow()) {
     let state;
     try { state = await readStore(year, shop.id); }
     catch { return { store: shop.id, sent: 0, failed: 1, uncertain: 0, skipped: 0, remaining: 0, unavailable: true }; }
-    const due = state.orders.filter(needsLargeOrderAlert).sort((a, b) => (a.largeOrderMailAttempts || 0) - (b.largeOrderMailAttempts || 0) || a.createdAt.localeCompare(b.createdAt));
+    const due = state.orders.filter(o => needsLargeOrderAlert(o) || needsInvoiceCheck(o))
+      .sort((a, b) => (a.largeOrderMailAttempts || 0) - (b.largeOrderMailAttempts || 0) || a.createdAt.localeCompare(b.createdAt));
     const counts = { store: shop.id, sent: 0, failed: 0, uncertain: 0, skipped: 0, remaining: due.length };
     // One worker per store avoids competing updates to the same order list.
     for (const order of due.slice(0, 50)) {
       if (Date.now() - started > 40000) break;
-      try { const result = await sendLargeOrderAlert(year, shop.id, order.id); if (result !== 'pending') counts[result]++; }
+      try {
+        const send = needsInvoiceCheck(order) ? sendInvoiceCheck : sendLargeOrderAlert;
+        const result = await send(year, shop.id, order.id);
+        if (result !== 'pending') counts[result]++;
+      }
       catch { counts.failed++; }
       counts.remaining--;
     }

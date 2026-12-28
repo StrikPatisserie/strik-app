@@ -352,6 +352,46 @@ test('cron requires exact secret; normal logged-in users cannot trigger sending,
 });
 
 
+test('Bake-it check reaches only info once, with the actual pickup, billable quantities and free extras', async () => {
+  const s = state('ziekerstraat',{payByInvoice:true, source:'winkel', email:'',slot:'08-10',
+    totalCents:21750,number:'OB26-1-0038',lines:[
+      {name:'Appelbeignets',quantity:50,paidQuantity:50,priceCents:285,freeQuantity:0},
+      {name:'Met rozijnen',quantity:25,paidQuantity:25,priceCents:150,freeQuantity:0},
+      {name:'Naturel',quantity:30,paidQuantity:25,priceCents:150,freeQuantity:5}
+    ]});
+  const act = (before,kind) => m.applyCommand(before,{kind,orderId:before.orders[0].id,orderRevision:before.orders[0].revision},
+    config,randomUUID(),'2026-12-31T07:36:00Z','Test');
+  const h = harness([act(s,'collect')],{large:true});
+  const key = 'oliebollen:orders:2026:ziekerstraat';
+  await Promise.all([h.api.runLargeOrderAlerts(2026), h.api.runLargeOrderAlerts(2026)]);
+  assert.equal(h.delivered,1);
+  const msg = h.calls[0];
+  assert.equal(msg.template,'INTERNAL_CONFIRMATION');
+  assert.equal(msg.email,'info@strik-patisserie.nl');
+  assert.match(msg.subject,/Bake-it.*factuur.*OB26-1-0038/);
+  for (const part of ['Testklant &lt;test&gt;', 'Strik Ziekerstraat','31 december 2026','08:36','50 × Appelbeignets',
+    '25 × Met rozijnen','30 × Naturel','25 in rekening · 5 gratis','217,50','Bake-it']) assert.ok(msg.html.includes(part),part);
+  assert.doesNotMatch(msg.html,/<test>|0612345678/);
+  assert.equal(h.order('ziekerstraat').invoiceCheckStatus,'sent');
+  h.data.set(key,act(act(h.data.get(key),'reopen'),'collect'));
+  await h.api.runLargeOrderAlerts(2026);
+  assert.equal(h.delivered,1);
+});
+test('small invoice pickups also retry safely on lost mail acknowledgement and skip ineligible orders', async () => {
+  const picked = {payByInvoice:true, status:'collected', collectedAt:'2026-12-31T10:01:00Z',invoiceCheckStatus:'pending'};
+  const h = harness([state('lent',picked)], {large:true,timeoutAfterAcceptance:true});
+  await h.api.runLargeOrderAlerts(2026);
+  assert.equal(h.order().invoiceCheckStatus,'failed');
+  await h.api.runLargeOrderAlerts(2026);
+  assert.equal(h.calls[0].id,h.calls[1].id);
+  assert.equal(h.delivered,1);
+  assert.equal(h.order().invoiceCheckStatus,'sent');
+  const skipped = harness([state('lent',{...picked,payByInvoice:false}),state('daalseweg',{...picked,status:'open'}),
+    state('ziekerstraat',{...picked,movedTo:'daalseweg'}),state('heyendaal',{...picked,status:'cancelled'})],{large:true});
+  await skipped.api.runLargeOrderAlerts(2026);
+  assert.equal(skipped.calls.length,0);
+});
+
 test('large order threshold is strictly over 150 euros, with no internal mail at exactly 150', async () => {
   for (const [amount, expected] of [[14999,'skipped'],[15000,'skipped'],[15001,'sent']]) {
     const h = harness([state('lent', { totalCents: amount })], { large: true });

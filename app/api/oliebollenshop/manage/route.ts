@@ -1,4 +1,5 @@
 import { sendEveningTest } from '../../../oliebollenshop/eveningSummary.server';
+import { queueInvoiceCheck } from '../../../oliebollenshop/invoiceCheck.server';
 import { saveCounts, type CountInput } from '../../../oliebollenshop/shopForecast';
 import { editOrder, sendOrderChange } from '../../../oliebollenshop/edits.server';
 import { getCurrentProfile } from '../../../lib/auth/session';
@@ -87,17 +88,20 @@ export async function POST(request: Request) {
         if (body.configRevision !== undefined && body.configRevision !== config.revision) throw new ShopError('De prijzen zijn intussen veranderd. Vernieuw de pagina en controleer de bestelling.', 409);
       }
       const input = normalizeInput(body.order, snapshot, false, existing ? PREVIOUS_EARLY_AFTERNOON_SLOTS : []);
+      if (body.payByInvoice !== undefined && typeof body.payByInvoice !== 'boolean') throw new ShopError('Kies een geldige betaalwijze.');
+      if (body.payByInvoice === true) input.payByInvoice = true;
       if (existing && existing.fingerprint !== inputFingerprint(input, store, year)) throw new ShopError('Deze verzendpoging hoort bij andere gegevens.', 409);
       const order = existing || await createOrder(config, store, input, id, 'winkel', profile.id, actor);
       let mailStatus: string = order.mailStatus;
       if (order.email) try { mailStatus = await sendOrderConfirmation(year, store, order.id); } catch { /* Visible for staff to retry. */ }
-      return json({ number: order.number, totalCents: order.totalCents, lines: order.lines, slot: order.slot, pickupDate: pickupDateOf(order, year), mailStatus });
+      return json({ number: order.number, totalCents: order.totalCents, payByInvoice: !!order.payByInvoice, lines: order.lines, slot: order.slot, pickupDate: pickupDateOf(order, year), mailStatus });
     }
     if (body.action === 'mail') { await sendOrderConfirmation(year, store, String(body.orderId ?? '')); return json({ saved: true }); }
     if (body.action !== 'command' || !body.command || typeof body.command !== 'object') throw new ShopError('Ongeldige actie.');
     const command = body.command as Command;
     if (command.kind === 'extra' && !canManageShop(profile)) throw new ShopError('Alleen beheer kan de extra winkelvoorraad wijzigen.', 403);
     const state = await mutateStore(year, store, profile.id, s => applyCommand(s, command, config, String(body.id ?? ''), new Date().toISOString(), actor));
+    if (command.kind === 'collect') queueInvoiceCheck(state, command.orderId);
     return json({ state });
   } catch (e) { return errorResponse(e); }
 }

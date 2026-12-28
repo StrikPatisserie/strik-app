@@ -22,6 +22,8 @@ export type Order = {
   id: string; requestKey: string; fingerprint: string; number: string; revision: number;
   name: string; phone: string; email: string; lines: OrderLine[]; totalCents: number;
   status: 'open' | 'collected' | 'cancelled'; source: 'online' | 'winkel';
+  payByInvoice?: boolean;
+  invoiceCheckStatus?: 'pending' | 'sent' | 'failed' | 'uncertain';
   createdAt: string; updatedAt: string; collectedAt: string | null; pickupDate?: string; pickupHours: string; slot: string;
   mailId: string; mailStatus: 'pending' | 'sent' | 'failed' | 'uncertain' | 'none';
   pickupCommitment?: { version: string; acceptedAt: string };
@@ -36,8 +38,9 @@ export type StoreState = {
   extra: Record<string, number>; extraByDate?: Record<string, Record<string, number>>; extraUpdatedAt: string | null;
   orders: Order[]; events: StockEvent[]; actions: string[];
 };
-export type OrderInput = { pickupDate?: string; name: string; phone: string; email: string; quantities: Record<string, number>; bonusProductId: string; slot: string };
+export type OrderInput = { pickupDate?: string; name: string; phone: string; email: string; quantities: Record<string, number>; bonusProductId: string; slot: string; payByInvoice?: boolean };
 export type Command =
+  | { kind: 'invoice'; orderId: string; orderRevision: number; payByInvoice: boolean }
   | { kind: 'collect' | 'reopen' | 'cancel' | 'delete'; orderId: string; orderRevision: number }
   | { kind: 'extra'; pickupDate?: string; quantities: Record<string, number>; revision: number };
 export class ShopError extends Error { constructor(message: string, public status = 400) { super(message); } }
@@ -243,17 +246,27 @@ export function addOrder(state: StoreState, input: OrderInput, config: ShopConfi
   const seq = state.sequence + 1;
   const number = `OB${String(state.year).slice(-2)}-${SHOPS.findIndex(s => s.id === state.store) + 1}-${String(seq).padStart(4, '0')}`;
   const order: Order = { id: meta.id, requestKey: meta.id, fingerprint: meta.fingerprint, number, revision: 1, name: input.name, email: input.email, phone: input.phone, lines, totalCents: lines.reduce((s, l) => s + l.paidQuantity * l.priceCents, 0), status: 'open', source: meta.source, createdAt: meta.at, updatedAt: meta.at, collectedAt: null, pickupHours: SLOTS.find(s => s.id === input.slot)!.label, slot: input.slot, pickupDate: pickupDateOf(input, state.year), mailId: meta.mailId, mailStatus: input.email ? 'pending' : 'none' };
-  const next = changed(state, meta.id, meta.at, meta.actor, 'order', `${number} · ${input.name}`);
+  if (meta.source === 'winkel' && input.payByInvoice === true) order.payByInvoice = true;
+  const next = changed(state, meta.id, meta.at, meta.actor, 'order', `${number} · ${input.name}${order.payByInvoice ? ' · op factuur' : ''}`);
   if (meta.pickupCommitment) order.pickupCommitment = meta.pickupCommitment;
   return { ...next, sequence: seq, orders: [...state.orders, order] };
 }
 export function applyCommand(state: StoreState, command: Command, config: ShopConfig, id: string, at: string, actor: string): StoreState {
   if (state.actions.includes(id)) return state;
   const next = structuredClone(state);
-  if (command.kind === 'collect' || command.kind === 'reopen' || command.kind === 'cancel' || command.kind === 'delete') {
+  if (command.kind === 'collect' || command.kind === 'reopen' || command.kind === 'cancel' || command.kind === 'delete' || command.kind === 'invoice') {
     const order = next.orders.find(o => o.id === command.orderId);
     if (!order) throw new ShopError('Bestelling niet gevonden.', 404);
     if (order.revision !== command.orderRevision) throw new ShopError('Deze bestelling is intussen gewijzigd. De lijst is vernieuwd; controleer de status.', 409);
+    if (command.kind === 'invoice') {
+      if (typeof command.payByInvoice !== 'boolean') throw new ShopError('Kies een geldige betaalwijze.');
+      if (order.status !== 'open' || order.movedTo) throw new ShopError('Alleen bij een open bestelling kun je de betaalwijze wijzigen.', 409);
+      if (!!order.payByInvoice === command.payByInvoice) return state;
+      order.payByInvoice = command.payByInvoice;
+      order.revision++; order.updatedAt = at;
+      order.detailsVersion = (order.detailsVersion || 0) + 1;
+      return changed(next, id, at, actor, 'invoice', `${order.number} · ${order.name} · ${order.payByInvoice ? 'op factuur' : 'betalen bij afhalen'}`);
+    }
     if (command.kind === 'delete') {
       if (order.status !== 'cancelled' || order.movedTo) throw new ShopError('Alleen een geannuleerde bestelling kan definitief worden verwijderd.', 409);
       next.orders = next.orders.filter(o => o.id !== order.id);
@@ -264,15 +277,17 @@ export function applyCommand(state: StoreState, command: Command, config: ShopCo
       if (order.status !== 'open') throw new ShopError('Deze bestelling staat niet meer open.', 409);
       if (localDate(new Date(at)) !== pickupDateOf(order, state.year)) throw new ShopError(`Afvinken kan op de afhaaldag, ${pickupDateLabel(pickupDateOf(order, state.year))}.`);
       order.status = 'collected'; order.collectedAt = at;
+      if (order.payByInvoice && !order.invoiceCheckStatus) order.invoiceCheckStatus = 'pending';
     } else if (command.kind === 'reopen') {
       if (order.status !== 'collected') throw new ShopError('Alleen een afgehaalde bestelling kan worden teruggezet.');
       order.status = 'open'; order.collectedAt = null;
+      if (order.invoiceCheckStatus === 'pending' || order.invoiceCheckStatus === 'failed') delete order.invoiceCheckStatus;
     } else {
       if (order.status !== 'open') throw new ShopError('Alleen een open bestelling kan worden geannuleerd.');
       order.status = 'cancelled';
     }
     order.revision++; order.updatedAt = at;
-    return changed(next, id, at, actor, command.kind, `${order.number} · ${order.name}`);
+    return changed(next, id, at, actor, command.kind, `${order.number} · ${order.name}${order.payByInvoice ? ' · op factuur' : ''}`);
   }
   if (command.kind !== 'extra') throw new ShopError('Ongeldige actie.');
   if (command.revision !== state.revision) throw new ShopError('De lijst is intussen gewijzigd. Controleer de vernieuwde aantallen en probeer opnieuw.', 409);

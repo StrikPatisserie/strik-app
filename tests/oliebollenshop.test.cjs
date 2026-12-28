@@ -153,6 +153,78 @@ test('extra shop stock is additive to orders and replacing 100 by 120 adds only 
   change(120); assert.equal(m.inventory(s, config().products).find(r => r.id === 'naturel').total, 125);
   change(0); assert.equal(m.inventory(s, config().products).find(r => r.id === 'naturel').total, 5);
 });
+test('only the shop can set invoice payment, and it cannot bypass pickup checks or change pricing', async () => {
+  const raw = input({payByInvoice:true});
+  assert.equal(m.normalizeInput(raw, config(), true).payByInvoice, undefined);
+  assert.equal(orderState(raw).orders[0].payByInvoice, undefined);
+  const staff = staffHarness(config());
+  const receipt = await staff.post({order:input({email:''}), payByInvoice:true, id:randomUUID()});
+  assert.equal((await receipt.json()).payByInvoice, true);
+  const original = staff.state(), order = original.orders[0];
+  assert.equal(order.payByInvoice, true);
+  assert.equal(order.invoiceCheckStatus, undefined);
+  const change = (s, kind, extra={}, atTime=at) => m.applyCommand(s, {
+    kind, orderId:order.id, orderRevision:s.orders[0].revision, ...extra
+  }, config(), randomUUID(), atTime, 'Winkel');
+  assert.throws(() => change(original,'invoice',{payByInvoice:'false'}),/betaalwijze/);
+  assert.throws(() => change(original,'collect',{},'2026-12-29T08:15:00Z'),/afhaaldag/);
+  const off = change(original,'invoice',{payByInvoice:false});
+  assert.equal(off.orders[0].payByInvoice,false);
+  assert.throws(() => change(off,'collect',{orderRevision:order.revision}),/gewijzigd/);
+  assert.equal(change(off,'collect').orders[0].invoiceCheckStatus,undefined);
+  const on = change(off,'invoice',{payByInvoice:true});
+  assert.equal(on.orders[0].status,'open');
+  assert.equal(on.orders[0].totalCents,order.totalCents);
+  assert.deepEqual(on.orders[0].lines,structuredClone(order.lines));
+  assert.equal(on.events.at(-1).kind,'invoice');
+  const picked = change(on,'collect');
+  assert.equal(picked.orders[0].invoiceCheckStatus,'pending');
+  assert.throws(() => change(picked,'invoice',{payByInvoice:false}),/open bestelling/);
+  const reopened = change(picked,'reopen');
+  assert.equal(reopened.orders[0].payByInvoice,true);
+  assert.equal(reopened.orders[0].invoiceCheckStatus,undefined);
+  const cancelled = change(reopened,'cancel');
+  assert.throws(() => change(cancelled,'invoice',{payByInvoice:false}),/open bestelling/);
+  for (const customerMail of [mail.orderMail, mail.reminderMail, mail.changeMail, mail.largeOrderMail]) {
+    const text = customerMail(order,original).html;
+    assert.match(text,/Op factuur/);
+    assert.doesNotMatch(text,/Te betalen bij afhalen|Je betaalt in de winkel|[0-9] betaald \+/);
+  }
+});
+
+test('invoice payment is shared with the pickup-only iPad and both desks notify only after a saved pickup', async () => {
+  for (const desk of ['manage','afhalen']) {
+    const queued = [];
+    let s = orderState({email:''});
+    const profile = {id:'ipad',active:true,email:'strikpatisserielent@gmail.com',role:'winkel',store:'lent'};
+    const stubs = {
+      Date: class extends Date { constructor(...args){ super(...(args.length ? args : [at])); } },
+      'next/server': {after: fn => {assert.equal(s.orders[0].status,'collected');queued.push(fn);}},
+      '../../../lib/auth/session': {getCurrentProfile:async()=>profile},
+      '../../../oliebollenshop/server': {
+        requestBody:r=>r.json(), readConfig:async()=>config(), readStore:async()=>s,
+        mutateStore:async(year,store,actor,fn)=>s=fn(s),
+        json:b=>Response.json(b), errorResponse:e=>Response.json({message:e.message},{status:e.status||503})
+      }
+    };
+    const manage = loader('app/api/oliebollenshop/manage/route.ts',stubs);
+    const pickup = loader('app/api/oliebollenshop/afhalen/route.ts',stubs);
+    const post = (api, command) => api.POST(new Request('https://app.test/',{method:'POST',
+      body:JSON.stringify({action:'command',id:randomUUID(),year:2026,store:'lent',command:{orderId:s.orders[0].id,...command}})}));
+    const invoice = {kind:'invoice',payByInvoice:true,orderRevision:1};
+    assert.equal((await post(pickup,invoice)).status,403);
+    assert.equal((await post(manage,invoice)).status,200);
+    assert.equal((await (await pickup.GET()).json()).states[0].orders[0].payByInvoice,true);
+    const active = desk === 'manage' ? manage : pickup;
+    assert.equal((await post(active,{kind:'collect',orderRevision:1})).status,409);
+    assert.equal(queued.length,0);
+    assert.equal((await post(active,{kind:'collect',orderRevision:2})).status,200);
+    assert.equal(queued.length,1);
+    assert.equal(s.orders[0].invoiceCheckStatus,'pending');
+    assert.doesNotMatch(JSON.stringify(await (await pickup.GET()).json()),/invoiceCheckStatus/);
+  }
+});
+
 test('collection decreases reservations but leaves production and extra unchanged; undo restores reservations', () => {
   const before = orderState(); const o = before.orders[0], id = randomUUID();
   const after = m.applyCommand(before, { kind: 'collect', orderId: o.id, orderRevision: 1 }, config(), id, at, 'Store');
@@ -506,7 +578,7 @@ test('each shared iPad may create an order elsewhere but cannot read or manage t
     data = await (await get()).json();
     assert.deepEqual(reads, [ownStore]); assert.equal(data.states[0].orders.length, 0);
     for (const body of [
-      ...['collect','reopen','cancel','delete','extra'].map(kind => ({action:'command',command:{kind}})),
+      ...['collect','reopen','cancel','delete','extra','invoice'].map(kind => ({action:'command',command:{kind}})),
       {action:'edit',targetStore:ownStore}, {action:'mail'}, {action:'change-mail'},
       {action:'config',revision:0,config:config()},
     ]) assert.equal((await post(body)).status, 403, `${ownStore}: ${body.action}`);

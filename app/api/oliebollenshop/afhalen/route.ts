@@ -1,5 +1,6 @@
 import { canAccessPath, getPickupIpadStoreId } from '../../../lib/auth/access';
 import { getCurrentProfile } from '../../../lib/auth/session';
+import { queueInvoiceCheck } from '../../../oliebollenshop/invoiceCheck.server';
 import { applyCommand, emptyConfig, emptyStore, localDate, pickupDateOf, pickupDates, ShopError, type Order } from '../../../oliebollenshop/model';
 import { errorResponse, json, mutateStore, readStore, requestBody } from '../../../oliebollenshop/server';
 
@@ -20,7 +21,7 @@ async function pickupContext() {
 // Keep the desk's order format without transferring contact details, mail data or the event log.
 function pickupOrder(order: Order): Order {
   const { id, revision, number, name, lines, totalCents, status, source, slot, pickupDate, pickupHours, collectedAt } = order;
-  return { id, revision, number, name, lines, totalCents, status, source, slot, pickupDate, pickupHours, collectedAt,
+  return { id, revision, number, name, lines, totalCents, status, source, slot, pickupDate, pickupHours, collectedAt, payByInvoice: !!order.payByInvoice,
     email: '', phone: '', mailId: '', mailStatus: 'none', requestKey: '', fingerprint: '', createdAt: '', updatedAt: '' };
 }
 
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
     if (body.action !== 'command' || (kind !== 'collect' && kind !== 'reopen')) throw new ShopError('Alleen afhalen en terugzetten zijn hier mogelijk.', 403);
     if (typeof orderId !== 'string' || typeof orderRevision !== 'number' || typeof body.id !== 'string') throw new ShopError('Controleer de bestelling.');
     const actionId = body.id;
-    await mutateStore(year, store, profile.id, state => {
+    const saved = await mutateStore(year, store, profile.id, state => {
       const order = state.orders.find(o => o.id === orderId);
       if (!order || order.movedTo || pickupDateOf(order, year) !== date || date !== localDate()) {
         throw new ShopError('Deze bestelling staat niet op de afhaallijst van vandaag.', 409);
@@ -54,6 +55,7 @@ export async function POST(request: Request) {
       }
       return next;
     });
+    if (kind === 'collect') queueInvoiceCheck(saved, orderId);
     return json({ saved: true });
   } catch (error) { return errorResponse(error); }
 }
