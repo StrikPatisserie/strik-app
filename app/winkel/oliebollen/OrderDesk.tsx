@@ -180,11 +180,9 @@ export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = 
         {allowedShops.length > 1 ? <label>Afhaaloverzicht van<select aria-label="Winkel" value={store} onChange={e => { setStore(e.target.value); if (e.target.value !== 'alle' && !dates.includes(date)) setDate(dates[dates.length - 1]); setQuery(''); setSlot(''); setStatus('open'); setShown(60); setNotice(''); setLastCollected(null); }}>{allowedShops.map(s => <option key={s.id} value={s.id}>{s.name.replace('Strik ', '')}</option>)}{canSeeAll && <option value="alle">Alle winkels</option>}</select></label> : <div><span>Afhaaloverzicht van</span><strong>{selectedShop?.name.replace('Strik ', '')}</strong></div>}
         {!pickupOnly && <label>Afhaaldag<select value={date} onChange={event => { setDate(event.target.value); setSlot(''); setQuery(''); setStatus('open'); setShown(60); setNotice(''); setLastCollected(null); }}>{overviewDates.map(day => <option key={day} value={day}>{pickupDateLabel(day, false)}</option>)}</select></label>}
       </div>
-      {pickupOnly ? <div className={styles.tools}>
-        <Link href={countHref}>Retouren &amp; tekorten</Link>
-      </div> : <div className={styles.tools}>
-        <button type="button" className={styles.newOrderLink} disabled={!ready || !dates.includes(date)} onClick={() => { setEntryStore(allShops ? '' : store); setDialog('new'); }}>＋ Bestelling invoeren</button>
-        {!demo && !data.manager && countStore === store && date === localDate() && dates.includes(date) &&
+      <div className={styles.tools}>
+        <button type="button" className={styles.newOrderLink} disabled={!ready || !dates.includes(date) || !data.entryStores.length} onClick={() => { setEntryStore(allShops ? '' : store); setDialog('new'); }}>＋ Bestelling invoeren</button>
+        {(pickupOnly || (!demo && !data.manager && countStore === store && date === localDate() && dates.includes(date))) &&
           <Link href={countHref}>Retouren &amp; tekorten</Link>}
         {data.manager && !demo && dates.includes(date) && <button type="button" disabled={!ready} onClick={() => {
           setError(''); setDialog('telling');
@@ -199,7 +197,7 @@ export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = 
           <button disabled={!ready} onClick={() => { setDraft(data.config); setDialog('settings'); }}>Instellingen</button>
           <Link href="/oliebollenshop?voorbeeld=1" target="_blank">Shop bekijken ↗</Link>
         </div></details>}
-      </div>}
+      </div>
     </section>
     {demo && <p className={styles.demoNote}>Voorbeeld · verzonnen klanten, niets wordt opgeslagen of gemaild.</p>}
     {error && <div className={shopStyles.error} role="alert">{error}{hasPending && <button disabled={busy} onClick={() => { void mutate({ action: '' }, true).catch(() => undefined); }}>Opnieuw controleren</button>}</div>}
@@ -258,7 +256,7 @@ export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = 
     </section>
     {!pickupOnly && <details className={styles.production} data-production><summary>Voorraad & productie</summary><div className={styles.stockHelp}><p>Het winkeltotaal bevat alle bestellingen, inclusief gratis stuks. Houd in de winkel de nog af te halen stuks apart.</p>{data.manager && store && !allShops && <button disabled={!ready} onClick={openExtra}>Extra winkelvoorraad</button>}</div><div className={styles.tableScroll}><table><thead><tr><th>Winkel / product</th><th>Klantbestellingen</th><th>Losse verkoop</th><th>Totaal te leveren</th></tr></thead><tbody>{selectedStates.map(s => <StoreRows key={s.store} state={s} config={data.config} />)}{selectedStates.length > 1 && totals.map(t => <tr className={styles.totalRow} key={t.product.id}><th>Totaal {t.product.name.toLowerCase()}</th><td>{t.ordered}</td><td>{t.extra}</td><td><b>{t.ordered + t.extra}</b></td></tr>)}</tbody></table></div><p className={styles.small}>Afvinken verandert het productietotaal niet. Het aantal nog af te halen stuks neemt wel af. De losse verkoop is inclusief de aanvulling tot een halve krat.</p></details>}
     {dialog === 'new' && <Modal title="Bestelling invoeren" closeDisabled={entryLocked} onClose={() => setDialog(null)}>
-      <NewOrderEntry config={data.config} initialDate={date} stores={data.entryStores} initialStore={entryStore} preview={demo} onLockChange={setEntryLocked} onClose={() => setDialog(null)} onSaved={(targetStore, order, id) => {
+      <NewOrderEntry config={data.config} initialDate={date} stores={data.entryStores} initialStore={entryStore} ipadStore={pickupOnly ? initialStore : undefined} preview={demo} onLockChange={setEntryLocked} onClose={() => setDialog(null)} onSaved={(targetStore, order, id) => {
         if (demo) setData(current => current && ({ ...current, states: current.states.map(s => s.store === targetStore ? addOrder(s, order, current.config, { id, fingerprint: id, mailId: crypto.randomUUID(), source: 'winkel', actor: 'Voorbeeld', at: `${year}-12-30T12:00:00Z` }) : s) }));
         else { invalidateReads(); void load(); }
       }} />

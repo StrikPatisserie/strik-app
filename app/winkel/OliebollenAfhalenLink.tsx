@@ -26,5 +26,13 @@ export default function OliebollenAfhalenLink({ profile, home = false }: { profi
       </span>
       <span aria-hidden="true" className="ml-1 text-xl font-black">→</span>
     </Link>
+    <Link href={home ? '/winkel/oliebollen/afhalen?nieuw=1&van=start' : '/winkel/oliebollen/afhalen?nieuw=1'}
+      className={button + ' border border-[#aebba7] bg-white'}>
+      <span className="grid gap-0.5">
+        <strong className="text-lg font-black leading-tight">Bestelling invoeren</strong>
+        <span className="text-sm font-semibold">{shop.name} · Oliebollen</span>
+      </span>
+      <span aria-hidden="true" className="ml-1 text-xl font-black">＋</span>
+    </Link>
   </div>;
 }

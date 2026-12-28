@@ -89,14 +89,16 @@ test('Oud & Nieuw links directly to the shop desk and limits both the business m
     assert.deepEqual(links.map(n=>n.props.href),[
       '/winkel/oliebollen/afhalen?van=oud-en-nieuw',
       '/winkel/oliebollen/afhalen?telling=1&van=oud-en-nieuw',
+      '/winkel/oliebollen/afhalen?nieuw=1&van=oud-en-nieuw',
     ]);
-    assert.equal(nodes(menu,n=>n.type==='span'&&n.props.children.toLowerCase()===store).length,2);
+    assert.equal(nodes(menu,n=>n.type==='span'&&n.props.children.toLowerCase()===store).length,3);
+    assert.equal(nodes(menu,n=>n.type==='strong'&&n.props.children==='Bestelling invoeren').length,1);
     assert.equal(nodes(menu,n=>n.type==='strong'&&n.props.children==='Oliebollen afhalen').length,1);
     assert.equal(nodes(menu,n=>n.type==='strong'&&n.props.children==='Retouren & tekorten').length,1);
     await assert.rejects(desk.default(params),/geen toegang/);
     const later=await page.default({...params,searchParams:Promise.resolve({jaar:'2027'})});
     assert.equal(nodes(later,n=>n.type==='link').length,0);
-    assert.equal(nodes(later,n=>n.type==='p'&&String(n.props.children).includes('Afhalen en tellen')).length,1);
+    assert.equal(nodes(later,n=>n.type==='p'&&String(n.props.children).includes('afhalen en tellen')).length,1);
   }
   profile = {...profile,email:'personal@example.invalid'};
   assert.equal(nodes(await page.default(params),n=>n.props?.href?.includes('/afhalen')).length,0);
@@ -376,7 +378,7 @@ test('only fixed iPads have the daily count shortcut and it returns to the origi
     '../../../lib/auth/access':access, '../../../lib/auth/session':{getCurrentProfile:async()=>profile},
     '../../../oliebollenshop/model':model, '../OrderDesk':{default:'desk'}, '../LocalShopCount':{default:'count'},
   }).default;
-  const render = (van,telling='1')=>screen({searchParams:Promise.resolve({van,telling})});
+  const render = (van,telling='1',nieuw='')=>screen({searchParams:Promise.resolve({van,telling,nieuw})});
   assert.equal(shortcut({profile}),null);
   await assert.rejects(render(),/redirect/);
   for (const role of ['winkel','ijs']) {
@@ -384,10 +386,17 @@ test('only fixed iPads have the daily count shortcut and it returns to the origi
     const links=shortcut({profile}).props.children;
     assert.equal(links[0].props.href,'/winkel/oliebollen/afhalen');
     assert.equal(links[1].props.href,'/winkel/oliebollen/afhalen?telling=1');
+    assert.equal(links[2].props.href,'/winkel/oliebollen/afhalen?nieuw=1');
+    assert.equal(shortcut({profile,home:true}).props.children[2].props.href,'/winkel/oliebollen/afhalen?nieuw=1&van=start');
     assert.equal(shortcut({profile,home:true}).props.children[1].props.href,'/winkel/oliebollen/afhalen?telling=1&van=start');
     assert.equal((await render('start','')).type,'desk');
     const holiday=await render('oud-en-nieuw','');
     assert.equal(holiday.props.fromHoliday,true); assert.equal(holiday.props.pickupOnly,role);
+    assert.equal(holiday.props.startNewOrder,false);
+    const entry = await render('oud-en-nieuw','','1');
+    assert.equal(entry.props.startNewOrder,true); assert.equal(entry.props.initialStore,'lent');
+    assert.equal(entry.props.initialDate,today); assert.equal(entry.props.pickupOnly,role);
+    assert.equal((await render('start','','1')).props.pickupOnly,'start');
     for (const [van,back] of [['start','/'],['afhalen','/winkel/oliebollen/afhalen'],
       ['oud-en-nieuw','/feestdagen/oud-en-nieuw?jaar=2026'],['afhalen-oud-en-nieuw','/winkel/oliebollen/afhalen?van=oud-en-nieuw'],
       ['overzicht-oud-en-nieuw',role==='ijs'?'/ijs':'/winkel/oliebollen?jaar=2026&van=oud-en-nieuw'],
@@ -399,5 +408,6 @@ test('only fixed iPads have the daily count shortcut and it returns to the origi
   }
   today='2027-01-01';
   assert.equal(shortcut({profile}),null);
+  await assert.rejects(render('start','','1'),/redirect/);
   await assert.rejects(render(),/redirect/);
 });

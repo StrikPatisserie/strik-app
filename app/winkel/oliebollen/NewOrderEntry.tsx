@@ -6,8 +6,9 @@ import shopStyles from '../../oliebollenshop/shop.module.css';
 import styles from './desk.module.css';
 
 type Receipt = { number: string; totalCents: number; slot: string; pickupDate: string; mailStatus: string; name: string; store: string; payByInvoice: boolean };
-export default function NewOrderEntry({ config, stores, initialStore, initialDate, preview, onSaved, onLockChange, onClose }: {
+export default function NewOrderEntry({ config, stores, initialStore, initialDate, ipadStore, preview, onSaved, onLockChange, onClose }: {
   config: ShopConfig; stores: string[]; initialStore: string; initialDate: string; preview: boolean;
+  ipadStore?: string;
   onSaved: (store: string, order: OrderInput, id: string) => void;
   onLockChange: (locked: boolean) => void; onClose: () => void;
 }) {
@@ -26,7 +27,8 @@ export default function NewOrderEntry({ config, stores, initialStore, initialDat
       const lines = pricedLines(order, config);
       result = { number: 'VOORBEELD', payByInvoice, totalCents: lines.reduce((n, l) => n + l.paidQuantity * l.priceCents, 0), slot: order.slot, pickupDate: pickupDateOf(order, config.year), mailStatus: 'preview' };
     } else {
-      const response = await fetch('/api/oliebollenshop/manage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'order', id, year: config.year, ...attempt.current, order }) });
+      const endpoint = ipadStore ? '/api/oliebollenshop/afhalen' : '/api/oliebollenshop/manage';
+      const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'order', id, year: config.year, ipadStore, ...attempt.current, order }) });
       const data = await response.json();
       if (!response.ok) {
         const definitive = response.status >= 400 && response.status < 500;

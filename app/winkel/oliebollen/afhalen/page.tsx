@@ -7,13 +7,13 @@ import LocalShopCount from '../LocalShopCount';
 
 export const dynamic = 'force-dynamic';
 
-export default async function Afhalen({ searchParams }: { searchParams: Promise<{ van?: string; telling?: string }> }) {
+export default async function Afhalen({ searchParams }: { searchParams: Promise<{ van?: string; telling?: string; nieuw?: string }> }) {
   const profile = await getCurrentProfile();
   const store = getPickupIpadStoreId(profile);
   const today = localDate();
   const year = Number(today.slice(0, 4));
   if (!profile?.active || !store || !pickupDates(year).includes(today)) redirect('/');
-  const { van, telling } = await searchParams;
+  const { van, telling, nieuw } = await searchParams;
   const ice = getIjsIpadAccount(profile.email);
   if (telling === '1') {
     const destinations = new Map([
@@ -30,6 +30,7 @@ export default async function Afhalen({ searchParams }: { searchParams: Promise<
     const back = destinations.get(van ?? '') ?? (ice ? '/ijs' : '/winkel');
     return <LocalShopCount key={store + today} store={store} date={today} back={back} />;
   }
-  return <OrderDesk year={year} initialStore={store} initialDate={today} fromHoliday={van === 'oud-en-nieuw'}
+  return <OrderDesk key={store + today + (nieuw === '1' ? '-nieuw' : '')} startNewOrder={nieuw === '1'}
+    year={year} initialStore={store} initialDate={today} fromHoliday={van === 'oud-en-nieuw'}
     pickupOnly={van === 'start' ? 'start' : ice ? 'ijs' : 'winkel'} />;
 }

@@ -39,7 +39,11 @@ export default async function SeasonPage({params,searchParams}:{params:Promise<{
        <Image src={strikIcons.afsluitplan} width={52} height={52} alt="" />
        <span>{ipadShop.name.replace(/^Strik /, "")}</span><strong>Retouren &amp; tekorten</strong>
      </Link>
-   </> : <p className={styles.muted}>Afhalen en tellen bij {ipadShop.name} kan op {days.map(day => pickupDateLabel(day, false)).join(", ")}.</p>)}
+     <Link className={styles.oliebollenButton} href="/winkel/oliebollen/afhalen?nieuw=1&van=oud-en-nieuw">
+       <Image src={strikIcons.notities} width={52} height={52} alt="" />
+       <span>{ipadShop.name.replace(/^Strik /, "")}</span><strong>Bestelling invoeren</strong>
+     </Link>
+   </> : <p className={styles.muted}>Bestellingen invoeren, afhalen en tellen bij {ipadShop.name} kan op {days.map(day => pickupDateLabel(day, false)).join(", ")}.</p>)}
    {canAccessPath(profile, "/winkel/oliebollen") && <Link className={styles.oliebollenButton} href={`/winkel/oliebollen?jaar=${year}&van=oud-en-nieuw`}>
      <Image src="/APP_icons_strikk__winkel.svg" width={52} height={52} alt="" />
      <span>Oliebollen</span><strong>Winkel &amp; webshop</strong>

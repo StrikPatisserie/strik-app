@@ -506,6 +506,70 @@ test('ice iPads use the same pickup status as the shop, without exposing other o
   now='2026-12-31T23:01:00Z';
   assert.equal((await api.GET()).status,403);
 });
+test('fixed ice iPads can take shop orders for any pickup location without opening another desk', async () => {
+  let now = '2026-12-28T07:30:00Z', profile;
+  const ids = Array.from(m.SHOPS,s => s.id);
+  const states = Object.fromEntries(ids.map(store => [store,m.emptyStore(2026,store)]));
+  const fingerprint = (i,store,year) => JSON.stringify([i,store,year]);
+  const mails = [];
+  const stubs = {
+    Date: class extends Date { constructor(...args){ super(...(args.length ? args : [now])); } },
+    '../../../lib/auth/session': {getCurrentProfile:async()=>profile},
+    '../../../oliebollenshop/server': {
+      requestBody:r=>r.json(), readConfig:async()=>({...config(),revision:3}), inputFingerprint:fingerprint,
+      readStore:async(year,store)=>states[store],
+      createOrder:async(c,store,i,id,source,actorId,actor)=>{
+        assert.equal(actorId,profile.id); assert.equal(source,'winkel');
+        states[store]=m.addOrder(states[store],i,c,{id,source,actor,at:now,mailId:randomUUID(),fingerprint:fingerprint(i,store,c.year)});
+        return states[store].orders.find(o=>o.id===id);
+      },
+      sendOrderConfirmation:async(year,store,id)=>{mails.push([year,store,id]);return 'sent';},
+      json:data=>Response.json(data), errorResponse:e=>Response.json({message:e.message},{status:e.status||503}),
+    },
+  };
+  const api=loader('app/api/oliebollenshop/afhalen/route.ts',stubs);
+  const desk=loader('app/api/oliebollenshop/manage/route.ts',stubs);
+  const post=(body,endpoint=api)=>endpoint.POST(new Request('https://app.test/',{method:'POST',body:JSON.stringify(body)}));
+  for (const [index,store] of ids.entries()) {
+    const target=ids[(index+1)%ids.length];
+    profile={id:'ice-'+store,active:true,email:auth.resolveLoginEmail(iceLogins[store]),role:'ijs',store,permissions:{}};
+    const view=await (await api.GET()).json();
+    assert.deepEqual(view.stores,[store]); assert.deepEqual(view.entryStores,ids);
+    assert.equal(view.config.revision,3); assert.equal(view.manager,false);
+    const body={action:'order',id:randomUUID(),year:2026,configRevision:3,store,ipadStore:store,payByInvoice:true,
+      order:input({email:'',pickupDate:'2026-12-28'})};
+    assert.equal((await post(body,desk)).status,403);
+    assert.equal((await post({...body,ipadStore:target})).status,403);
+    assert.equal((await post({...body,year:2027})).status,403);
+    assert.equal((await post({...body,configRevision:2})).status,409);
+    assert.equal((await post({...body,store:'alle'})).status,400);
+    const response=await post(body);
+    const receipt=await response.json();
+    assert.equal(response.status,200,receipt.message);
+    assert.equal(receipt.totalCents,2640); assert.equal(receipt.payByInvoice,true);
+    assert.equal(receipt.lines.find(l=>l.productId==='rozijnen').freeQuantity,1);
+    assert.equal((await post(body)).status,200);
+    assert.equal((await post({...body,order:{...body.order,name:'Anders'}})).status,409);
+    const other={...body,id:randomUUID(),store:target,payByInvoice:false,order:input({name:'Andere winkel',pickupDate:'2026-12-29'})};
+    const otherReceipt=await (await post(other)).json();
+    assert.equal(otherReceipt.mailStatus,'sent'); assert.equal(otherReceipt.pickupDate,'2026-12-29');
+    assert.deepEqual(mails.at(-1),[2026,target,other.id]);
+    assert.doesNotMatch(JSON.stringify(otherReceipt),/states|email|phone|Andere winkel/);
+    const pickups=await (await api.GET()).json();
+    assert.deepEqual(pickups.states[0].orders.map(o=>o.number),[receipt.number]);
+    assert.equal(pickups.states[0].orders[0].phone,'');
+    profile={...profile,email:'personal@example.invalid'};
+    assert.equal((await post({...body,id:randomUUID()})).status,403);
+  }
+  assert.equal(mails.length,4);
+  for (const store of ids) {
+    profile={active:true,role:'winkel',store,email:'strikpatisserie'+(store==='heyendaal'?'heyendaalseweg':store)+'@gmail.com'};
+    const data=await (await desk.GET(new Request('https://app.test/?year=2026'))).json();
+    assert.deepEqual(data.states[0].orders.map(o=>o.pickupDate).sort(),['2026-12-28','2026-12-29']);
+  }
+  now='2026-12-31T23:01:00Z';
+  assert.equal((await post({action:'order',year:2026,store:profile.store,ipadStore:profile.store})).status,403);
+});
 test('API denies cross-store pickup commands before touching storage', async () => {
   let writes = 0;
   const api = loader('app/api/oliebollenshop/manage/route.ts', {
