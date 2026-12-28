@@ -1214,6 +1214,37 @@ test('shop and ice iPads share one local count per day, with no access to other 
   assert.equal((await get()).status,403);
   assert.equal((await write({})).status,403);
 });
+test('Ziekerstraat: uncollected items sold in the shop shift to retail once, including free items, without changing production',()=>{
+  const date = '2026-12-28', base={naturel:53,rozijnen:117,appelbeignet:19};
+  let state={...m.emptyStore(2026,'ziekerstraat'),extraByDate:{[date]:{...base}}};
+  const add=(quantities,source)=>m.addOrder(state,input({pickupDate:date,quantities}),config(),{
+    id:randomUUID(),mailId:randomUUID(),fingerprint:randomUUID(),source,actor:'Test',at:'2026-12-24T11:00:00Z'
+  });
+  state=add({rozijnen:8,appelbeignet:4},'winkel');
+  state.orders[0].status='collected';
+  for (const source of ['winkel','online']) state=add({rozijnen:10,appelbeignet:10},source);
+  const totals=()=>Object.fromEntries(m.inventory(m.shopPlanForDate(state,date),config().products).map(r=>[r.id,r]));
+  const before=totals();
+  for(const order of state.orders.filter(o=>o.status==='open')) {
+    order.status='cancelled'; order.soldInStoreAt='2026-12-28T16:30:00Z';
+    assert.throws(()=>m.applyCommand(state,{kind:'delete',orderId:order.id,orderRevision:order.revision},config(),randomUUID(),at,'Test'),/winkelverkoop/);
+  }
+  for(const [id,amount,ordered,total] of [['rozijnen',22,8,150],['appelbeignet',20,4,45]]) {
+    const row=totals()[id];
+    assert.equal(row.reserved,0); assert.equal(row.ordered,ordered); assert.equal(row.collected,ordered);
+    assert.equal(row.total,total); assert.equal(row.total,before[id].total);
+    assert.equal(row.extra,before[id].extra+amount);
+    const counted=forecast.countRows(state,date).find(r=>r.id===id);
+    assert.equal(counted.base,base[id]); assert.equal(counted.ordered,ordered); assert.equal(counted.planned,total);
+  }
+  assert.deepEqual(state.extraByDate[date],base);
+  const noForecast = m.shopPlanForDate({...state,extraByDate:{}},date);
+  assert.equal(noForecast.extra.rozijnen,22);
+  assert.equal(noForecast.extra.appelbeignet,20);
+  assert.equal(m.shopPlanForDate(state,'2026-12-29').extra.rozijnen,undefined);
+  for(const o of state.orders) delete o.soldInStoreAt;
+  assert.equal(totals().appelbeignet.extra,base.appelbeignet+22);
+});
 test('Heyendaal: 22 reserved + 33 loose = 90, the 35 top-up pieces absorb returns before any decline',()=>{
   const state=heyendaal();
   const row=forecast.countRows(state,d28).find(r=>r.id==='appelbeignet');

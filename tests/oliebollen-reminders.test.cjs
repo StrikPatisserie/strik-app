@@ -75,7 +75,7 @@ function harness(initial = [state()], options = {}) {
   const api = loader(options.day ? 'app/oliebollenshop/dayReport.server.ts' : options.evening ? 'app/oliebollenshop/eveningSummary.server.ts' : options.large ? 'app/oliebollenshop/largeOrders.server.ts' : 'app/oliebollenshop/reminders.server.ts', stubs, {}, { WORDPRESS_USERNAME: 'local-test', WORDPRESS_APPLICATION_PASSWORD: 'local-test' });
   return { api, data, calls, receipts, get delivered() { return delivered; }, get collisions() { return collisions; }, order: (shop='lent') => data.get(`oliebollen:orders:2026:${shop}`).orders[0], send: (shop='lent', now=sendingTime) => api[options.large ? 'sendLargeOrderAlert' : 'sendOrderReminder'](2026, shop, data.get(`oliebollen:orders:2026:${shop}`).orders[0].id, now) };
 }
-test('reminders are due three hours before each pickup slot, never the evening before or after pickup starts', () => {
+test('the pickup-day reminder is due three hours before each slot, never the evening before or after pickup starts', () => {
   for (const [slot, due, start] of [['08-10','04:00','07:00'],['10-12','06:00','09:00'],['12-14','08:00','11:00'],['after14','10:00','13:00']]) {
     const o = state('lent', {slot}).orders[0];
     const at = new Date(`2026-12-31T${due}:00Z`);
@@ -89,6 +89,75 @@ test('reminders are due three hours before each pickup slot, never the evening b
   assert.equal(rules.reminderYear(new Date('2026-12-30T22:59:59Z')), 2026);
   assert.equal(rules.reminderYear(new Date('2027-12-31T04:00:00Z')), 2027);
   assert.equal(JSON.parse(fs.readFileSync('vercel.json')).crons.find(c=>c.path==='/api/oliebollenshop/reminders').schedule, rules.REMINDER_CRON);
+});
+test('20:00 Amsterdam on each pickup eve, then a different receipt three hours before pickup', async () => {
+  for (const pickupDate of m.pickupDates(2026)) {
+    const evening = new Date(Date.parse(pickupDate+'T20:00:00+01:00')-86400000);
+    const h = harness([state('lent', { pickupDate, createdAt:'2026-12-24T11:00:00Z' })]);
+    assert.equal(await h.send('lent', new Date(+evening - 1)), 'skipped');
+    const run = await h.api.runOrderReminders(evening);
+    assert.equal(run.kind, 'evening');
+    assert.equal(run.results.find(s=>s.store==='lent').sent, 1);
+    assert.equal(h.order().eveningReminder.sentAt, evening.toISOString());
+    assert.equal(h.order().reminderStatus, undefined);
+    assert.equal(await h.send('lent', new Date(+evening+300000)), 'skipped');
+    const msg = h.calls[0];
+    for (const part of ['We rekenen erop', m.pickupDateLabel(pickupDate), 'Oranje Marieplein 11', 'Tussen 10:00 en 12:00', '6 × Oliebollen met rozijnen (waarvan 1 gratis)', '26,40', 'Te betalen bij afhalen', 'op deze mail te antwoorden', 'Testklant &lt;test&gt;', h.order().number])
+      assert(msg.html.includes(part), part);
+    assert.match(msg.subject,/Morgen/);
+    assert.doesNotMatch(msg.html,/vandaag|straks|<test>/i);
+    assert.equal(await h.send('lent', new Date(pickupDate+'T07:00:00+01:00')), 'sent');
+    assert.equal(h.order().reminderStatus, 'sent');
+    assert.equal(h.order().eveningReminder.status,'sent');
+    assert.equal(h.delivered,2);
+    assert.notEqual(h.calls[0].id,h.calls[1].id);
+    assert.match(h.calls[1].subject,/Vandaag/);
+  }
+  assert.equal(rules.reminderWindow(new Date('2026-12-31T19:00:00Z')),null);
+  assert.equal(rules.reminderWindow(new Date('2027-12-30T19:00:00Z')).year,2027);
+});
+test('orders placed on the Dutch day of the evening mail skip only that mail, including in-store orders after 20:00', async () => {
+  const eve = new Date('2026-12-30T19:00:00Z');
+  for (const source of ['winkel','online']) {
+    for (const createdAt of ['2026-12-29T23:00:00Z','2026-12-30T17:10:00Z','2026-12-30T20:05:00Z']) {
+      const h = harness([state('lent',{source,createdAt})]);
+      assert.equal(await h.send('lent', eve),'skipped');
+      assert.equal(await h.send('lent', new Date('2026-12-30T22:59:59Z')),'skipped');
+      assert.equal(h.data.size,1);
+      assert.doesNotMatch(rules.reminderLabel(h.order()),/Avond/);
+      assert.equal(await h.send(),'sent');
+      assert.equal(h.delivered,1);
+    }
+    const h = harness([state('lent',{source,createdAt:'2026-12-29T22:59:59Z',updatedAt:'2026-12-30T10:00:00Z',payByInvoice:true})]);
+    assert.equal(await h.send('lent',eve),'sent');
+    assert.match(h.calls[0].html,/Op factuur/);
+    assert.doesNotMatch(h.calls[0].html,/Te betalen bij afhalen/);
+  }
+});
+test('evening only targets active pickups tomorrow with email and retries a lost receipt safely', async () => {
+  const createdAt='2026-12-22T11:00:00Z', eve=new Date('2026-12-30T19:00:00Z');
+  for (const patch of [{email:''},{status:'cancelled'},{status:'collected'},{movedTo:'daalseweg'},{pickupDate:'2026-12-30'},{eveningReminder:{status:'uncertain'}}]) {
+    const h = harness([state('lent',{createdAt,...patch})]);
+    assert.equal(await h.send('lent',eve),'skipped');
+    assert.equal(h.calls.length,0);
+  }
+  const h = harness([state('lent',{createdAt})],{timeoutAfterAcceptance:true});
+  assert.equal(await h.send('lent',eve),'failed');
+  await Promise.all([h.send('lent',eve),h.send('lent',eve)]);
+  assert.equal(h.delivered,1);
+  assert.equal(h.order().eveningReminder.status,'sent');
+  assert.equal(await h.send(),'sent');
+  assert.equal(h.delivered,2);
+  const late = harness([state('lent',{createdAt})]);
+  assert.equal(await late.send('lent',new Date('2026-12-30T23:00:00Z')),'skipped');
+});
+test('a change on the same day does not repeat the evening reminder, a changed pickup date gets a new one',()=>{
+  const edit = loader('app/oliebollenshop/edits.ts');
+  const s = state('lent',{createdAt:'2026-12-22T11:00:00Z',pickupDate:'2026-12-29',eveningReminder:{status:'sent',sentAt:'2026-12-28T19:00:00Z',attempts:1}});
+  const o = s.orders[0];
+  const update = patch => edit.editedStates(s,s,o.id,1,{...edit.orderInput(o),...patch},false,config,randomUUID(),'2026-12-28T20:00:00Z','Test').order;
+  assert.equal(update({slot:'after12'}).eveningReminder.status,'sent');
+  assert.equal(update({pickupDate:'2026-12-30'}).eveningReminder,undefined);
 });
 test('early pickup slots, cutoff, reminders and collection follow the selected date', () => {
   for (const date of m.pickupDates(2026)) {

@@ -3,7 +3,7 @@ import { getCurrentProfile } from '../../../lib/auth/session';
 import { hasFullAccess } from '../../../lib/auth/access';
 import { json, mailConfigured, readStore } from '../../../oliebollenshop/server';
 import { SHOPS, pickupDates, yearNow } from '../../../oliebollenshop/model';
-import { needsReminder, reminderYear, REMINDER_CRON, REMINDER_HOURS_BEFORE } from '../../../oliebollenshop/reminders';
+import { EVENING_REMINDER_TIME, needsReminder, reminderWindow, REMINDER_CRON, REMINDER_HOURS_BEFORE } from '../../../oliebollenshop/reminders';
 import { runOrderReminders } from '../../../oliebollenshop/reminders.server';
 
 export const runtime = 'nodejs';
@@ -17,7 +17,22 @@ export async function GET(request: Request) {
     if (dryRun) {
       const year = yearNow();
       const states = await Promise.all(SHOPS.map(s => readStore(year, s.id)));
-      return json({ year, reminderDate: `${year}-12-31`, reminderDates: pickupDates(year), hoursBeforePickup: REMINDER_HOURS_BEFORE, timeZone: 'Europe/Amsterdam', cron: REMINDER_CRON, inWindow: reminderYear() === year, mailConfigured: mailConfigured(), cronConfigured: Boolean(process.env.CRON_SECRET), stores: states.map(s => ({ store: s.store, pending: s.orders.filter(needsReminder).length, sent: s.orders.filter(o => o.reminderStatus === 'sent').length, uncertain: s.orders.filter(o => o.reminderStatus === 'uncertain').length, withoutEmail: s.orders.filter(o => o.status === 'open' && !o.email).length })) });
+      const window = reminderWindow(new Date());
+      return json({
+        year, reminderDate: `${year}-12-31`, reminderDates: pickupDates(year), hoursBeforePickup: REMINDER_HOURS_BEFORE,
+        eveningTime: EVENING_REMINDER_TIME, timeZone: 'Europe/Amsterdam', cron: REMINDER_CRON, inWindow: window?.year === year,
+        mailConfigured: mailConfigured(), cronConfigured: Boolean(process.env.CRON_SECRET),
+        stores: states.map(s => ({
+          store: s.store,
+          pending: s.orders.filter(o => needsReminder(o, 'day', year)).length,
+          sent: s.orders.filter(o => o.reminderStatus === 'sent').length,
+          uncertain: s.orders.filter(o => o.reminderStatus === 'uncertain').length,
+          eveningPending: s.orders.filter(o => needsReminder(o, 'evening', year)).length,
+          eveningSent: s.orders.filter(o => o.eveningReminder?.status === 'sent').length,
+          eveningUncertain: s.orders.filter(o => o.eveningReminder?.status === 'uncertain').length,
+          withoutEmail: s.orders.filter(o => o.status === 'open' && !o.email?.trim()).length,
+        })),
+      });
     }
     const result = await runOrderReminders();
     return json(result, 'results' in result && result.results?.some(r => r.failed || r.uncertain) ? 502 : 200);

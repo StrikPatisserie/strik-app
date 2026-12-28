@@ -29,6 +29,7 @@ export function editedStates(source: StoreState, target: StoreState, orderId: st
   const order: Order = { ...before, pickupDate: input.pickupDate, name: input.name, phone: input.phone, email: input.email, slot: input.slot, pickupHours: SLOTS.find(s => s.id === input.slot)!.label, lines, totalCents: lines.reduce((n, l) => n + l.paidQuantity * l.priceCents, 0), revision: before.revision + 1, updatedAt: at, detailsVersion: (before.detailsVersion || 0) + 1, lastEditId: actionId, changeMailStatus: notify ? 'pending' : 'none', mailStatus: before.mailStatus === 'sent' ? 'sent' : 'none' };
   delete order.movedTo;
   delete order.reminderStatus; delete order.reminderSentAt; delete order.reminderAttempts;
+  if (!sameDay || before.email !== order.email) delete order.eveningReminder;
   const event = { id: actionId, at, actor, kind: 'edit', description: `${order.number} · gewijzigd${moved ? ` · ${source.store} → ${target.store}` : ''}${notify ? ' · klantmail gevraagd' : ' · zonder klantmail'}` };
   const updated = (state: StoreState, orders: Order[]): StoreState => ({ ...state, revision: state.revision + 1, orders, actions: [...state.actions, actionId], events: [...state.events, event] });
   if (!moved) return { order, source: updated(source, source.orders.map(o => o.id === order.id ? order : o)), target: null };

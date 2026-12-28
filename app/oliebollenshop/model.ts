@@ -22,6 +22,8 @@ export type Order = {
   id: string; requestKey: string; fingerprint: string; number: string; revision: number;
   name: string; phone: string; email: string; lines: OrderLine[]; totalCents: number;
   status: 'open' | 'collected' | 'cancelled'; source: 'online' | 'winkel';
+  // The pickup was cancelled after the goods had already gone to the shop.
+  soldInStoreAt?: string;
   payByInvoice?: boolean;
   invoiceCheckStatus?: 'pending' | 'sent' | 'failed' | 'uncertain';
   createdAt: string; updatedAt: string; collectedAt: string | null; pickupDate?: string; pickupHours: string; slot: string;
@@ -30,6 +32,7 @@ export type Order = {
   largeOrderMailStatus?: 'sent' | 'failed' | 'uncertain'; largeOrderMailSentAt?: string | null; largeOrderMailAttempts?: number;
   movedTo?: string; detailsVersion?: number; lastEditId?: string; changeMailStatus?: 'none' | 'pending' | 'sent' | 'failed' | 'uncertain';
   reminderStatus?: 'sent' | 'failed' | 'uncertain'; reminderSentAt?: string | null; reminderAttempts?: number;
+  eveningReminder?: { status: 'sent' | 'failed' | 'uncertain'; sentAt: string | null; attempts: number };
 };
 export type StockEvent = { id: string; at: string; actor: string; kind: string; description: string };
 export type StoreState = {
@@ -185,12 +188,21 @@ export function shopPlanForDate(state: StoreState, date: string): StoreState {
   const extra = { ...day.extra };
   const ordered = new Map<string, number>();
   for (const order of day.orders) {
-    if (order.movedTo || order.status === 'cancelled') continue;
+    if (order.movedTo) continue;
+    if (order.status === 'cancelled') {
+      // Reassign these pieces to retail before rounding, keeping the original forecast intact.
+      if (order.soldInStoreAt) for (const { productId, quantity } of order.lines) {
+        extra[productId] = (extra[productId] ?? 0) + quantity;
+      }
+      continue;
+    }
     for (const { productId, quantity } of order.lines) {
       ordered.set(productId, (ordered.get(productId) ?? 0) + quantity);
     }
   }
-  for (const [id, forecast] of Object.entries(day.extra)) {
+  // Only top up products that had a forecast in the first place.
+  for (const id of Object.keys(day.extra)) {
+    const forecast = extra[id];
     const reserved = ordered.get(id) ?? 0;
     extra[id] = forecast + fillToHalfCrate(id, reserved + forecast);
   }
@@ -268,7 +280,7 @@ export function applyCommand(state: StoreState, command: Command, config: ShopCo
       return changed(next, id, at, actor, 'invoice', `${order.number} · ${order.name} · ${order.payByInvoice ? 'op factuur' : 'betalen bij afhalen'}`);
     }
     if (command.kind === 'delete') {
-      if (order.status !== 'cancelled' || order.movedTo) throw new ShopError('Alleen een geannuleerde bestelling kan definitief worden verwijderd.', 409);
+      if (order.status !== 'cancelled' || order.movedTo || order.soldInStoreAt) throw new ShopError('Alleen een geannuleerde bestelling zonder winkelverkoop kan definitief worden verwijderd.', 409);
       next.orders = next.orders.filter(o => o.id !== order.id);
       if (!next.actions.includes(order.requestKey)) next.actions.push(order.requestKey);
       return changed(next, id, at, actor, 'delete', `${order.number} definitief verwijderd`);

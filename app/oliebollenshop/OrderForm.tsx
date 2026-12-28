@@ -85,7 +85,7 @@ export default function OrderForm({ config, initialDate, preview = false, store 
     {!lines.length && !quick && <div className={styles.summary}><strong>Jouw bestelling</strong><p>Kies hierboven hoeveel je wilt bestellen.</p></div>}
     {error && <p className={styles.error} role="alert">{error}</p>}
     <button className={styles.primary} type="submit" disabled={busy || disabled || !lines.length || !total}>{busy ? 'Bestelling wordt opgeslagen…' : hasRetry ? 'Dezelfde bestelling opnieuw proberen' : internal ? 'Bestelling opslaan' : `Bestellen · ${money(total)}`}</button>
-    <p className={styles.hint}>{quick ? 'E-mail ingevuld? De klant krijgt een bevestiging en herinnering.' : internal ? 'Met een e-mailadres ontvangt de klant een bevestiging en drie uur vóór je afhaaltijdvak een herinnering.' : 'Je betaalt in de winkel. Je krijgt een bevestiging per e-mail en drie uur vóór je afhaaltijdvak een herinnering.'}</p>
+    <p className={styles.hint}>{quick || internal ? 'Met een e-mailadres krijgt de klant een bevestiging en afhaalherinneringen.' : 'Je betaalt in de winkel. We mailen je een bevestiging en drie uur voor je afhaaltijd een herinnering. Bestel je eerder dan de dag voor het afhalen? Dan mailen we je ook de avond ervoor om 20.00 uur.'}</p>
     </aside></div>
   </form>{review && !internal && <CheckoutReview summary={review} store={store} year={config.year} busy={busy} retry={hasRetry} error={error} onBack={() => setReview(null)} onConfirm={() => { void send(review.order, true); }} />}</>;
 }

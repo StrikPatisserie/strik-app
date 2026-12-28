@@ -158,12 +158,13 @@ export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = 
   const totals = data.config.products.map(p => ({ product: p, ordered: rows.filter(r => r.id === p.id).reduce((n, r) => n + r.ordered, 0), reserved: rows.filter(r => r.id === p.id).reduce((n, r) => n + r.reserved, 0), collected: rows.filter(r => r.id === p.id).reduce((n, r) => n + r.collected, 0), extra: rows.filter(r => r.id === p.id).reduce((n, r) => n + r.extra, 0) }));
   const production = showProduction && data.businessByDate ? dayProduction(totals, data.businessByDate[date]) : null;
   const storeOrders = selectedStates.flatMap(s => s.orders.filter(o => !o.movedTo).map(o => ({ ...o, store: s.store })));
-  const orders = storeOrders.filter(o => (!status || o.status === status) && (!slot || o.slot === slot) && matchesOrder(o, query)).sort((a, b) => SLOTS.findIndex(s => s.id === a.slot) - SLOTS.findIndex(s => s.id === b.slot) || a.name.localeCompare(b.name, 'nl'));
+  const orders = storeOrders.filter(o => (!status || (o.soldInStoreAt ? 'uncollected' : o.status) === status) && (!slot || o.slot === slot) && matchesOrder(o, query)).sort((a, b) => SLOTS.findIndex(s => s.id === a.slot) - SLOTS.findIndex(s => s.id === b.slot) || a.name.localeCompare(b.name, 'nl'));
   const allowedShops = SHOPS.filter(s => data.stores.includes(s.id));
   const ready = fresh && !busy && !hasPending;
   const activeOrders = storeOrders.filter(o => o.status === 'open');
   const collectedOrders = storeOrders.filter(o => o.status === 'collected');
-  const cancelledOrders = storeOrders.filter(o => o.status === 'cancelled');
+  const cancelledOrders = storeOrders.filter(o => o.status === 'cancelled' && !o.soldInStoreAt);
+  const uncollected = storeOrders.filter(o => o.soldInStoreAt);
   const undoOrder = storeOrders.find(o => o.id === lastCollected?.id && o.store === lastCollected.store && o.status === 'collected');
   const selectedShop = SHOPS.find(s => s.id === store);
   function orderAction(order: Order & { store: string }, kind: 'collect' | 'reopen' | 'cancel') {
@@ -225,7 +226,7 @@ export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = 
         <label>Tijdvak<select value={slot} onChange={e => { setSlot(e.target.value); setShown(60); }}><option value="">Alle tijdvakken</option>{slotsForDate(date, storeOrders.map(order => order.slot)).map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
       </div>
       <div className={styles.statusTabs} role="group" aria-label="Status">
-        {[{ id: 'open', label: 'Nog afhalen', count: activeOrders.length }, { id: 'collected', label: 'Meegegeven', count: collectedOrders.length }, { id: '', label: 'Alles', count: storeOrders.length }, ...(cancelledOrders.length ? [{ id: 'cancelled', label: 'Geannuleerd', count: cancelledOrders.length }] : [])].map(s => <button key={s.id} type="button" aria-pressed={status === s.id} onClick={() => { setStatus(s.id); setShown(60); }}>{s.label}<span>{s.count}</span></button>)}
+        {[{ id: 'open', label: 'Nog afhalen', count: activeOrders.length }, { id: 'collected', label: 'Meegegeven', count: collectedOrders.length }, { id: '', label: 'Alles', count: storeOrders.length }, ...(uncollected.length ? [{ id: 'uncollected', label: 'Niet opgehaald', count: uncollected.length }] : []), ...(cancelledOrders.length ? [{ id: 'cancelled', label: 'Geannuleerd', count: cancelledOrders.length }] : [])].map(s => <button key={s.id} type="button" aria-pressed={status === s.id} onClick={() => { setStatus(s.id); setShown(60); }}>{s.label}<span>{s.count}</span></button>)}
       </div>
       <div className={styles.orderCount}>{orders.length} {orders.length === 1 ? 'bestelling' : 'bestellingen'}{fresh && <span>● Automatisch bijgewerkt</span>}</div>
       <div className={styles.orders}>{orders.slice(0, shown).map(o => <article key={o.id} className={`${styles.order} ${o.status === 'collected' ? styles.done : ''}`}>
@@ -233,7 +234,7 @@ export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = 
         <div className={styles.lines}>{o.lines.map(l => <span key={l.productId}><b>{l.quantity} ×</b> {shortProductName(l.productId, l.name)}{l.freeQuantity > 0 && <small>incl. {l.freeQuantity} gratis</small>}</span>)}</div>
         <div className={styles.orderAction}>
           <div className={styles.amount}>
-            {o.status === 'cancelled' ? <small>Geannuleerd</small> : o.payByInvoice
+            {o.soldInStoreAt ? <small>Niet opgehaald</small> : o.status === 'cancelled' ? <small>Geannuleerd</small> : o.payByInvoice
               ? <strong className={styles.invoiceBadge}>{o.status === 'open' ? 'Niet afrekenen' : 'Op factuur'}</strong>
               : <small>{o.status === 'collected' ? 'Betaald' : 'Bij afhalen'}</small>}
             <b>{money(o.totalCents)}</b>
@@ -246,7 +247,7 @@ export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = 
               Betaalt op factuur
             </label>}
           </div>
-          <div className={styles.rowButtons}>{o.status === 'open' ? <><button className={styles.collectButton} disabled={!ready} onClick={() => orderAction(o, 'collect')}>{o.payByInvoice ? 'Meegegeven op factuur ✓' : 'Betaald & meegegeven ✓'}</button>{!pickupOnly && <button className={styles.editLink} disabled={!ready} onClick={() => { setEditing(o); setDialog('edit'); setError(''); }}>Bestelling wijzigen</button>}</> : o.status === 'collected' ? <><strong className={styles.collectedLabel}>✓ Meegegeven</strong><button className={styles.undoButton} disabled={!ready} onClick={() => orderAction(o, 'reopen')}>↶ Terugzetten</button></> : <div className={styles.cancelledActions}><strong>Geannuleerd</strong><button type="button" className={styles.deleteButton} disabled={!ready} aria-label={`Geannuleerde bestelling ${o.number} verwijderen`} title="Geannuleerde bestelling verwijderen" onClick={() => { setDeleting(o); setDialog('delete'); setError(''); }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 10v7m4-7v7" /></svg></button></div>}</div>
+          <div className={styles.rowButtons}>{o.status === 'open' ? <><button className={styles.collectButton} disabled={!ready} onClick={() => orderAction(o, 'collect')}>{o.payByInvoice ? 'Meegegeven op factuur ✓' : 'Betaald & meegegeven ✓'}</button>{!pickupOnly && <button className={styles.editLink} disabled={!ready} onClick={() => { setEditing(o); setDialog('edit'); setError(''); }}>Bestelling wijzigen</button>}</> : o.status === 'collected' ? <><strong className={styles.collectedLabel}>✓ Meegegeven</strong><button className={styles.undoButton} disabled={!ready} onClick={() => orderAction(o, 'reopen')}>↶ Terugzetten</button></> : o.soldInStoreAt ? <strong>Los verkocht</strong> : <div className={styles.cancelledActions}><strong>Geannuleerd</strong><button type="button" className={styles.deleteButton} disabled={!ready} aria-label={`Geannuleerde bestelling ${o.number} verwijderen`} title="Geannuleerde bestelling verwijderen" onClick={() => { setDeleting(o); setDialog('delete'); setError(''); }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 10v7m4-7v7" /></svg></button></div>}</div>
         </div>
         {!pickupOnly && <details className={styles.orderDetails}><summary>Contact &amp; details</summary><div><span>{o.phone}{o.email && ` · ${o.email}`}</span><span>{o.source === 'online' ? 'Online besteld' : 'In de winkel ingevoerd'}</span>{o.email && <span>{o.mailStatus === 'sent' ? 'Bevestiging verstuurd' : o.mailStatus === 'uncertain' ? 'Mailstatus onzeker; beheer moet dit controleren.' : 'Bevestiging nog niet verstuurd'}</span>}<span>{reminderLabel(o)}</span>
           {o.payByInvoice && o.status === 'collected' && <span>{o.invoiceCheckStatus === 'sent' ? 'Bake-it-controle naar info verstuurd' : o.invoiceCheckStatus === 'uncertain' ? 'Controleer bij info of de mail over Bake-it is ontvangen.' : 'Bake-it-controle voor info staat klaar voor verzending.'}</span>}
