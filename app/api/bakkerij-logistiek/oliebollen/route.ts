@@ -3,6 +3,8 @@ import { createCratePdf } from '../../../oliebollenshop/cratePdf.server';
 import { createDistributionPdf } from '../../../oliebollenshop/distributionPdf.server';
 import { dispatchRows } from '../../../oliebollenshop/business/dispatch';
 import { bookKey, emptyBook } from '../../../oliebollenshop/business/rounds';
+import { emptyTripBook, tripBookKey } from '../../../oliebollenshop/business/shopTrips';
+import { shopSchedule } from '../../../oliebollenshop/business/shopSchedule';
 import { getCurrentProfile } from '../../../lib/auth/session';
 import { canAccessLogistiek, isWinkelIpadAccount } from '../../../lib/auth/access';
 import { beforePickupCutoff, pickupDates } from '../../../oliebollenshop/model';
@@ -30,9 +32,11 @@ export async function GET(request: Request) {
     const orders = await packingOrders(date, states, book.rounds);
     if (format === '1' || format === 'verdeelvellen') {
       const now = new Date();
-      const render = format === '1' ? createCratePdf : createDistributionPdf;
       const name = format === '1' ? 'Krattenlijst' : 'Verdeelvellen';
-      const pdf = await render(states, config.products, date, orders.rounds, now, beforePickupCutoff(date, now), orders);
+      const args = [states, config.products, date, orders.rounds, now, beforePickupCutoff(date, now), orders] as const;
+      const pdf = format === '1'
+        ? await createCratePdf(...args, shopSchedule(states, config.products, date, await readOperational(tripBookKey(year,date), emptyTripBook())))
+        : await createDistributionPdf(...args);
       return new Response(new Uint8Array(pdf), { headers: {...headers, 'Content-Type':'application/pdf', 'Content-Disposition':'attachment; filename="'+name+'-'+date+'.pdf"'} });
     }
     return Response.json({ ...shopDistribution(states, config.products, date),

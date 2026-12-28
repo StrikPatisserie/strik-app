@@ -8,8 +8,9 @@ export type Handoff = {
   by: string; at: string; undone?: { by: string; at: string }; edited?: { by: string; at: string };
 };
 export type TripBook = { revision: number; plans: ShopPlan[]; handoffs: Handoff[] };
-// An extra run is a delivery for the day, never a new collection window.
+// Neither kind of day registration creates or changes a pickup window.
 export const EXTRA_RUN = 'extra';
+export const DAY_RUN = 'day';
 export type ExtraLine = { id: string; product: string; full: number; loose: number };
 export function extraQuantity(product: string, full: number, loose: number) {
   const capacity = piecesPerCrate(product);
@@ -45,7 +46,7 @@ export function tripBookKey(year: number, date: string) {
     throw new ShopError('Kies een afhaaldag van de oliebollenshop.');
   return 'oliebollen:winkelritten:' + date;
 }
-export type TripChange = { kind: 'extra'; shop: string; lines: ExtraLine[] } | ({ shop: string; product: string } & (
+export type TripChange = { kind: 'extra'; shop: string; lines: ExtraLine[] } | { kind: 'day'; shop: string; lines: ExtraLine[] } | ({ shop: string; product: string } & (
   { kind: 'dispatch' | 'edit'; id: string; start: string; crates?: number; pieces?: number } |
   { kind: 'undo' | 'restore'; id: string } |
   { kind: 'plan'; quantities: Counts }
@@ -80,7 +81,7 @@ export function tripDemand(states: StoreState[], products: Product[], date: stri
     for (const start of Object.keys(plan.later)) starts.add(start);
   }
   for (const entry of book.handoffs) {
-    if (entry.start !== EXTRA_RUN) starts.add(entry.start);
+    if (entry.start !== EXTRA_RUN && entry.start !== DAY_RUN) starts.add(entry.start);
     productIds.add(entry.product);
   }
   const windows = Array.from(starts).sort().map(start => ({
@@ -92,20 +93,25 @@ export type TripDemand = ReturnType<typeof tripDemand>;
 export type TripShop = TripDemand['shops'][number];
 
 export function tripDay(shop: TripShop, product: string, book: TripBook) {
-  const planned = (shop.extra[product] ?? 0) + Object.values(shop.ordered).reduce((sum, items) => sum + (items[product] ?? 0), 0);
-  let sent = 0, added = 0;
+  const reserved = Object.values(shop.ordered).reduce((sum, items) => sum + (items[product] ?? 0), 0);
+  const planned = (shop.extra[product] ?? 0) + reserved;
+  let sent = 0, added = 0, daily = 0;
   const bySlot = new Map<string, number>();
   for (const entry of book.handoffs) {
     if (entry.undone || entry.shop !== shop.id || entry.product !== product) continue;
     sent += entry.quantity;
     if (entry.start === EXTRA_RUN) added += entry.quantity;
+    else if (entry.start === DAY_RUN) daily += entry.quantity;
     else bySlot.set(entry.start, (bySlot.get(entry.start) ?? 0) + entry.quantity);
   }
-  // Only scheduled runs cover reservations. Extra runs are entirely for shop sales.
-  let retail = added;
-  for (const [start, count] of bySlot) retail += Math.max(0, count - (shop.ordered[start]?.[product] ?? 0));
+  // Keep the reservation split of older timed entries. A day run can cover
+  // any outstanding reservations, whereas extras are always for retail.
+  let covered = daily;
+  for (const [start, count] of bySlot) covered += Math.min(count, shop.ordered[start]?.[product] ?? 0);
+  const retail = sent - Math.min(covered, reserved);
   // Older runs may already include extra pieces in their registered total.
-  return { planned, sent, retail, extra: Math.max(added, sent - planned) };
+  const extra = Math.max(added, sent - planned);
+  return { planned, sent, retail, extra, total: planned + extra, remaining: planned + extra - sent };
 }
 
 // Fill later pickups from the same day's loose stock, never by increasing
@@ -140,25 +146,25 @@ export function tripRows(demand: TripDemand, book: TripBook, product: string, st
 }
 const validId = (id: string) => typeof id === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 
-function addExtra(book: TripBook, demand: TripDemand, shop: TripShop, lines: ExtraLine[], by: string, at: string) {
+function addRun(book: TripBook, demand: TripDemand, shop: TripShop, start: typeof DAY_RUN | typeof EXTRA_RUN, lines: ExtraLine[], by: string, at: string) {
   if (!Array.isArray(lines) || !lines.length || lines.length > demand.products.length)
-    throw new ShopError('Vul voor minstens één soort een extra aantal in.');
+    throw new ShopError('Vul voor minstens één soort een aantal in.');
   const products = new Set<string>(), ids = new Set<string>();
   const entries = lines.map(line => {
     if (!line || !validId(line.id) || ids.has(line.id) || products.has(line.product) || !demand.products.some(p => p.id === line.product))
-      throw new ShopError('Controleer de producten van deze extra levering.');
+      throw new ShopError('Controleer de producten van deze levering.');
     const { id, product, full, loose } = line;
     ids.add(id);
     products.add(product);
     const quantity = extraQuantity(product, full, loose);
     const load = tripLoad(product, quantity ?? 0);
     if (!quantity || !load) throw new ShopError('Vul een geldig aantal stuks in.');
-    return { id, shop: shop.id, product, start: EXTRA_RUN, quantity, crates: load.crates, by, at };
+    return { id, shop: shop.id, product, start, quantity, crates: load.crates, by, at };
   });
   const existing = book.handoffs.filter(e => ids.has(e.id));
   if (existing.length) {
     if (existing.length === entries.length && entries.every(e => existing.some(old =>
-      old.id === e.id && old.start === EXTRA_RUN && old.shop === e.shop && old.product === e.product && old.quantity === e.quantity))) return book;
+      old.id === e.id && old.start === start && old.shop === e.shop && old.product === e.product && old.quantity === e.quantity))) return book;
     throw new ShopError('Deze levering is al geregistreerd. Controleer het dagtotaal.');
   }
   return { ...book, revision: book.revision + 1, handoffs: [...book.handoffs, ...entries] };
@@ -167,13 +173,13 @@ function addExtra(book: TripBook, demand: TripDemand, shop: TripShop, lines: Ext
 export function applyTripChange(book: TripBook, demand: TripDemand, change: TripChange, by: string, at: string): TripBook {
   const shop = demand.shops.find(s => s.id === change?.shop);
   if (!shop) throw new ShopError('Kies een geldige winkel.');
-  if (change.kind === 'extra') return addExtra(book, demand, shop, change.lines, by, at);
+  if (change.kind === 'extra' || change.kind === 'day') return addRun(book, demand, shop, change.kind, change.lines, by, at);
   if (!demand.products.some(p => p.id === change.product)) throw new ShopError('Kies een geldige winkel en een product.');
   const next = { ...book, revision: book.revision + 1 };
   if (change.kind === 'dispatch' || change.kind === 'edit') {
     const existing = book.handoffs.find(e => e.id === change.id);
-    if (change.kind === 'edit' && existing?.start === EXTRA_RUN) {
-      if (change.start !== EXTRA_RUN) throw new ShopError('Deze extra levering staat los van de tijdvakken.');
+    if (change.kind === 'edit' && (existing?.start === EXTRA_RUN || existing?.start === DAY_RUN)) {
+      if (change.start !== existing.start) throw new ShopError('Deze levering staat los van de tijdvakken.');
     } else if (!demand.windows.some(w => w.start === change.start)) throw new ShopError('Kies een geldig tijdvak.');
     const capacity = piecesPerCrate(change.product);
     if (!capacity) throw new ShopError('Voor dit product is geen kratinhoud ingesteld.');

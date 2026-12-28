@@ -122,8 +122,9 @@ test('early afternoon order, receipt and reminder use noon; legacy 14:00 reminde
   for (const slot of ['08-10','12-14','after14']) assert.throws(() => m.normalizeInput({...input,slot},config,true), /tijdvak/);
   assert.throws(() => m.normalizeInput({...input,pickupDate:'2026-12-31'},config,true), /tijdvak/);
 });
-function readTable(html) {
-  return [...html.matchAll(/<tr>(.*?)<\/tr>/gs)].map(([,row]) =>
+function readTable(html, index=0) {
+  const table = [...html.matchAll(/<table\b[^>]*>(.*?)<\/table>/gs)][index][1];
+  return [...table.matchAll(/<tr>(.*?)<\/tr>/gs)].map(([,row]) =>
     [...row.matchAll(/<t[hd]\b[^>]*>(.*?)<\/t[hd]>/gs)].map(([,cell]) =>
       cell.replace(/<br>/g,' ').replace(/<[^>]+>/g,'')));
 }
@@ -478,7 +479,8 @@ test('27 December test is clearly marked and never freezes, sends or consumes th
   assert.doesNotMatch(msg.html,/Schrijf de winkelnaam|De winkel houdt|Klantbestellingen zijn inbegrepen|één rit per winkel/);
   assert.equal(readTable(msg.html).find(([s])=>s === 'Lent')[2], '7 1 krat');
   assert.match(msg.html, /Print beide pdf’s enkelzijdig.*krattenlijst.*verdeelvel/);
-  assert.equal(msg.html.match(/<table/g).length,1);
+  assert.equal(msg.html.match(/<table/g).length,2);
+  assert.deepEqual(readTable(msg.html,1).at(-1),['Totaal 09:00','6','7','4']);
   assert.equal(h.data.get('oliebollen:avondoverzicht:'+pickupDate).status,'sent');
 });
 
@@ -638,7 +640,8 @@ test('the compact overview fits four shops, five customers and three supplies no
   const job=h.calls[0];
   const summary=await PDFDocument.load(Buffer.from(job.oliebollenPdf,'base64'));
   const sheets=await PDFDocument.load(Buffer.from(job.verdeelvellenPdf,'base64'));
-  assert.equal(summary.getPageCount(),1);
+  assert.equal(summary.getPageCount(),2,'one compact overview and one separate shop schedule');
+  assert.deepEqual([summary.getPage(1).getWidth(),summary.getPage(1).getHeight()],PageSizes.A4);
   assert.deepEqual([summary.getPage(0).getWidth(),summary.getPage(0).getHeight()],PageSizes.A4);
   assert.equal(sheets.getPageCount(),9);
   const images=page=>page.node.Resources().lookup(require('pdf-lib').PDFName.of('XObject')).keys().length;
@@ -672,7 +675,7 @@ test('one packing table with reserved pieces included, shop totals packed togeth
   const sheets=await require('pdf-lib').PDFDocument.load(Buffer.from(h.calls[0].verdeelvellenPdf,'base64'));
   assert.equal(sheets.getPageCount(),6,'also print a page for Malden with only packaging');
   const doc=await require('pdf-lib').PDFDocument.load(Buffer.from(h.calls[0].oliebollenPdf,'base64'));
-  assert.equal(doc.getPageCount(),1);
+  assert.equal(doc.getPageCount(),2);
 });
 
 test('email shows the combined half-crate fill, exact reservations, remaining stock and whole transport crates', async () => {
@@ -813,4 +816,58 @@ test('different counts for a known customer stay visible as two loads with a war
   assert.equal(result.rounds[0].confirmed.rozijnen,60);
   assert.equal(result.bonOrders[1].amounts.naturel,15);
   assert.equal(result.bonOrders[1].amounts.rozijnen,15);
+});
+
+test('the 21:00 mail splits only the four shop targets into nonempty arrival times and honors existing plans',async()=>{
+  const date='2026-12-29', now=new Date('2026-12-28T20:00:00Z');
+  const stores=m.SHOPS.map(s=>m.emptyStore(2026,s.id));
+  const hey=stores.find(s=>s.store==='heyendaal');
+  const order=(slot,quantity)=>({pickupDate:date,slot,status:'open',lines:[{productId:'rozijnen',quantity}]});
+  hey.orders.push(order('10-12',11),order('after12',22),{...order('after12',500),status:'cancelled'},
+    {...order('after12',500),movedTo:'lent'});
+  hey.extraByDate={[date]:{rozijnen:165}};
+  const lent=stores.find(s=>s.store==='lent');
+  lent.extraByDate={[date]:{appelbeignet:45}};
+  const t=loader('app/oliebollenshop/business/shopTrips.ts');
+  const {shopSchedule}=loader('app/oliebollenshop/business/shopSchedule.ts');
+  const book=t.emptyTripBook();
+  const plan=()=>shopSchedule(stores,config.products,date,book);
+  assert.deepEqual(Array.from(plan().runs,r=>[r.arrival,r.start,r.total.rozijnen]),[['09:00','10:00',180],['11:00','12:00',30]]);
+  book.plans.push({shop:'heyendaal',product:'rozijnen',later:{'12:00':38}});
+  book.handoffs.push({shop:'heyendaal',product:'rozijnen',quantity:400,start:t.EXTRA_RUN});
+  const h=harness(stores,{evening:true});
+  h.data.set(t.tripBookKey(2026,date),book);
+  assert.equal(await h.api.sendEveningSummary(now),'sent');
+  const msg=h.calls[0];
+  assert.deepEqual(readTable(msg.html,1),[
+    ['Winkel','MET','ZONDER','BEIGNET'],
+    ['09:00 in de winkel · afhalen vanaf 10:00'],
+    ['Heyendaal','150','–','–'],['Lent','–','–','45'],['Totaal 09:00','150','–','45'],
+    ['11:00 in de winkel · afhalen vanaf 12:00'],
+    ['Heyendaal','60','–','–'],['Totaal 11:00','60','–','–'],
+  ]);
+  assert.equal(readTable(msg.html).at(-1)[1],'210 4 kratten');
+  assert.equal((await require('pdf-lib').PDFDocument.load(Buffer.from(msg.oliebollenPdf,'base64'))).getPageCount(),2);
+  assert.match(msg.html,/laatste pagina/);
+});
+
+test('31 December uses four shop deadlines, sums exactly to the crate overview, and skips empty runs',()=>{
+  const date='2026-12-31', stores=m.SHOPS.map(s=>m.emptyStore(2026,s.id));
+  const book={revision:0,plans:[],handoffs:[]};
+  const {shopSchedule}=loader('app/oliebollenshop/business/shopSchedule.ts');
+  const plan=()=>shopSchedule(stores,config.products,date,book);
+  assert.equal(plan().runs.length,0);
+  for(const s of stores){
+    s.extra={appelbeignet:161,rozijnen:11,naturel:240};
+    for(const slot of ['08-10','10-12','12-14','after14']) s.orders.push({slot,status:'open',
+      lines:[{productId:'appelbeignet',quantity:1},{productId:'rozijnen',quantity:3}]});
+  }
+  const p=plan();
+  assert.deepEqual(Array.from(p.runs,r=>r.arrival),['07:00','09:00','11:00','13:00']);
+  const {crateOverview}=loader('app/oliebollenshop/crateOverview.ts');
+  const overview=crateOverview(stores,config.products,date,[]);
+  for (const row of overview.rows) for(const [id,n] of Object.entries(row.amounts)){
+    assert.equal(p.runs.flatMap(r=>r.rows).filter(r=>r.name===row.name).reduce((a,r)=>a+r.amounts[id],0),n);
+  }
+  assert.deepEqual({...p.total},{...overview.total.amounts});
 });

@@ -1,7 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { localDate, pickupDateLabel, piecesPerCrate, type Product, type StoreState } from './model';
+import { localDate, pickupDateLabel, piecesPerCrate, shopCrateLabel, type Product, type StoreState } from './model';
+import type { ShopSchedule } from './business/shopSchedule';
+import { loadLabel } from './business/shopTrips';
 import type { Round } from './business/rounds';
 import type { LogisticsOrders } from './business/bon';
 import { crateOverview, crateRowLabel, stockLabel, totalCrates, COLUMNS, type CrateRow } from './crateOverview';
@@ -15,7 +17,7 @@ const suppliesOffset = 140, supplyLeading = 14;
 const clean = (s: string) => s.normalize('NFC').replace(/[^\x20-\x7e\xa0-\xff–—’]/g,' ').trim();
 
 export async function createCratePdf(states: StoreState[], products: Product[], date: string, rounds: Round[],
-  now: Date, test = false, logistics?: LogisticsOrders) {
+  now: Date, test = false, logistics?: LogisticsOrders, schedule?: ShopSchedule) {
   const { rows, total } = crateOverview(states, products, date, rounds, logistics?.bonOrders);
   const doc = await PDFDocument.create();
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -53,14 +55,14 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
   function shadeDayTotal(y: number, rowHeight: number) {
     page.drawRectangle({ x:left, y:height-y-rowHeight, width, height:rowHeight, color:rgb(.925,.925,.925) });
   }
-  function header() {
+  function header(plan = false) {
     const scale = logo.scaleToFit(43,46);
     page.drawImage(logo,{x:left,y:height-22-scale.height,...scale});
-    text('Oliebollen',86,42,23,true);
+    text(plan ? 'Winkelritten' : 'Oliebollen',86,42,23,true);
     text(day,86,61,13,true);
     if (test) text('TEST · VOORLOPIG',right,40,11,true,'right');
     text(stamp,right,60,10,false,'right',grey);
-    text('Bestemming',left,87,14,true);
+    text(plan ? 'In de winkel om' : 'Bestemming',left,87,14,true);
     text('Stuks en kratten',left,103,10,false,'left',grey);
     COLUMNS.forEach(({title,detail,id},i) => {
       text(title,centers[i],87,18,true,'center');
@@ -152,6 +154,48 @@ export async function createCratePdf(states: StoreState[], products: Product[], 
       text(line,left,y+14,11,true);
       y += 18;
     }
+  }
+  if (schedule?.runs.length) {
+    page = doc.addPage();
+    header(true);
+    y = top;
+    // At most four arrivals and four shops per arrival. Reserve the bottom
+    // band for the combined shop totals, excluding the business deliveries.
+    const rowCount = schedule.runs.reduce((n,r)=>n+r.rows.length,0);
+    const rowHeight = Math.min(50, Math.floor((bottom-top-40-schedule.runs.length*60)/rowCount));
+    const totals = (label: string, amounts: ShopSchedule['total'], height: number) => {
+      shadeDayTotal(y,height);
+      text(label,left+8,y+height/2+4,12,true);
+      COLUMNS.forEach(({id},i)=>text(String(amounts[id] || '–'),centers[i],y+height/2+4,13,true,'center'));
+      y += height;
+    };
+    for (const run of schedule.runs) {
+      page.drawRectangle({ x:left, y:height-y-27, width, height:27, color:sage });
+      text(run.arrival,left+8,y+19,17,true);
+      text('in de winkel',left+64,y+18,12,true);
+      text('Afhalen vanaf '+run.start,right-8,y+18,11,true,'right');
+      y += 27;
+      for (const row of run.rows) {
+        const mid = y + rowHeight/2;
+        drawIcon(page,'strik',left+17,mid,22);
+        text(row.name,left+36,mid+4.5,13,true);
+        COLUMNS.forEach(({id},i)=>{
+          const n = row.amounts[id], x = centers[i];
+          if (!n) { text('–',x,mid+4,13,false,'center',grey); return; }
+          const label = n % (piecesPerCrate(id)!/2) === 0 ? shopCrateLabel(id,n)! : loadLabel(id,n);
+          const fontSize = Math.min(11.5, 65 / bold.widthOfTextAtSize(label,1));
+          text(String(n),x-20,mid+4.5,Math.min(13,36/bold.widthOfTextAtSize(String(n),1)),true,'right');
+          page.drawRectangle({x:x-15,y:height-mid-9,width:72,height:18,color:black});
+          text(label,x+21,mid+fontSize*.35,fontSize,true,'center',white);
+        });
+        y += rowHeight;
+        rule(y);
+      }
+      totals('Totaal '+run.arrival,run.total,22);
+      y += 11;
+    }
+    rule(y,true);
+    totals('Alle winkels · stuks',schedule.total,30);
   }
   doc.getPages().forEach((p,i) => {
     page=p;

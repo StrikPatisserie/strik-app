@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import TripQuantity from './TripQuantity';
-import { EXTRA_RUN, handoffLabel, tripLoad, type Handoff, type TripBook, type TripChange, type TripDemand, type TripShop } from './shopTrips';
+import { DAY_RUN, EXTRA_RUN, handoffLabel, tripLoad, type Handoff, type TripBook, type TripChange, type TripDemand, type TripShop } from './shopTrips';
 import styles from './business.module.css';
 
 type Props = {
@@ -25,14 +25,13 @@ function EditTrip({ entry, demand, busy, onSave, onCancel }: {
     e.preventDefault();
     if (!valid) return;
     const data = new FormData(e.currentTarget);
-    onSave({ kind:'edit', id:entry.id, shop:String(data.get('shop')), product, start:extra ? EXTRA_RUN : String(data.get('start')), pieces:Number(pieces) });
+    onSave({ kind:'edit', id:entry.id, shop:String(data.get('shop')), product, start:entry.start, pieces:Number(pieces) });
   }
   return <form className={styles.form} onSubmit={submit}>
     <h3>{extra ? 'Extra levering wijzigen' : 'Registratie wijzigen'}</h3>
     <div className={styles.fields}>
       <label>Winkel<select name="shop" defaultValue={entry.shop} disabled={busy}>{demand.shops.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
       <label>Product<select value={product} onChange={e=>setProduct(e.target.value)} disabled={busy}>{demand.products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-      {!extra && <label>In de winkel om<select name="start" defaultValue={entry.start} disabled={busy}>{demand.windows.map(w=><option key={w.start} value={w.start}>{w.arrival} · afhalen vanaf {w.start}</option>)}</select></label>}
     </div>
     <div><strong>{extra ? 'Extra stuks in deze rit' : 'Aantal stuks'}</strong>
       <TripQuantity label={extra ? 'Extra stuks in deze rit' : 'Aantal stuks wijzigen'} product={product}
@@ -61,7 +60,7 @@ export default function ShopTripHistory({ book, demand, busy, save, shop: filter
     const selected = selection?.id===entry.id ? selection : null;
     return <li key={entry.id} className={styles.tripEntry}>
       <div className={styles.tripSummary}><div>{extra && <b className={styles.runBadge}>Winkelverkoop</b>}<strong>{label}</strong>
-        <small>{!extra && 'Afhalen vanaf '+entry.start+' · '}Ingevoerd {timestamp.format(new Date(entry.at))} door {entry.by}</small>
+        <small>{!extra && entry.start!==DAY_RUN && 'Afhalen vanaf '+entry.start+' · '}Ingevoerd {timestamp.format(new Date(entry.at))} door {entry.by}</small>
         {entry.edited && <small>Gewijzigd {timestamp.format(new Date(entry.edited.at))} door {entry.edited.by}</small>}
       </div>
       {entry.undone ? <button type="button" disabled={busy} onClick={()=>void apply({kind:'restore',id:entry.id,shop:entry.shop,product:entry.product},'Registratie hersteld voor '+shop+'.',book.revision)}>Herstellen</button>

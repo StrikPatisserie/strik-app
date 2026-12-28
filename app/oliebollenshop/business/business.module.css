@@ -52,16 +52,30 @@
   color: inherit; text-decoration: none; font-weight: 700;
 }
 .tabs a[aria-current] { background: #344a3c; color: white; border-color: #344a3c; }
-.tripTable { background: white; border: 1px solid #c3d3bc; border-radius: 12px; overflow-x: auto; }
+.tripTable { container-type: inline-size; margin-top: 16px; background: white; border: 1px solid #c3d3bc; border-radius: 12px; overflow-x: auto; }
 .tripTable table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .tripTable .tableLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .tripTable :is(th,td) { text-align: right; padding: 10px 14px; border-top: 1px solid #dde4d9; }
 .tripTable th:first-child { text-align: left; }
 .tripTable thead { background: #eff3ed; }
-.tripTable td:last-child { background: #f3f6f1; }
-.tripTable tfoot, .tripTable tfoot td:last-child { background: #c3d3bc; font-weight: 700; }
+.tripTable tfoot { background: #c3d3bc; font-weight: 700; }
 .tripTable td strong { font-size: 1.25rem; }
 .tripTable small { display: block; color: #4a604c; white-space: nowrap; }
+.tripTable .runActions { width: 1%; white-space: nowrap; text-align: center; }
+.tripTable .runActions button { font-size: .88rem; padding: 6px 10px; }
+.tripTable .runActions button + button { margin-left: 6px; }
+.page .backToDay { border: 0; background: transparent; padding-left: 0; margin: 4px 0; }
+@container (max-width: 700px) {
+  .tripTable :is(table, thead, tbody, tfoot) { display: block; }
+  .tripTable tr { display: grid; grid-template-columns: 1.35fr 1fr 1fr 1fr; align-items: center; border-top: 1px solid #dde4d9; }
+  .tripTable :is(th,td) { padding: 9px 4px; font-size: clamp(.72rem, 3.3cqw, .95rem); border: none; }
+  .tripTable th:first-child { padding-left: 8px; }
+  .tripTable td strong { font-size: 1.05rem; }
+  .tripTable small { font-size: .7rem; white-space: normal; }
+  .tripTable .runActions { grid-column: 1/-1; width: auto; padding: 0 7px 8px; display: flex; }
+  .tripTable .runActions button { flex: 1; }
+  .tripTable thead .runActions, .tripTable tfoot .runActions { display: none; }
+}
 .runLog { background: white; border: 1px solid #d5dacd; border-radius: 10px; font-size: .86rem; margin-top: 12px; padding: 0 14px; }
 .runLog summary { cursor: pointer; font-weight: 700; padding-block: 11px; }
 .runLog summary:focus-visible { outline: 3px solid #715066; }
@@ -74,14 +88,6 @@
 .tripSummary .buttons { margin: 0; gap: 6px; }
 .page .tripSummary button { min-height: 34px; font-size: .8rem; padding: 4px 9px; }
 .page button.removeTrip { color: #77382d; border-color: #d7b4ab; }
-.sendRun {
-  margin-top: 12px; border: 1px solid #c3d3bc; border-radius: 12px; padding: 14px; background: white;
-  display: flex; gap: 12px 20px; align-items: flex-start; flex-wrap: wrap; font-size: .9rem;
-}
-.sendRun > label { flex: 1 1 135px; }
-.sendRun > div { flex: 2 1 245px; min-width: 0; }
-.sendRun > .primary { flex: 1 1 auto; margin-top: 1.65rem; }
-.sendRun > div > strong { display: block; margin-bottom: 4px; }
 .pieceField { min-width: 0; }
 .pieceControls { display: flex; gap: 6px; align-items: center; }
 .pieceControls input { flex: 1 1 76px; min-width: 0; font-size: 1.1rem; text-align: center; font-weight: 750; padding: 6px 2px; appearance: textfield; }
@@ -89,10 +95,7 @@
 .pieceControls button { flex: 0 0 auto; padding: 6px 10px; font-size: .88rem; background: #eff3ed; color: #344a3c; }
 .pieceField output { display: block; margin-top: 3px; font-size: .81rem; color: #4a604c; font-weight: 600; }
 @media (max-width: 760px) {
-  .sendRun > .primary { margin-top: 0; }
-  .sendRun { padding: 12px; }
   .pieceControls button { padding-inline: 7px; }
-  .tripTable :is(th,td) { padding: 8px 5px; font-size: .86rem; }
 }
 
 .runDates a span:last-child { display: none; }
@@ -102,14 +105,11 @@
   .runDates a span:first-child { display: none; }
   .runDates a span:last-child { display: inline; }
 }
-.runModes, .runShops { display: grid; gap: 6px; }
-.runModes { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 430px; margin: 15px 0; }
-.runShops { grid-template-columns: repeat(4, minmax(0,1fr)); margin-bottom: 16px; }
-.runShops button, .runModes button { padding: 8px; }
-.runShops button[aria-pressed=true], .runModes button[aria-pressed=true] {
+.runShops { display: grid; gap: 6px; grid-template-columns: repeat(4, minmax(0,1fr)); margin-bottom: 16px; }
+.runShops button { padding: 8px; }
+.runShops button[aria-pressed=true] {
   background: #344a3c; color: white; border-color: #344a3c;
 }
-.page .addRun { margin-left: 10px; padding: 5px 10px; color: #344a3c; font-size: .86rem; background: #eff3ed; }
 .extraCard { container-type: inline-size; }
 .extraForm {
   background: #fff; border: 1px solid #c3d3bc; border-radius: 12px;
@@ -152,7 +152,4 @@
 @container (max-width: 460px) {
   .runShops { grid-template-columns: 1fr 1fr; }
   .extraFooter .primary { width: 100%; }
-}
-@media (max-width: 900px) {
-  .page .addRun { display: block; margin: 4px 0 0; }
 }

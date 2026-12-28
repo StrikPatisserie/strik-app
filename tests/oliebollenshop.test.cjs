@@ -1306,3 +1306,34 @@ test('extras are available for retail even before customer orders go out, withou
   apply({kind:'restore',shop,product,id});
   check(0,105,85,45);
 });
+
+test('daily handoffs cover multiple windows once while extra and older registrations retain their meaning',()=>{
+  const t=loader('app/oliebollenshop/business/shopTrips.ts');
+  const date='2026-12-29',shop='lent',states=m.SHOPS.map(s=>m.emptyStore(2026,s.id));
+  const s=states.find(s=>s.store===shop);
+  s.extraByDate={[date]:{rozijnen:165,appelbeignet:45}};
+  for (const [slot,quantity] of [['10-12',11],['after12',22]]) s.orders.push({slot,pickupDate:date,status:'open',lines:[{productId:'rozijnen',quantity}]});
+  let book=t.emptyTripBook();
+  const demand=()=>t.tripDemand(states,config().products,date,book);
+  const day=(id='rozijnen')=>t.tripDay(demand().shops.find(r=>r.id===shop),id,book);
+  const apply=c=>book=t.applyTripChange(book,demand(),{shop,...c},'Test',at);
+  const line=(product,loose)=>({product,loose,full:0,id:randomUUID()});
+  const a=line('rozijnen',120),b=line('appelbeignet',45);
+  apply({kind:'dispatch',id:randomUUID(),product:'rozijnen',start:'10:00',pieces:60});
+  apply({kind:'extra',lines:[line('rozijnen',60)]});
+  assert.equal(day().remaining,150);
+  const saved=apply({kind:'day',lines:[a,b]});
+  assert.equal(apply({kind:'day',lines:[a,b]}),saved);
+  assert.throws(()=>apply({kind:'extra',lines:[a,b]}));
+  assert.deepEqual(Array.from(demand().windows,w=>w.arrival),['09:00','11:00']);
+  assert.deepEqual({...day()},{total:270,planned:210,remaining:30,sent:240,retail:207,extra:60});
+  assert.equal(day('appelbeignet').remaining,0);
+  const cmd={id:a.id,product:a.product};
+  apply({...cmd,kind:'edit',start:t.DAY_RUN,pieces:150});
+  assert.equal(day().remaining,0);
+  assert.equal(day().retail,237);
+  apply({...cmd,kind:'undo'});
+  assert.equal(day().remaining,150);
+  apply({...cmd,kind:'restore'});
+  assert.equal(day().sent,270);
+});

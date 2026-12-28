@@ -1,5 +1,6 @@
 import type { Round } from './business/rounds';
 import type { LogisticsOrders } from './business/bon';
+import type { ShopSchedule } from './business/shopSchedule';
 import { localDate, pickupDateLabel, pickupDates, type Product, type StoreState } from './model';
 import { COLUMNS, crateRowLabel, crateOverview, stockLabel, totalCrates, type CrateRow } from './crateOverview';
 
@@ -11,7 +12,23 @@ export function eveningPickupDate(now: Date) {
   return pickupDates(2026).includes(tomorrow) ? tomorrow : null;
 }
 
-export function eveningMail(states: StoreState[], products: Product[], date: string, capturedAt: Date, rounds: Round[] = [], test = false, logistics?: LogisticsOrders) {
+function scheduleHtml(schedule: ShopSchedule, escape: (text: string) => string) {
+  const cell = 'padding:6px 3px;border-bottom:1px solid #c3d3bc';
+  return `<h3 style="margin:22px 0 4px">Winkelritten per aankomsttijd</h3>
+    <p style="font-size:14px;margin:0 0 8px">Verdeling van de winkeltotalen hierboven, in stuks.</p>
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;font:14px Arial,sans-serif">
+      <thead><tr><th width="34%" align="left">Winkel</th>${COLUMNS.map(p=>`<th width="22%">${p.title}</th>`).join('')}</tr></thead>
+      <tbody>${schedule.runs.map(run=>`
+        <tr><th align="left" colspan="4" style="padding:8px 4px;background-color:#c3d3bc;font-size:16px">${run.arrival} in de winkel · afhalen vanaf ${run.start}</th></tr>
+        ${run.rows.map(row=>`<tr><th align="left" scope="row" style="${cell}">${escape(row.name)}</th>${COLUMNS.map(p=>
+          `<td align="center" style="${cell}">${row.amounts[p.id] || '–'}</td>`).join('')}</tr>`).join('')}
+        <tr><th align="left" style="${cell}">Totaal ${run.arrival}</th>${COLUMNS.map(p=>
+          `<td align="center" style="${cell}"><strong>${run.total[p.id] || '–'}</strong></td>`).join('')}</tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+export function eveningMail(states: StoreState[], products: Product[], date: string, capturedAt: Date, rounds: Round[] = [], test = false, logistics?: LogisticsOrders, schedule?: ShopSchedule) {
   const { rows, total } = crateOverview(states, products, date, rounds, logistics?.bonOrders);
   const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const dateLabel = pickupDateLabel(date);
@@ -45,13 +62,14 @@ export function eveningMail(states: StoreState[], products: Product[], date: str
       <h2 style="margin:0 0 12px;font-size:23px">Oliebollen voor ${dateLabel}</h2>
       <p>Hoi allemaal,</p>
       ${logistics?.checks.map(message => '<p><strong>Controleer · ' + escape(message) + '</strong></p>').join('') ?? ''}
-      <p><strong>Print beide pdf’s enkelzijdig.</strong> Bewaar de krattenlijst als totaaloverzicht. Leg bij de kratten van elke winkel of zakelijke klant het eigen verdeelvel.</p>
+      <p><strong>Print beide pdf’s enkelzijdig.</strong> Bewaar de krattenlijst als totaaloverzicht.${schedule?.runs.length ? ' Op de laatste pagina staan de winkelritten per aankomsttijd.' : ''} Leg bij de kratten van elke winkel of zakelijke klant het eigen verdeelvel.</p>
       <p>In totaal gaan er <strong>${total.amounts.rozijnen} oliebollen met rozijnen, ${total.amounts.naturel} zonder rozijnen en ${total.amounts.appelbeignet} appelbeignets</strong> mee.</p>
       <table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;table-layout:fixed;font-family:Arial,sans-serif">
         <thead><tr><th width="34%" align="left">Bestemming</th>${COLUMNS.map(p => `<th width="22%" align="center" style="font-size:15px;padding:8px 0">${p.title}</th>`).join('')}</tr></thead>
         <tbody>${rows.map(render).join('')}${render(total)}</tbody>
       </table>
       <p style="${small}">Per krat passen er 60 oliebollen of 90 appelbeignets.</p>
+      ${schedule?.runs.length ? scheduleHtml(schedule,escape) : ''}
       <p style="${small}">Stand van ${pickupDateLabel(localDate(capturedAt))} om ${clock} uur</p>
     </div></body></html>`,
   };

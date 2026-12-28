@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { ProductionStoreError } from '../productie/documents.server';
 import { readOperational, saveOperational } from '../productie/operationalStore.server';
 import { bookKey, emptyBook } from './business/rounds';
+import { emptyTripBook, tripBookKey } from './business/shopTrips';
+import { shopSchedule } from './business/shopSchedule';
 import { pickupDates, ShopError } from './model';
 import { eveningMail, eveningPickupDate } from './eveningSummary';
 import { packingOrders } from './logistics.server';
@@ -30,12 +32,16 @@ export function sendEveningTest(date: string, requestId: string, now = new Date(
 async function sendSummary(date: string, now: Date, key: string, test: boolean) {
   return deliverSnapshot(key, 'info@strik-patisserie.nl', 'INTERNAL_CONFIRMATION', async () => {
     const year = Number(date.slice(0, 4));
-    const [states, config, business] = await Promise.all([readStoreSnapshot(year), readConfig(year), readOperational(bookKey(year), emptyBook())]);
+    const [states, config, business, trips] = await Promise.all([
+      readStoreSnapshot(year), readConfig(year), readOperational(bookKey(year), emptyBook()),
+      readOperational(tripBookKey(year,date), emptyTripBook()),
+    ]);
+    const schedule = shopSchedule(states, config.products, date, trips);
     const orders = await packingOrders(date, states, business.rounds);
     const args = [states, config.products, date, orders.rounds, now, test, orders] as const;
-    const [overview, sheets] = await Promise.all([createCratePdf(...args), createDistributionPdf(...args)]);
+    const [overview, sheets] = await Promise.all([createCratePdf(...args, schedule), createDistributionPdf(...args)]);
     return {
-      ...eveningMail(states, config.products, date, now, orders.rounds, test, orders),
+      ...eveningMail(states, config.products, date, now, orders.rounds, test, orders, schedule),
       oliebollenPdf: overview.toString('base64'), verdeelvellenPdf: sheets.toString('base64'),
     };
   });
