@@ -151,12 +151,15 @@ export default function LoginPanel({
           <input type="hidden" name="next" value={next} />
           <label className="block">
             <span className={fieldLabelClassName}>
-              E-mail
+              E-mailadres of inlognaam
             </span>
             <input
               name="email"
-              type="email"
-              autoComplete="email"
+              type="text"
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               required
               className={fieldClassName}
             />

@@ -25,6 +25,7 @@ import {
 } from "../../lib/supabase/types";
 import {
   getDepartmentAccount,
+  getIjsIpadAccount,
   isDepartmentAccount,
   isWinkelIpadAccount,
   isFullAccessRole,
@@ -149,6 +150,7 @@ function PermissionGrid({
 }
 
 function UserFields({ profile }: Readonly<{ profile?: UserProfile }>) {
+  const ijs = getIjsIpadAccount(profile?.email);
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -159,7 +161,10 @@ function UserFields({ profile }: Readonly<{ profile?: UserProfile }>) {
             className={inputClass}
           />
         </Field>
-        <Field label="E-mail">
+        {ijs ? <Field label="Inlognaam">
+          <input type="hidden" name="email" value={ijs.email} />
+          <input readOnly value={ijs.login} className={inputClass} />
+        </Field> : <Field label="E-mail">
           <input
             name="email"
             type="email"
@@ -167,7 +172,7 @@ function UserFields({ profile }: Readonly<{ profile?: UserProfile }>) {
             required
             className={inputClass}
           />
-        </Field>
+        </Field>}
         <Field label="Basisrol">
           <RoleSelect defaultValue={profile?.role} />
         </Field>
@@ -497,7 +502,7 @@ function EditUserModal({
               {activePending ? "Wijzigen..." : activeState.ok ? "Status gewijzigd" : profile.active ? "Gebruiker deactiveren" : "Toegang activeren"}
             </button>
         </form>
-        <div className="flex flex-wrap gap-2 border-t border-[#eee8df] pt-3">
+        {!getIjsIpadAccount(profile.email) && <div className="flex flex-wrap gap-2 border-t border-[#eee8df] pt-3">
           <form action={resetFormAction}>
             <input type="hidden" name="email" value={profile.email} />
             <button
@@ -508,7 +513,7 @@ function EditUserModal({
               {resetPending ? "Versturen..." : "Reset wachtwoord"}
             </button>
           </form>
-        </div>
+        </div>}
         <div className="border-t border-[#eee8df] pt-4">
           {!deleteOpen ? (
             <button type="button" onClick={() => setDeleteOpen(true)} className="text-sm font-black text-[#a6332a] underline underline-offset-2">
@@ -590,6 +595,7 @@ function UserListRow({
   onOpen,
 }: Readonly<{ profile: UserProfile; onOpen: () => void }>) {
   const storeLabel = getStoreLabel(profile.store);
+  const login = getIjsIpadAccount(profile.email)?.login || profile.email;
   const winkelIpad = isWinkelIpadAccount(profile);
   const departmentAccount = getDepartmentAccount(profile);
   const accountLabel = winkelIpad
@@ -615,7 +621,7 @@ function UserListRow({
           <span className="truncate">{getProfileDisplayName(profile)}</span>
         </button>
       </td>
-      <td className="max-w-0 truncate px-2 py-1 text-xs text-[#6f665c]" title={profile.email}>{profile.email}</td>
+      <td className="max-w-0 truncate px-2 py-1 text-xs text-[#6f665c]" title={login}>{login}</td>
       <td className="max-w-0 px-2 py-1 text-xs text-[#6f665c]" title={accountLabel || getRoleLabel(profile.role)}>
         <span className="flex items-center gap-1.5">
           <span className="truncate">{departmentAccount?.label || getRoleLabel(profile.role)}</span>
@@ -740,7 +746,7 @@ export default function UsersAdminClient({
             <thead className="sticky top-0 z-10 bg-[#f4f0ea] text-[0.65rem] font-black uppercase tracking-wide text-[#6f665c]">
               <tr className="h-7 border-b border-[#ded8cf]">
                 <th scope="col" className="px-2">Naam</th>
-                <th scope="col" className="px-2">E-mail</th>
+                <th scope="col" className="px-2">E-mail of inlognaam</th>
                 <th scope="col" className="px-2">Rol</th>
                 <th scope="col" className="px-2">Winkel</th>
                 <th scope="col" className="px-2">Status</th>

@@ -1,5 +1,7 @@
 import DepartmentHub from "../DepartmentHub";
 import { strikIcons } from "../StrikUI";
+import { getCurrentProfile } from "../lib/auth/session";
+import OliebollenAfhalenLink from "../winkel/OliebollenAfhalenLink";
 
 const ijsLinks = [
   {
@@ -32,7 +34,8 @@ const ijsLinks = [
   },
 ];
 
-export default function IJsPage() {
+export default async function IJsPage() {
+  const profile = await getCurrentProfile();
   return (
     <DepartmentHub
       eyebrow="Strik ijssalons"
@@ -40,6 +43,7 @@ export default function IJsPage() {
       description="Bestellen, openen, afsluiten en alle praktische informatie."
       icon={strikIcons.ijs}
       items={ijsLinks}
+      overview={<OliebollenAfhalenLink profile={profile} />}
       tone="coral"
     />
   );

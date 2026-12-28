@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "./lib/supabase/client";
+import { getIjsIpadAccount } from "./lib/auth/access";
 import type { UserProfile } from "./lib/supabase/types";
 
 function UserIcon() {
@@ -86,7 +87,7 @@ export default function LogoutButton({
             <p className="truncate text-sm font-black">{name}</p>
             {profile?.email && (
               <p className="truncate text-[0.7rem] font-bold text-[#7b7268]">
-                {profile.email}
+                {getIjsIpadAccount(profile.email)?.login || profile.email}
               </p>
             )}
           </div>

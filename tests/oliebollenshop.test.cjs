@@ -319,7 +319,39 @@ test('management menu flag and direct settings/extra-stock requests enforce the 
     assert.equal(writes, permitted ? 2 : 0);
   }
 });
-test('ice iPads use the four shared accounts and the same pickup status as the shop, without exposing other orders', async () => {
+const iceLogins = {lent:'IjsLent',heyendaal:'IjsHey',ziekerstraat:'IjsZiek',daalseweg:'IjsDaal'};
+test('ice aliases use password sign-in, keep the active check and do not change regular e-mail login',async()=>{
+  const attempts = [], redirects = [];
+  let active=true, signedOut=false;
+  const api=loader('app/lib/auth/actions.ts',{
+    'next/cache':{revalidatePath:()=>{}},
+    'next/navigation':{redirect:where=>redirects.push(where)},
+    '../supabase/passwordReset':{}, '../supabase/config':{}, './signupNotification':{},
+    '../supabase/server':{createClient:async()=>({
+      auth:{
+        signInWithPassword:async data=>{attempts.push(data.email);return {error:data.password!=='test-only'};},
+        getClaims:async()=>({data:{claims:{sub:'test'}}}),
+        signOut:async()=>{signedOut=true;},
+      },
+      from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{active}})})})}),
+    })},
+  });
+  const tryLogin=(email,password='test-only')=>api.loginAction({},new Map([['email',email],['password',password]]));
+  for(const name of Object.values(iceLogins)){
+    await tryLogin(' '+name.toUpperCase()+' ');
+    assert.equal(attempts.at(-1),name.toLowerCase()+'@ipad.strik.invalid');
+  }
+  await tryLogin('Test@Example.invalid');
+  assert.equal(attempts.at(-1),'test@example.invalid');
+  assert.match((await tryLogin('IjsAnders')).message,/klopt niet/);
+  assert.equal(attempts.length,5);
+  assert.match((await tryLogin('IjsHey','wrong')).message,/klopt niet/);
+  active=false;
+  assert.match((await tryLogin('IjsDaal')).message,/gedeactiveerd/);
+  assert.equal(signedOut,true);
+  assert.equal(redirects.length,5);
+});
+test('ice iPads use the same pickup status as the shop, without exposing other orders', async () => {
   let now = '2026-12-28T07:30:00Z', profile = null;
   const states = {}, reads = [], writes = [];
   const stubs = {
@@ -341,7 +373,10 @@ test('ice iPads use the four shared accounts and the same pickup status as the s
   const api = loader('app/api/oliebollenshop/afhalen/route.ts',stubs);
   const desk = loader('app/api/oliebollenshop/manage/route.ts',stubs);
   const request = body => new Request('https://app.test/api/oliebollenshop/afhalen', {method:'POST',body:JSON.stringify(body)});
-  for (const invalid of [null,{active:true,email:'ijs@example.invalid',role:'ijs'},{active:false,email:'strikpatisserielent@gmail.com',role:'winkel'}]) {
+  for (const invalid of [null,{active:true,email:'ijs@example.invalid',role:'ijs',store:'lent'},{active:false,email:'strikpatisserielent@gmail.com',role:'winkel'},
+    {active:true,email:auth.resolveLoginEmail('IjsLent'),role:'ijs',store:'heyendaal'},
+    {active:false,email:auth.resolveLoginEmail('IjsLent'),role:'ijs',store:'lent'},
+    {active:true,email:auth.resolveLoginEmail('IjsLent'),role:'medewerker',store:'lent'}]) {
     profile = invalid;
     assert.equal((await api.GET()).status,403);
     assert.equal((await api.POST(request({}))).status,403);
@@ -349,7 +384,17 @@ test('ice iPads use the four shared accounts and the same pickup status as the s
   assert.equal(reads.length,0);
   for (const {id:store} of m.SHOPS) {
     const account = store === 'heyendaal' ? 'heyendaalseweg' : store;
-    profile = {active:true,id:store,email:'strikpatisserie'+account+'@gmail.com',role:'winkel',store,permissions:{}};
+    const shopLogin = {active:true,id:store,email:'strikpatisserie'+account+'@gmail.com',role:'winkel',store,permissions:{}};
+    const ice = {active:true,id:'ijs-'+store,email:auth.resolveLoginEmail(iceLogins[store]),role:'ijs',store,permissions:{}};
+    profile = ice;
+    assert.equal(auth.getPickupIpadStoreId(ice),store);
+    assert.equal(auth.canAccessPath(ice,'/ijs'),true);
+    assert.equal(auth.canAccessPath(ice,'/winkel/oliebollen/afhalen'),true);
+    for (const path of ['/winkel','/winkel/oliebollen','/winkel/oliebollen/bestellen','/feestdagen/oud-en-nieuw/b2b']) {
+      assert.equal(auth.canAccessPath(ice,path),false);
+    }
+    assert.equal((await desk.GET(new Request('https://app.test/api/oliebollenshop/manage?year=2026'))).status,403);
+    assert.equal((await desk.POST(request({}))).status,403);
     let state = m.emptyStore(2026,store);
     for (const [name,day,source] of [['Web',28,'online'],['Kassa',28,'winkel'],['Morgen',29,'online'],['Vervallen',28,'online'],['Verplaatst',28,'winkel']]) {
       state = m.addOrder(state,input({name,pickupDate:'2026-12-'+day}),config(),{id:randomUUID(),fingerprint:'private',mailId:randomUUID(),source,at:now,actor:'staff'});
@@ -371,12 +416,16 @@ test('ice iPads use the four shared accounts and the same pickup status as the s
     assert.equal((await api.POST(request({...body,command:{...command,orderId:moved.id}}))).status,409);
     assert.equal((await api.POST(request(body))).status,200);
     assert.equal((await api.POST(request(body))).status,200);
+    profile = shopLogin;
+    assert.equal((await (await api.GET()).json()).states[0].orders[0].status,'collected');
     const shop = await (await desk.GET(new Request('https://app.test/api/oliebollenshop/manage?year=2026'))).json();
     assert.equal(shop.states[0].orders[0].status,'collected');
     assert.equal((await desk.POST(request({...body,id:randomUUID()}))).status,409);
     assert.equal((await api.POST(request({...body,id:randomUUID()}))).status,409);
     const undo = {...body,id:randomUUID(),command:{...command,kind:'reopen',orderRevision:2}};
     assert.equal((await api.POST(request(undo))).status,200);
+    profile = ice;
+    assert.equal((await (await api.GET()).json()).states[0].orders[0].status,'open');
     assert.equal(states[store].orders[0].status,'open');
     assert.equal(writes.filter(s=>s===store).length,2);
   }

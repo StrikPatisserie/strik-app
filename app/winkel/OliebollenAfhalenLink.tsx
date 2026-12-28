@@ -1,10 +1,10 @@
 import Link from 'next/link';
-import { getWinkelIpadStoreId } from '../lib/auth/access';
+import { getPickupIpadStoreId } from '../lib/auth/access';
 import type { UserProfile } from '../lib/supabase/types';
 import { localDate, pickupDates, SHOPS } from '../oliebollenshop/model';
 
 export default function OliebollenAfhalenLink({ profile, home = false }: { profile: UserProfile | null; home?: boolean }) {
-  const shop = SHOPS.find(s => s.id === getWinkelIpadStoreId(profile));
+  const shop = SHOPS.find(s => s.id === getPickupIpadStoreId(profile));
   const today = localDate();
   if (!profile?.active || !shop || !pickupDates(Number(today.slice(0, 4))).includes(today)) return null;
   return <Link href={home ? '/winkel/oliebollen/afhalen?van=start' : '/winkel/oliebollen/afhalen'}

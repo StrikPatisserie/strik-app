@@ -30,6 +30,29 @@ export const LOGISTICS_PERMISSION_OPTIONS = [
 ];
 
 const FULL_ACCESS_ROLES = new Set(["admin", "manager", "management"]);
+// Supabase password accounts still need an internal identifier. No mailbox
+// exists on this reserved domain. Keep the four aliases separate from winkel rights.
+const IJS_IPADS = [
+  { login: "IjsLent", store: "lent" },
+  { login: "IjsHey", store: "heyendaal" },
+  { login: "IjsZiek", store: "ziekerstraat" },
+  { login: "IjsDaal", store: "daalseweg" },
+] as const;
+const ijsAccounts = IJS_IPADS.map(account => ({
+  ...account, email: account.login.toLowerCase() + "@ipad.strik.invalid",
+}));
+
+export function getIjsIpadAccount(email?: string | null) {
+  const identifier = email?.trim().toLowerCase();
+  return ijsAccounts.find(account => account.email === identifier);
+}
+
+export function resolveLoginEmail(input: string) {
+  const name = input.trim().toLowerCase();
+  if (name.includes("@")) return name;
+  return ijsAccounts.find(account => account.login.toLowerCase() === name)?.email || "";
+}
+
 const WINKEL_IPAD_STORES: Record<string, (typeof WINKEL_STORE_IDS)[number]> = {
   "strikpatisseriedaalseweg@gmail.com": "daalseweg",
   "strikpatisserieheyendaalseweg@gmail.com": "heyendaal",
@@ -175,6 +198,13 @@ export function isWinkelIpadAccount(
 
 export function getWinkelIpadStoreId(profile: UserProfile | null | undefined) {
   return WINKEL_IPAD_STORES[String(profile?.email || "").trim().toLowerCase()] || "";
+}
+
+export function getPickupIpadStoreId(profile: UserProfile | null | undefined) {
+  if (!profile?.active) return "";
+  const ijs = getIjsIpadAccount(profile.email);
+  if (!ijs) return getWinkelIpadStoreId(profile);
+  return profile.role === "ijs" && profile.store === ijs.store ? ijs.store : "";
 }
 
 export function canReceiveZiekerstraatWeddingAlerts(profile: UserProfile | null | undefined) {
@@ -508,6 +538,7 @@ export function canAccessPath(
 
   if (pathname === "/feestdagen/oud-en-nieuw/b2b" || pathname.startsWith("/feestdagen/oud-en-nieuw/b2b/")) return canAccessOliebollenB2B(profile);
   if (pathname === "/feestdagen") return true;
+  if (pathname === "/winkel/oliebollen/afhalen" && getPickupIpadStoreId(profile)) return true;
   if (pathname === "/winkel/oliebollen" || pathname.startsWith("/winkel/oliebollen/")) return hasFullAccess(profile) || canAccessLogistiek(profile) || canManageProduction(profile) || getAllowedWinkelStoreIds(profile).length > 0;
   if (/^\/(?:feestdagen\/bedrijven|kerst\/b2b)(?:\/|$)/.test(pathname)) return canAccessHolidayOrders(profile);
   if (/^\/(?:feestdagen\/nieuwsbrief|kerst\/mailing)(?:\/|$)/.test(pathname)) return canAccessHolidayNewsletter(profile);

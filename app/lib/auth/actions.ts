@@ -9,7 +9,7 @@ import {
   getPasswordResetErrorMessage,
   sendPasswordResetEmail,
 } from "../supabase/passwordReset";
-import { getDefaultPathForRole, getSignupDepartment, WINKEL_STORE_IDS } from "./access";
+import { getDefaultPathForRole, getIjsIpadAccount, getSignupDepartment, resolveLoginEmail, WINKEL_STORE_IDS } from "./access";
 import { notifyNewSignup } from "./signupNotification";
 
 export type AuthActionState = {
@@ -72,14 +72,16 @@ export async function loginAction(
   _state: AuthActionState,
   formData: FormData
 ): Promise<AuthActionState> {
-  const email = cleanEmail(formData.get("email"));
+  const login = cleanText(formData.get("email"));
+  const email = resolveLoginEmail(login);
   const password = cleanText(formData.get("password"));
   const remember = formData.get("remember") === "on";
   const next = getRedirectTarget(formData.get("next"));
 
-  if (!email || !password) {
-    return { message: "Vul je e-mail en wachtwoord in." };
+  if (!login || !password) {
+    return { message: "Vul je e-mailadres of inlognaam en je wachtwoord in." };
   }
+  if (!email) return { message: "Deze login klopt niet." };
 
   try {
     const supabase = await createClient({ remember });
@@ -126,6 +128,9 @@ export async function requestPasswordResetAction(
 ): Promise<AuthActionState> {
   const email = cleanEmail(formData.get("email"));
 
+  if (getIjsIpadAccount(resolveLoginEmail(email))) {
+    return { message: "Vraag de beheerder om hulp met het wachtwoord van de ijs-iPad." };
+  }
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { message: "Vul een geldig e-mailadres in." };
   }
@@ -165,6 +170,9 @@ export async function signupAction(
 
   if (!fullName || !email || !password || !department) {
     return { message: "Vul je naam, e-mail, wachtwoord en afdeling in." };
+  }
+  if (!email.includes("@") || email.endsWith("@ipad.strik.invalid")) {
+    return { message: "Gebruik je eigen e-mailadres voor een nieuwe aanvraag." };
   }
 
   if (department.id === "winkel" && !WINKEL_STORE_IDS.includes(requestedStore as (typeof WINKEL_STORE_IDS)[number])) {

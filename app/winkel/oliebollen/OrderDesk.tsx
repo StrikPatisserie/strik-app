@@ -33,7 +33,7 @@ function Modal({ title, children, onClose, closeDisabled = false }: { title: str
   }, []);
   return <dialog ref={ref} className={styles.dialog} onCancel={e => { e.preventDefault(); if (!closeDisabled) onClose(); }} aria-label={title}><header><h2>{title}</h2><button type="button" disabled={closeDisabled} onClick={onClose} aria-label="Sluiten">×</button></header>{children}</dialog>;
 }
-export default function OrderDesk({ year, pickupOnly, fromHoliday = false, initialDate = '', previewOnly = false, previewStore, initialStore = '', startNewOrder = false, initialEntryStore = '' }: { year: number; pickupOnly?: 'start' | 'winkel'; fromHoliday?: boolean; initialDate?: string; previewOnly?: boolean; previewStore?: string; initialStore?: string; startNewOrder?: boolean; initialEntryStore?: string }) {
+export default function OrderDesk({ year, pickupOnly, fromHoliday = false, initialDate = '', previewOnly = false, previewStore, initialStore = '', startNewOrder = false, initialEntryStore = '' }: { year: number; pickupOnly?: 'start' | 'winkel' | 'ijs'; fromHoliday?: boolean; initialDate?: string; previewOnly?: boolean; previewStore?: string; initialStore?: string; startNewOrder?: boolean; initialEntryStore?: string }) {
   const [data, setData] = useState<Data | null>(() => previewOnly ? demoData(year, previewStore) : null);
   const demo = previewOnly;
   const dates = pickupDates(year);
@@ -138,6 +138,8 @@ export default function OrderDesk({ year, pickupOnly, fromHoliday = false, initi
   }
   const back = pickupOnly === 'start'
     ? <Link href="/" className={styles.back}>← Start</Link>
+    : pickupOnly === 'ijs'
+    ? <Link href="/ijs" className={styles.back}>← IJssalons</Link>
     : fromHoliday
     ? <Link href={`/feestdagen/oud-en-nieuw?jaar=${year}`} className={styles.back}>← Oud &amp; Nieuw</Link>
     : <Link href="/winkel" className={styles.back}>← Winkel</Link>;

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { StrikPageHeader, StrikShell, strikIcons } from "../StrikUI";
 import { requireCurrentProfile } from "../lib/auth/session";
+import { getIjsIpadAccount } from "../lib/auth/access";
 import { USER_ROLES, USER_STORES } from "../lib/supabase/types";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +33,7 @@ function ProfileField({
 
 export default async function ProfilePage() {
   const profile = await requireCurrentProfile();
+  const ijs = getIjsIpadAccount(profile.email);
   const initials = (profile.full_name || profile.email || "S")
     .split(/\s+/)
     .filter(Boolean)
@@ -61,7 +63,7 @@ export default async function ProfilePage() {
               {profile.full_name || "Geen naam ingesteld"}
             </h2>
             <p className="truncate text-sm font-bold text-[#7b7268]">
-              {profile.email}
+              {ijs ? "Inlognaam · " + ijs.login : profile.email}
             </p>
           </div>
         </div>
@@ -84,12 +86,12 @@ export default async function ProfilePage() {
         </div>
 
         <div className="mt-4 flex flex-wrap gap-2">
-          <Link
+          {!ijs && <Link
             href="/reset-password"
             className="rounded-md bg-[#f4f0ea] px-3 py-2 text-sm font-black text-[#1a1815] transition hover:bg-[#ebe5dc]"
           >
             Wachtwoord resetten
-          </Link>
+          </Link>}
           <Link
             href="/"
             className="rounded-md bg-[#1f4f35] px-3 py-2 text-sm font-black text-white transition hover:bg-[#173f2a]"

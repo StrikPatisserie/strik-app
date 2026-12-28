@@ -1,4 +1,4 @@
-import { canAccessPath, getWinkelIpadStoreId } from '../../../lib/auth/access';
+import { canAccessPath, getPickupIpadStoreId } from '../../../lib/auth/access';
 import { getCurrentProfile } from '../../../lib/auth/session';
 import { applyCommand, emptyConfig, emptyStore, localDate, pickupDateOf, pickupDates, ShopError, type Order } from '../../../oliebollenshop/model';
 import { errorResponse, json, mutateStore, readStore, requestBody } from '../../../oliebollenshop/server';
@@ -7,9 +7,9 @@ export const dynamic = 'force-dynamic';
 
 async function pickupContext() {
   const profile = await getCurrentProfile();
-  const store = getWinkelIpadStoreId(profile);
+  const store = getPickupIpadStoreId(profile);
   if (!profile?.active || !store || !canAccessPath(profile, '/winkel/oliebollen/afhalen')) {
-    throw new ShopError('Log in met het vaste winkelaccount.', 403);
+    throw new ShopError('Log in met het vaste account van de winkel of ijssalon.', 403);
   }
   const date = localDate();
   const year = Number(date.slice(0, 4));

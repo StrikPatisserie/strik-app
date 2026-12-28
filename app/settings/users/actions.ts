@@ -10,7 +10,7 @@ import {
 import { requireAdminProfile } from "../../lib/auth/session";
 import { permissionGroups } from "./permissionGroups";
 import { USER_ROLES } from "../../lib/supabase/types";
-import { isFullAccessRole } from "../../lib/auth/access";
+import { getIjsIpadAccount, isFullAccessRole } from "../../lib/auth/access";
 import type { UserPermissions } from "../../lib/supabase/types";
 
 export type UserAdminActionState = {
@@ -339,6 +339,7 @@ export async function sendUserPasswordResetAction(
     return { message: "E-mail is verplicht." };
   }
 
+  if (getIjsIpadAccount(email)) return { message: "Een ijs-iPad heeft geen mailbox voor een resetlink." };
   const { error } = await sendPasswordResetEmail(email, getInviteRedirectUrl());
 
   if (error) return { message: error.message };
