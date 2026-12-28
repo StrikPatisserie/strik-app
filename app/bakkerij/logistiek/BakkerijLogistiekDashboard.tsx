@@ -9479,7 +9479,12 @@ function buildReceiptSummaries(
   importedBatch: LogisticsBatch | null
 ): ReceiptSummary[] {
   if (importedBatch?.receipts.length) {
-    return importedBatch.receipts.map(normalizeImportedReceipt);
+    // The bakery withdrew this provisional Gennep bon. Its numbers belong
+    // to the previous day. Keep the archived batch and later final bons intact.
+    const withdrawn = importedBatch.date === "2026-12-29" && importedBatch.status === "prognose";
+    return importedBatch.receipts.filter(b => !(withdrawn && b.receiptNumber === "105" &&
+      /^Albert Heijn Gennep$/i.test(b.customer.trim()) && /oliebol/i.test(b.originalNotes || b.customerNote || "")))
+      .map(normalizeImportedReceipt);
   }
 
   const sharedReceipts: ReceiptSeed[] = [

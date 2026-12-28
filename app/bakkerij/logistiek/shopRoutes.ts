@@ -78,19 +78,21 @@ export function gennepRoute(date: string, receipts: LogisticsReceipt[], definiti
   if (!isGennepRouteDay(date)) return null;
   const candidates = receipts.filter(bon => /^(?:ah|albert\s*heijn)\s*gennep(?:\s+b\.?v\.?)?$/i.test(bon.customer.trim())
     && bon.fulfillment === "bezorgen" && !bon.tags.some(t => ["winkel","intern","afhalen"].includes(t)));
-  const bon = candidates.find(b => b.oliebollenLoad && !/· ronde (?:[2-9]|\d{2})\b/.test(b.oliebollenLoad))
+  const bon = candidates.find(b => b.oliebollenRound === 1)
+    ?? candidates.find(b => b.oliebollenLoad && !b.oliebollenRound)
     ?? candidates.find(b => !b.oliebollenLoad && (b.lines.some(line => /oliebol|appel\s*beignet/i.test(line.description)
       || /^(?:9040[0125]|90900[234]|909201)$/.test(String(line.catalogArticleNumber || line.articleNumber)))
       || /oliebol|appel\s*beignet/i.test([b.originalNotes, b.customerNote].join(" "))));
   const address = (bon?.alternativeAddress || bon?.deliveryAddress || bon?.address || "Wilhelminaplein 4, 6591 GX Gennep")
     .replace(/\bWilheminaplein\b/i, "Wilhelminaplein");
-  const load = definitive && bon?.oliebollenLoad;
-  const time = definitive && bon?.time && /\d{1,2}:\d{2}/.test(bon.time) ? bon.time : "";
+  const planned = definitive || bon?.oliebollenRound === 1;
+  const load = planned && bon?.oliebollenLoad;
+  const time = planned && bon?.time && /\d{1,2}:\d{2}/.test(bon.time) ? bon.time : "";
   const stop: LogisticsRouteDraftStop = {
     id: "C-gennep-" + date, sourceId: bon ? "receipt:" + bon.id : "gennep:" + date,
     label: "AH Gennep", learningLabel: "AH Gennep", learningTarget: address,
     learningKind: bon ? "receipt" : "check",
-    detail: [time,address,load || "Oliebollen · Aantallen volgen op de definitieve bon"].filter(Boolean).join(" · "),
+    detail: [time,address,load || "Oliebollen · Aantallen volgen"].filter(Boolean).join(" · "),
     badges: load ? ["oliebollen"] : ["oliebollen","aantallen volgen"],
   };
   return {

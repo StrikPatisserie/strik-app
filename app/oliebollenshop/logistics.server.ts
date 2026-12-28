@@ -3,7 +3,7 @@ import { internalShopName, isInternalShopCustomer, normalizeReceiptDelivery } fr
 import { SHOPS, storeForDate, type StoreState } from './model';
 import { bonLoad, customerKey, sameAmounts, sameLoad, type BonOrder } from './business/bon';
 import {
-  PRODUCTS, SUPPLIES, ZERO, planned, plannedSupplies, type Round,
+  PRODUCTS, SUPPLIES, ZERO, deliveryAmounts, planned, plannedSupplies, requested, type Round,
 } from './business/rounds';
 
 function pickupCandidates(states: StoreState[], date: string) {
@@ -74,7 +74,7 @@ export async function packingOrders(date: string, states: StoreState[], rounds: 
       // Consume each round at most once, including completed rounds so
       // that a matching receipt cannot put them back on the packing list.
       const index = available.findIndex(r => customerKey(r.company) === customer &&
-        sameLoad({amounts:planned(r),supplies:plannedSupplies(r)},load));
+        sameLoad({amounts:planned(r),requested:requested(r),supplies:plannedSupplies(r)},load));
       if (index >= 0) {
         const [round] = available.splice(index,1);
         if (!round.receipt && packaging) {
@@ -90,7 +90,7 @@ export async function packingOrders(date: string, states: StoreState[], rounds: 
     }
 
     const detail = pickup ? [label,'Afhalen '+(shopName || location || '· locatie controleren')].join(' · ') : label;
-    bonOrders.push({id:'bon:'+number, company, detail, amounts:load.amounts, supplies:load.supplies});
+    bonOrders.push({id:'bon:'+number, company, detail, amounts:pickup ? load.amounts : deliveryAmounts(customer,load.amounts), supplies:load.supplies});
   }
   return { rounds: rounds.map(r => merged.get(r) ?? r), bonOrders, checks, finalImportedAt: batch.importedAt };
 }

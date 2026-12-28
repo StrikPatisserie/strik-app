@@ -284,14 +284,14 @@ test('day start adds customers and shop quantities once in print order and keeps
   const table=oliebollenDayTable(data);
   assert.deepEqual([...table.columns],['MET','ZONDER','BEIGNET']);
   assert.equal(table.rows.length,5);
-  assert.deepEqual([...table.rows[0].quantities],[500,400,400]);
+  assert.deepEqual([...table.rows[0].quantities],[540,420,450]);
   assert.deepEqual([...table.rows[0].extras],['1 doos poedersuikerzakjes']);
   assert.equal(table.rows[0].round,null);
-  assert.deepEqual([...table.totals],[1100,880,760]);
-  assert.equal(table.total,2740);
+  assert.deepEqual([...table.totals],[1140,900,810]);
+  assert.equal(table.total,2850);
   const more=oliebollenDayTable({...data,deliveries:[...deliveries,{...deliveries[0],round:2,id:'second'}]});
   assert.deepEqual(Array.from(more.rows.slice(0,2), r=>r.round),[1,2]);
-  assert.equal(more.total,4040);
+  assert.equal(more.total,4260);
   const onlyShops=oliebollenDayTable({...data,deliveries:[]});
   assert.equal(onlyShops.total,1440);
 });
@@ -730,7 +730,7 @@ test('one packing table with reserved pieces included, shop totals packed togeth
   h.data.set(b.bookKey(2026),b.changeBook(b.emptyBook(),2026,{kind:'confirmed',rows},'Test',date));
   await h.api.sendEveningSummary(new Date('2026-12-27T20:00:00Z'));
   const html=h.calls[0].html, table=readTable(html);
-  assert.deepEqual(table[1],['AH Gennep Ronde 1 · vóór 09:00','500 9 kratten','400 7 kratten','400 5 kratten']);
+  assert.deepEqual(table[1],['AH Gennep Ronde 1 · vóór 09:00','540 9 kratten','420 7 kratten','450 5 kratten']);
   assert.match(table[2][0],/2 dozen oliebolzakken · 1 zak losse poedersuiker · 3 dozen poedersuikerzakjes/);
   assert.equal(html.match(/bgcolor="#000000"[^>]*background-color:#000000;color:#ffffff/g)?.length,2);
   assert.equal(html.match(/>!<\/span> OOK MEEGEVEN/g)?.length,2);
@@ -738,9 +738,9 @@ test('one packing table with reserved pieces included, shop totals packed togeth
   assert.match(table[4][0],/1 doos oliebolzakken/);
   assert.deepEqual(table.at(-4),['Lent','60 1 krat','60 1 krat','90 1 krat']);
   assert.deepEqual(table.at(-2),['Losse verkoop','54 st.','55 st.','86 st.']);
-  assert.deepEqual(table.at(-1),['Dagtotaal 24 kratten','560 10 kratten','460 8 kratten','490 6 kratten']);
+  assert.deepEqual(table.at(-1),['Dagtotaal 24 kratten','600 10 kratten','480 8 kratten','540 6 kratten']);
   assert.doesNotMatch(html,/Vooruitblik|<input|background:/);
-  assert.match(html,/560 oliebollen met rozijnen, 460 zonder rozijnen en 490 appelbeignets/);
+  assert.match(html,/600 oliebollen met rozijnen, 480 zonder rozijnen en 540 appelbeignets/);
   const sheets=await require('pdf-lib').PDFDocument.load(Buffer.from(h.calls[0].verdeelvellenPdf,'base64'));
   assert.equal(sheets.getPageCount(),6,'also print a page for Malden with only packaging');
   const doc=await require('pdf-lib').PDFDocument.load(Buffer.from(h.calls[0].oliebollenPdf,'base64'));
@@ -784,6 +784,35 @@ function bon(n, customer, lines, changes = {}) {
     lines:lines.map(([articleNumber,quantity,description=''])=>({articleNumber,quantity:String(quantity),description})),
     address:'Straat 1', deliveryAddress:'Straat 1', ...changes };
 }
+
+test('only AH Gennep rounds up per product and trip, without changing originals, receipts, or charging a second Bake-it load',async()=>{
+  const date='2026-12-29';
+  const b=loader('app/oliebollenshop/business/rounds.ts');
+  const d=loader('app/oliebollenshop/business/dispatch.ts');
+  const raw={rozijnen:500,naturel:400,appelbeignet:400}, full={rozijnen:540,naturel:420,appelbeignet:450};
+  const round={company:'Ah Gennep',date,round:1,forecast:raw,forecastSupplies:{sticks:1,bags:0,sugar:0}};
+  assert.deepEqual({...b.planned(round)},full);
+  assert.equal(round.forecast.rozijnen,500);
+  assert.deepEqual({...b.planned({...round,company:'AH Malden'})},raw);
+  assert.deepEqual({...b.planned({...round,confirmed:{rozijnen:0,naturel:60,appelbeignet:91}})},{rozijnen:0,naturel:60,appelbeignet:180});
+  assert.deepEqual({...b.effective({...round,receipt:{amounts:raw}})},raw);
+  const first=d.dispatchRows([round],date);
+  for (const qty of [raw,full]) {
+    const receipt=bon(108,'Albert Heijn Gennep',[['90400',qty.rozijnen],['90401',qty.naturel],['90405',qty.appelbeignet]]);
+    const {packingOrders}=loader('app/oliebollenshop/logistics.server.ts',{'../lib/bakeryLogisticsStorage':logistics({batch:{receipts:[receipt]}})});
+    assert.equal((await packingOrders(date,[],[round])).bonOrders.length,0);
+    assert.deepEqual({...(await packingOrders(date,[],[])).bonOrders[0].amounts},full);
+    const routed=d.mergeDispatch([receipt],first,true);
+    assert.equal(routed.length,1);
+    assert.match(routed[0].oliebollenLoad,/21 kratten.*420 naturel.*540 met rozijnen.*450 appelbeignets.*1 doos poedersuikerzakjes/);
+    assert.match(d.mergeDispatch([receipt],[],true)[0].oliebollenLoad,/21 kratten.*420 naturel.*540 met rozijnen.*450 appelbeignets/);
+  }
+  const book=b.changeBook(b.emptyBook(),2026,{kind:'forecast',rows:[{company:round.company,date,round:1,amounts:raw}]},'Test',date);
+  const split=b.changeBook(book,2026,{kind:'deliver',key:book.rounds[0].key,recipient:'Test',
+    amounts:{rozijnen:180,naturel:120,appelbeignet:90},carryRemainder:true},'Test',date);
+  assert.deepEqual({...b.planned(split.rounds[1])},{rozijnen:360,naturel:300,appelbeignet:360});
+  assert.deepEqual({...b.sumAmounts(split.rounds.map(b.effective))},full);
+});
 
 test('a C reservation never adds a provisional Gennep load to the Malden forecast or the evening summary', async()=>{
   const date='2026-12-29', now=new Date('2026-12-28T20:00:00Z');
@@ -829,7 +858,7 @@ test('the final logistics receipts reach both PDFs, the email and day start with
   assert.deepEqual(table[3],['RU &amp; &lt;test&gt; Bon 101','70 2 kratten','20 1 krat','21 1 krat']);
   assert.match(table[4][0],/1 doos oliebolzakken · 3 zakken losse poedersuiker · 2 dozen poedersuikerzakjes/);
   assert.deepEqual(table[5],['Ander adres Bon 102 · Afhalen Heyendaal','10 1 krat','11 1 krat','2 1 krat']);
-  assert.deepEqual(table.at(-1),['Dagtotaal 28 kratten','580 12 kratten','431 9 kratten','423 7 kratten']);
+  assert.deepEqual(table.at(-1),['Dagtotaal 28 kratten','620 12 kratten','451 9 kratten','473 7 kratten']);
   assert.doesNotMatch(html,/Straat 1|Verwijderd|<test>|Controleer ·/);
   const readPdf=pdf=>require('pdf-lib').PDFDocument.load(Buffer.from(pdf,'base64'));
   assert.equal((await readPdf(oliebollenPdf)).getPageCount(),1);
@@ -845,8 +874,8 @@ test('the final logistics receipts reach both PDFs, the email and day start with
   assert.equal(day.deliveries.length,1,'Bake-it receipts remain existing stops');
   assert.equal(day.bonOrders.length,2);
   const overview=loader('app/bakkerij/logistiek/oliebollenDayTable.ts').oliebollenDayTable(day);
-  assert.deepEqual(Array.from(overview.totals),[580,431,423]);
-  assert.equal(overview.total,1434);
+  assert.deepEqual(Array.from(overview.totals),[620,451,473]);
+  assert.equal(overview.total,1544);
 });
 
 test('one-to-one matches preserve separate receipts, shop bonuses and closed rounds',async()=>{

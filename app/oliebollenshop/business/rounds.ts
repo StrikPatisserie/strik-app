@@ -1,4 +1,4 @@
-import { validYear } from '../model';
+import { piecesPerCrate, validYear } from '../model';
 
 export const PRODUCTS = [
   { id: 'naturel', name: 'Naturel' },
@@ -75,9 +75,26 @@ export function normalizePlan(row: Plan, year: number): Plan {
 export function roundKey(row: Omit<Plan,'amounts'>) {
   return JSON.stringify([row.company.normalize('NFC').toLocaleLowerCase('nl-NL'), row.date, row.round]);
 }
-export const planned = (r: Round) => r.confirmed ?? r.forecast ?? ZERO;
+export function isGennep(company = '') {
+  return /^(?:ah|albert\s*heijn)\s*gennep$/i.test(company.trim());
+}
+
+// Keep the request intact for matching the Bake-it bon. Only the load is
+// rounded, per product and per trip. Never reinterpret a signed receipt.
+export function deliveryAmounts(company: string, amounts: Amounts): Amounts {
+  if (!isGennep(company)) return amounts;
+  const load = { ...ZERO };
+  for (const { id } of PRODUCTS) {
+    const size = piecesPerCrate(id);
+    if (!size) throw new InputError('Onbekende kratinhoud voor ' + id);
+    load[id] = Math.ceil((amounts[id] ?? 0) / size) * size;
+  }
+  return load;
+}
+export const requested = (r: Round) => r.confirmed ?? r.forecast ?? ZERO;
+export const planned = (r: Round) => deliveryAmounts(r.company, requested(r));
 export const plannedSupplies = (r: Round) => (r.confirmed ? r.confirmedSupplies : r.forecastSupplies) ?? NO_SUPPLIES;
-export const hasLoad = (r: Round) => PRODUCTS.some(p => planned(r)[p.id] > 0) || SUPPLIES.some(p => plannedSupplies(r)[p.id] > 0);
+export const hasLoad = (r: Round) => PRODUCTS.some(p => requested(r)[p.id] > 0) || SUPPLIES.some(p => plannedSupplies(r)[p.id] > 0);
 const sameSupplies = (a = NO_SUPPLIES, b = NO_SUPPLIES) => SUPPLIES.every(({id}) => a[id] === b[id]);
 export const effective = (r: Round) => r.receipt?.amounts ?? planned(r);
 export function sumAmounts(values: Amounts[]) {
@@ -92,7 +109,8 @@ function remainingSupplies(round: Round, delivered = NO_SUPPLIES) {
 }
 function remainderOf(round: Round, delivered: Amounts): Amounts {
   const result = { ...ZERO };
-  for (const { id } of PRODUCTS) result[id] = Math.max(0, planned(round)[id] - delivered[id]);
+  const load = planned(round);
+  for (const { id } of PRODUCTS) result[id] = Math.max(0, load[id] - delivered[id]);
   return result;
 }
 const same = (a: Amounts | null,b: Amounts) => a && PRODUCTS.every(({id}) => a[id] === b[id]);

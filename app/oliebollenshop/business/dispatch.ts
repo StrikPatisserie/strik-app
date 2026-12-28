@@ -1,7 +1,8 @@
 import type { LogisticsReceipt } from '../../bakkerij/logistiek/logisticsTypes';
 import { piecesPerCrate } from '../model';
 import { bonLoad, customerKey, sameLoad } from './bon';
-import { PRODUCTS, SUPPLIES, hasLoad, planned, plannedSupplies, supplyLabels, type Amounts, type Round } from './rounds';
+import { PRODUCTS, SUPPLIES, deliveryAmounts, hasLoad, isGennep, planned, plannedSupplies, requested, supplyLabels, type Amounts, type Round } from './rounds';
+export { isGennep };
 
 export function packing(id: string, count: number) {
   const size = piecesPerCrate(id);
@@ -15,16 +16,13 @@ export function crateText(id: string, count: number) {
   return [full ? full + ' vol' : '', rest ? '1 met ' + rest : ''].filter(Boolean).join(' + ');
 }
 
-export function isGennep(company: string) {
-  return /^(?:ah|albert\s*heijn)\s*gennep$/i.test(company.trim());
-}
-
 export function dispatchRows(rounds: Round[], date: string) {
   return rounds.filter(r => r.date === date && !r.receipt && hasLoad(r))
     .sort((a,b) => a.round - b.round || a.company.localeCompare(b.company,'nl'))
     .map(r => ({
       id: 'olie-' + date + '-' + encodeURIComponent(r.company.toLowerCase()) + '-' + r.round,
       company: isGennep(r.company) ? 'AH Gennep' : r.company,
+      ...(isGennep(r.company) && { requested: requested(r) }),
       address: r.deliveryAddress || (isGennep(r.company) ? 'Wilhelminaplein 4, 6591 GX Gennep' : ''),
       before: r.before || '', round: r.round, confirmed: !!r.confirmed, amounts: planned(r), supplies: plannedSupplies(r),
     }));
@@ -65,7 +63,7 @@ export function mergeDispatch(bons: LogisticsReceipt[], rows: Dispatch[], defini
         note,customerNote:'',internalNote:note
       }),
       time, tags: [...new Set([...(existing?.tags || []),'bezorgen','oliebollen'])],
-      oliebollenLoad:note,
+      oliebollenLoad:note, oliebollenRound:row.round,
     };
     if (existing) { matched.add(index); receipts[index] = receipt; }
     else receipts.push(receipt);
@@ -78,7 +76,7 @@ export function mergeDispatch(bons: LogisticsReceipt[], rows: Dispatch[], defini
       || bon.tags.includes('intern') || bon.tags.includes('winkel') || !/^ah (gennep|malden)$/.test(customerKey(bon.customer))) return bon;
     const load = bonLoad(bon);
     if (!PRODUCTS.some(p => load.amounts[p.id]) && !SUPPLIES.some(p => load.supplies[p.id])) return bon;
-    const note = ['Oliebollen', 'bon ' + bon.receiptNumber, loadLabel(load.amounts), ...supplyLabels(load.supplies)].join(' · ');
+    const note = ['Oliebollen', 'bon ' + bon.receiptNumber, loadLabel(deliveryAmounts(customerKey(bon.customer), load.amounts)), ...supplyLabels(load.supplies)].join(' · ');
     return { ...bon, tags: [...new Set([...bon.tags,'oliebollen'])], oliebollenLoad: note };
   });
 }

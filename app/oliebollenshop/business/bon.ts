@@ -61,7 +61,7 @@ export function sameAmounts(a: Amounts, b: Amounts) {
   return PRODUCTS.every(({id}) => a[id] === b[id]);
 }
 
-export function sameLoad(a: {amounts: Amounts; supplies: Supplies}, b: {amounts: Amounts; supplies: Supplies}) {
-  return sameAmounts(a.amounts,b.amounts) &&
+export function sameLoad(a: {amounts: Amounts; requested?: Amounts; supplies: Supplies}, b: {amounts: Amounts; supplies: Supplies}) {
+  return (sameAmounts(a.amounts,b.amounts) || (!!a.requested && sameAmounts(a.requested,b.amounts))) &&
     (PRODUCTS.some(p => a.amounts[p.id]) || SUPPLIES.every(p => a.supplies[p.id] === b.supplies[p.id]));
 }

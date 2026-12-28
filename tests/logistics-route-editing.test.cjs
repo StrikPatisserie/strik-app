@@ -361,15 +361,24 @@ test('the plus inserts an empty round directly after the chosen round of the sam
  assert.equal(extraBus[2].title, 'Ronde 2');
  assert.equal(dashboard.remove(extraBus, extraBus[2].id, profile).length, original.length);
 });
-test('Bus C reserves Gennep independently of Malden and refreshes the printed and saved driver route only from a final bon',async()=>{
+test('only the withdrawn provisional AH Gennep bon is omitted, without hiding the same number on another day or in the final import',()=>{
+ const {summary}=load('app/bakkerij/logistiek/BakkerijLogistiekDashboard.tsx',{'./receiptDelivery':load('app/bakkerij/logistiek/receiptDelivery.ts')},'exports.summary=buildReceiptSummaries');
+ const raw={id:'105',receiptNumber:'105',customer:'Albert Heijn Gennep',tags:['bezorgen'],fulfillment:'bezorgen',originalNotes:'Oliebollen gevuld per stuk',lines:[]};
+ const batch={date:'2026-12-29',status:'prognose',receipts:[raw,{...raw,customer:'AH Malden'}]};
+ assert.deepEqual(plain(summary({},batch).map(r=>r.customer)),['AH Malden']);
+ assert.equal(summary({},{...batch,status:'definitief'}).length,2);
+ assert.equal(summary({},{...batch,date:'2026-12-30'}).length,2);
+});
+test('Bus C reserves Gennep separately from Malden and loads the app forecast or final bon in the saved driver route',async()=>{
  const model=load('app/oliebollenshop/model.ts',{'../lettershop/shops':{LETTERSHOP_SHOPS:[]}});
  const business=load('app/oliebollenshop/business/rounds.ts',{'../model':model});
  const bonRules=load('app/oliebollenshop/business/bon.ts',{'./rounds':business});
  const dispatch=load('app/oliebollenshop/business/dispatch.ts',{'../model':model,'./rounds':business,'./bon':bonRules});
  const {fromRound,currentPlan}=load('app/bezorgers/planning.ts',{'../bakkerij/logistiek/roadRouting':load('app/bakkerij/logistiek/roadRouting.ts'),'./ritmodel.mjs':await import('../app/bezorgers/ritmodel.mjs')});
- let batch=null;
+ let batch=null, book=business.emptyBook();
  const {driverRoutes}=load('app/bezorgers/gennep.server.ts',{
   '../bakkerij/logistiek/shopRoutes':shopRoutes, '../oliebollenshop/business/dispatch':dispatch,
+  '../oliebollenshop/business/rounds':business, '../productie/operationalStore.server':{readOperational:async()=>book},
   '../lib/bakeryLogisticsStorage':{getLogisticsBatchForDate:async()=>batch,getLogisticsReceiptOverridesForDate:async()=>[]}
  });
  for (const date of ['2026-12-28','2027-01-01','2027-12-29']) {
@@ -417,6 +426,14 @@ test('Bus C reserves Gennep independently of Malden and refreshes the printed an
   assert.equal(result.status,200);
   const draft=api.writes[0];
   checkC(await driverRoutes(date,draft),false);
+  book=business.changeBook(business.emptyBook(),2026,{kind:'forecast',rows:[{company:'Ah Gennep',date,round:1,
+    amounts:{naturel:401,rozijnen:590,appelbeignet:421},supplies:{sticks:1,sugar:0,bags:0}}]},'Test',date);
+  const rows=dispatch.dispatchRows(book.rounds,date);
+  const fromApp=dashboard.plan({date,isFuture:true,status:'prognose'},dispatch.mergeDispatch([],malden.concat(rows),false),profile,null);
+  checkC(dashboard.reconcile(draft,fromApp,profile),true);
+  checkC(await driverRoutes(date,draft),true);
+  assert.match(fromApp.find(r=>r.vehicle==='Bus C').stops[0].detail,/PROGNOSE/);
+  book=business.emptyBook();
   batch={date,status:'definitief',receipts:[{...raw,id:'200',receiptNumber:'200',lines:[
    {quantity:'600',description:'Oliebollen gevuld'},{quantity:'420',description:'Oliebollen naturel'},
    {quantity:'450',description:'Appelbeignets'},{quantity:'1',description:'Poedersuikerzakjes'}]}]};
@@ -458,7 +475,7 @@ test('Gennep goes first without Bake-it, exactly once with the same bon, and sur
    const stop=route.stops[0],print=dashboard.print(stop);
    assert.match(print.time,/vóór 09:00/);
    assert.match(print.detail,/Wilhelminaplein 4/);
-   assert.match(print.load,/21 kratten.*400 naturel.*500 met rozijnen.*400 appelbeignets.*1 doos poedersuikerzakjes/);
+   assert.match(print.load,/21 kratten.*420 naturel.*540 met rozijnen.*450 appelbeignets.*1 doos poedersuikerzakjes/);
    assert.equal(stop.detail.match(/1 doos poedersuikerzakjes/g)?.length,1);
   }
  }

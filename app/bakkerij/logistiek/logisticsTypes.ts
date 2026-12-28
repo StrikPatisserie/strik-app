@@ -82,6 +82,7 @@ export type LogisticsAcquisitionCampaign = {
 
 export type LogisticsReceipt = {
   oliebollenLoad?: string;
+  oliebollenRound?: number;
   businessOrderId?: string;
   id: string;
   receiptNumber: string;

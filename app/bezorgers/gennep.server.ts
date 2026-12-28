@@ -2,7 +2,9 @@ import 'server-only';
 import type { LogisticsRouteDraft } from '../bakkerij/logistiek/logisticsTypes';
 import { gennepRoute, isGennepRouteDay, routeLoadLineForStops } from '../bakkerij/logistiek/shopRoutes';
 import { getLogisticsBatchForDate, getLogisticsReceiptOverridesForDate } from '../lib/bakeryLogisticsStorage';
-import { mergeDispatch } from '../oliebollenshop/business/dispatch';
+import { dispatchRows, mergeDispatch } from '../oliebollenshop/business/dispatch';
+import { bookKey, emptyBook, isGennep } from '../oliebollenshop/business/rounds';
+import { readOperational } from '../productie/operationalStore.server';
 
 // Bus C may be assigned before the evening import. Resolve the reservation
 // again for the driver, without rewriting the saved order of any stops.
@@ -12,7 +14,11 @@ export async function driverRoutes(day: string, draft: LogisticsRouteDraft | nul
   const id = 'C-gennep-' + day;
   const scheduled = routes.some(route => route.stops.some(stop => stop.id === id));
   if (!scheduled && routes.some(route => route.id === 'bus-C-1')) return routes;
-  const batch = await getLogisticsBatchForDate(day);
+  const [batch,book] = await Promise.all([
+    getLogisticsBatchForDate(day),
+    readOperational(bookKey(Number(day.slice(0,4))), emptyBook()),
+  ]);
+  const deliveries = dispatchRows(book.rounds.filter(r => isGennep(r.company) && r.round === 1), day);
   const definitive = batch?.date === day && batch.status === 'definitief';
   const overrides = definitive ? await getLogisticsReceiptOverridesForDate(day) : [];
   const bons = definitive ? batch.receipts.flatMap(bon => {
@@ -21,7 +27,7 @@ export async function driverRoutes(day: string, draft: LogisticsRouteDraft | nul
     if (change.removed || change.fulfillment === 'afhalen') return [];
     return [{ ...bon, time: change.time || bon.time, alternativeAddress: change.alternativeAddress || change.deliveryAddress || bon.alternativeAddress }];
   }) : [];
-  const bus = gennepRoute(day, mergeDispatch(bons, [], definitive), definitive);
+  const bus = gennepRoute(day, mergeDispatch(bons, deliveries, definitive), definitive);
   if (!bus) return routes;
   const current = bus.stops[0];
   if (draft?.excludedSourceIds?.includes(current.sourceId) || draft?.excludedSourceIds?.includes('gennep:' + day)) return routes;
