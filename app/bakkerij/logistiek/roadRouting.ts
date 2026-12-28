@@ -35,7 +35,7 @@ export function oliebollenLoadFromDetail(detail = "") {
 // Route snapshots store the load as text. Highlight only the package labels
 // appended by mergeDispatch, without changing the saved stop or its quantities.
 export function splitOliebollenSupplies(note: string) {
-    const loadStart = note.indexOf("Oliebollen · ronde ");
+    const loadStart = note.search(/Oliebollen · (?:ronde|bon) /);
     const supplies: string[] = [];
     if (loadStart < 0) return { text: note, supplies };
     const parts = note.slice(loadStart).split(" · ");

@@ -629,16 +629,20 @@ function articleFieldsForReceiptDescription(
   return {};
 }
 
-function isPlausibleReceiptQuantity(value: string) {
+function isPlausibleReceiptQuantity(value: string, description = "") {
   if (isArticleCodeWithSubcode(value)) return false;
 
   const amount = parseDutchNumber(value);
+  // Wholesale batches of oliebollen regularly exceed 300. Keep the usual
+  // limit elsewhere and never read their five/six-digit SKU as a quantity.
+  const bulk = /^\d{3,4}$/.test(value) &&
+    /^(?:oliebollen\b|appel\s*beignets?\b)/i.test(description.trim());
 
   return (
     typeof amount === "number" &&
     Number.isFinite(amount) &&
     amount > 0 &&
-    amount <= 300
+    (amount <= 300 || bulk)
   );
 }
 
@@ -653,7 +657,7 @@ function extractProductQuantityAndDescription(value: string) {
   );
   if (
     articleQuantityMatch &&
-    isPlausibleReceiptQuantity(articleQuantityMatch[2])
+    isPlausibleReceiptQuantity(articleQuantityMatch[2], articleQuantityMatch[3])
   ) {
     return {
       quantityText: articleQuantityMatch[2],
@@ -675,7 +679,7 @@ function extractProductQuantityAndDescription(value: string) {
   const leadingQuantityMatch = text.match(/^(\d+(?:[.,]\d+)?)\s+(.+)$/);
   if (
     leadingQuantityMatch &&
-    isPlausibleReceiptQuantity(leadingQuantityMatch[1])
+    isPlausibleReceiptQuantity(leadingQuantityMatch[1], leadingQuantityMatch[2])
   ) {
     return {
       quantityText: leadingQuantityMatch[1],
@@ -686,7 +690,7 @@ function extractProductQuantityAndDescription(value: string) {
   const trailingQuantityMatch = text.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)$/);
   if (
     trailingQuantityMatch &&
-    isPlausibleReceiptQuantity(trailingQuantityMatch[2])
+    isPlausibleReceiptQuantity(trailingQuantityMatch[2], trailingQuantityMatch[1])
   ) {
     return {
       quantityText: trailingQuantityMatch[2],
@@ -1182,11 +1186,10 @@ function parseTrailingQuantityProductLine(
     .match(new RegExp(`^(\\d+(?:[.,]\\d+)?)(?:\\s+(${articleNumberPattern}))?$`, "i"));
   if (!quantityAndArticle) return null;
   const quantityText = quantityAndArticle[1];
-  if (!isPlausibleReceiptQuantity(quantityText)) return null;
-
   const descriptionArticle = extractArticleFromProductDescription(
     line.slice(0, firstPriceIndex)
   );
+  if (!isPlausibleReceiptQuantity(quantityText, descriptionArticle.description)) return null;
   const article = {
     ...descriptionArticle,
     ...(!descriptionArticle.articleNumber && quantityAndArticle[2] ? parseArticleToken(quantityAndArticle[2]) : {}),

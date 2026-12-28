@@ -64,6 +64,24 @@ function parsedReceipt(pickupFirst = false) {
   return parser.receipt(draft, 0);
 }
 
+test('bulk AH oliebollen rows above 300 survive both Bake-it copies with the right quantity and article', () => {
+  for (const [met, zonder, beignets] of [[540,420,450],[1440,840,540],[540,300,270]]) {
+    const products = [
+      ['Oliebollen gevuld per stuk € 1.500',met,'90400.988'],
+      ['Oliebollen naturel per stuk € 1.500',zonder,'90401.988'],
+      ['Appelbeignet per stuk € 2.850',beignets,'90405.994'],
+    ];
+    const primary = products.map(([name,n])=>name+'\t'+n).join('\n');
+    const repeated = products.map(([name,n,code])=>name+'\t'+n+' '+code).join('\n');
+    for (const body of [primary+'\n'+totals+'\n'+repeated, repeated]) {
+      const page = parser.page([header,body,totals,footer].join('\n'));
+      const receipt = parser.receipt({...page,pageCount:1},0);
+      assert.deepEqual(receipt.lines.map(l=>[l.articleNumber,l.quantity]),[['90400',String(met)],['90401',String(zonder)],['90405',String(beignets)]]);
+    }
+  }
+  const page = parser.page([header,'Oliebollen gevuld per stuk € 1.500\t90400','Gesorteerd gebak € 3.533\t540',totals,footer].join('\n'));
+  assert.equal(page.lines.length,0);
+});
 test('pickup plus a real delivery address and positive delivery charge becomes delivery with a warning, across pages', () => {
   for (const pickupFirst of [false, true]) {
     const receipt = parsedReceipt(pickupFirst);

@@ -785,6 +785,26 @@ function bon(n, customer, lines, changes = {}) {
     address:'Straat 1', deliveryAddress:'Straat 1', ...changes };
 }
 
+test('a C reservation never adds a provisional Gennep load to the Malden forecast or the evening summary', async()=>{
+  const date='2026-12-29', now=new Date('2026-12-28T20:00:00Z');
+  const b=loader('app/oliebollenshop/business/rounds.ts');
+  const book={...b.emptyBook(),rounds:[{company:'AH Malden',date,round:1,deliveryAddress:'Winkelcentrum 19, Malden',
+    forecast:{naturel:300,rozijnen:540,appelbeignet:270},forecastSupplies:{bags:2,sticks:2,sugar:0}}]};
+  for (const status of ['prognose','definitief']) {
+    const receipt=bon(105,'Albert Heijn Gennep',[['90400',600],['90401',420],['90405',450]]);
+    const h=harness(m.SHOPS.map(s=>m.emptyStore(2026,s.id)), {evening:true,batch:{status,receipts:[receipt,structuredClone(receipt)]}});
+    h.data.set(b.bookKey(2026),book);
+    assert.equal(await h.api.sendEveningSummary(now),'sent');
+    const table=readTable(h.calls[0].html);
+    assert.equal(table.filter(([name])=>name.includes('Gennep')).length,status==='definitief'?1:0);
+    const malden=table.filter(([name])=>name.includes('Malden'));
+    assert.equal(malden.length,1);
+    assert.match(table[table.indexOf(malden[0])+1][0],/2 dozen oliebolzakken · 2 dozen poedersuikerzakjes/);
+    assert.deepEqual(table.at(-1).slice(1),status==='definitief' ? ['1140 19 kratten','720 12 kratten','720 8 kratten'] :
+      ['540 9 kratten','300 5 kratten','270 3 kratten']);
+  }
+});
+
 test('the final logistics receipts reach both PDFs, the email and day start with identical piece totals, without new stops', async()=>{
   const date='2026-12-28', now=new Date('2026-12-27T20:00:00Z');
   const stores=m.SHOPS.map(s=>m.emptyStore(2026,s.id));

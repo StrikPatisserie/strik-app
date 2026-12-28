@@ -11,7 +11,7 @@ import {isMaartenskliniekCustomer,maartenskliniekLocation,oliebollenLoadFromDeta
 import { useRoadRouteTimes } from "./useRoadRouteTimes";
 const AddRouteStopDialog=dynamic(()=>import("./AddRouteStopDialog"));
 import { createRouteSaveQueue } from "./routeSaveQueue";
-import { isOliebollenShopDay, isOliebollenShopStop, oliebollenShopStop, routeLoadLineForStops, shopRouteMeta, withOliebollenShopStops, type ShopKey } from "./shopRoutes";
+import { gennepRoute, isOliebollenShopDay, isOliebollenShopStop, oliebollenShopStop, routeLoadLineForStops, shopRouteMeta, withOliebollenShopStops, type ShopKey } from "./shopRoutes";
 import { buildRouteHistoryModel, deliveryWindow, routeStopDeliveryTime, isPackagingOnlyRound, type RouteHistoryModel } from "./routeHistory";
 import { sinterklaasAcquisitionEndDate } from "./sinterklaasAcquisitionCampaign";
 import { StrikPageHeader, StrikShell, strikIcons } from "../../StrikUI";
@@ -219,6 +219,7 @@ type RouteStopDeleteChoice = {
 };
 
 type BusId = "A" | "B";
+type PlannedBusId = BusId | "C";
 type NijmegenRouteZone = "city-red" | "outside-blue" | "flex-yellow";
 type ReceiptTone =
   | "neutral"
@@ -1004,6 +1005,10 @@ function fixedCustomerMatchesByText(
   const fixedName = normalizeMatchText(fixedCustomer.customerName);
   const fixedAddress = normalizeMatchText(fixedCustomer.address);
   if (receiptCustomer.length < 3 || fixedName.length < 5) return false;
+  // A town shared with a different customer (e.g. Koffiehuis Gennep)
+  // cannot determine the delivery window for an Albert Heijn branch.
+  const ahName = (name: string) => name.replace(/^albert\s*heijn\b/, "ah");
+  if (/^ah (gennep|malden)$/.test(ahName(receiptCustomer))) return ahName(receiptCustomer) === ahName(fixedName);
 
   const nameWords = significantWords(fixedCustomer.customerName);
   const addressWords = significantWords(fixedCustomer.address);
@@ -1410,7 +1415,7 @@ function receiptLocationBadge(receipt: ReceiptSummary) {
 function receiptBusForRoutes(
   receipt: ReceiptSummary,
   routeRounds: RouteRound[]
-): BusId | "" {
+): PlannedBusId | "" {
   if (
     isSpecialSchoolSourceReceipt(receipt) ||
     isSpecialProCollegeSourceReceipt(receipt)
@@ -1426,7 +1431,7 @@ function receiptBusForRoutes(
     route.stops.some((stop) => sourceIds.has(stop.sourceId))
   );
   const assignedBus = assignedRoute
-    ? busIdFromVehicleName(assignedRoute.vehicle)
+    ? plannedBusId(assignedRoute.vehicle)
     : "";
   if (assignedBus) return assignedBus;
 
@@ -5059,7 +5064,7 @@ function createBusRoutePrintHtml(input: {
           <header class="sheet-header">
             <div class="bus-heading">
               <span class="bus-letter">${escapeHtml(
-                busIdFromVehicleName(input.routeGroup.vehicle) ||
+                plannedBusId(input.routeGroup.vehicle) ||
                   (input.routeGroup.vehicle === specialSchoolDeliveryVehicle
                     ? "S"
                     : "•")
@@ -6312,6 +6317,11 @@ function busIdFromVehicleName(vehicle: string): BusId | "" {
   if (/\bbus\s*b\b/.test(text)) return "B";
 
   return "";
+}
+
+// C is a reserved trip, never an option for the automatic A/B allocator.
+function plannedBusId(vehicle: string): PlannedBusId | "" {
+  return vehicle === "Bus C" ? "C" : busIdFromVehicleName(vehicle);
 }
 
 function learnedBusForReceipt(
@@ -8642,7 +8652,9 @@ function buildRouteRounds(
   plan: DayPlan, receipts: ReceiptSummary[], loadProfile: DayLoadProfile,
   routeLearning: RouteLearningSummary | null
 ): RouteRound[] {
-  const rounds = buildBaseRouteRounds(plan, receipts, loadProfile, routeLearning);
+  const gennep = gennepRoute(plan.date, receipts, plan.status === "definitief");
+  const regular = gennep ? receipts.filter(b => gennep.stops[0].sourceId !== "receipt:" + b.id) : receipts;
+  const rounds = buildBaseRouteRounds(plan, regular, loadProfile, routeLearning);
   const stops = rounds.flatMap(route => route.stops);
   const packagingByRoute = new Map<string, RouteStop[]>();
   for (const shopKey of Object.keys(shopRouteMeta) as ShopKey[]) {
@@ -8656,7 +8668,7 @@ function buildRouteRounds(
     stops: placeLentEmballageAfterLastAreaStop([...route.stops, ...(packagingByRoute.get(route.id) || [])]),
   }, loadProfile), reason: route.reason }));
   const planned = applyRouteHistory(complete, plan.date, loadProfile, routeLearning);
-  return withOliebollenShopStops(plan.date, planned);
+  return withOliebollenShopStops(plan.date, gennep ? [...planned, gennep] : planned);
 }
 
 function buildBaseRouteRounds(
@@ -9020,7 +9032,7 @@ function isPrimaryRouteRound(route: RouteRound) {
 
 function isStandardRouteRound(route: RouteRound) {
   return (
-    /^bus-[ab]-[12](?:-saturday)?$/i.test(route.id) ||
+    /^bus-[ab]-[12](?:-saturday)?$/i.test(route.id) || route.id === "bus-C-1" ||
     route.id === specialSchoolDeliveryRouteId
   );
 }
@@ -9905,7 +9917,7 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
     () => {
       const current = (deliveries?.length || isOliebollenShopDay(selectedPlan.date)) && !activeImportedBatch?.receipts.length
         ? [] : buildReceiptSummaries(selectedPlan, activeImportedBatch);
-      return mergeDispatch(mergeBusinessRouteReceipts(current, (activeBusinessData?.receipts || []).map(normalizeImportedReceipt)), deliveries || []);
+      return mergeDispatch(mergeBusinessRouteReceipts(current, (activeBusinessData?.receipts || []).map(normalizeImportedReceipt)), deliveries || [], isOliebollenShopDay(selectedPlan.date) && activeImportedBatch?.status === "definitief");
     },
     [selectedPlan, activeImportedBatch, activeBusinessData, deliveries]
   );
@@ -10353,6 +10365,21 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
     };
   }, [dateState.selectedDate, batchReloadCounter]);
 
+  // The packing table polls the server. If its final import is newer than
+  // the route, pick it up as well (including a later corrected day report).
+  const refreshedImport = useRef("");
+  useEffect(() => {
+    const at = activeOlie?.finalImportedAt;
+    if (!at || batchLoadState !== "ready" || isImporting || routeHasUnsavedChanges ||
+        loadedBatchDate !== dateState.selectedDate || pendingRouteDateRef.current === loadedBatchDate) return;
+    if (activeImportedBatch?.status === "definitief" && activeImportedBatch.importedAt >= at) return;
+    const key = loadedBatchDate + ":" + at;
+    if (refreshedImport.current === key) return;
+    refreshedImport.current = key;
+    setFileSnapshot(null);
+    setBatchReloadCounter(n => n + 1);
+  }, [activeOlie?.finalImportedAt, activeImportedBatch, batchLoadState, dateState.selectedDate, isImporting, loadedBatchDate, routeHasUnsavedChanges]);
+
   function selectDate(date: string) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) return;
 
@@ -10492,15 +10519,15 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
     void saveRouteDraft(nextRoutes, false);
   }
 
-  function updatePlannedBusDeparture(bus: BusId, value: string) {
+  function updatePlannedBusDeparture(bus: PlannedBusId, value: string) {
     const currentRoutes = routeRounds;
-    const departure = value || formatClockMinute(defaultRouteDepartureMinute);
+    const departure = value || (bus === "C" ? "08:00" : formatClockMinute(defaultRouteDepartureMinute));
     const departureLabel = `vertrek ${departure}`;
     let firstRouteUpdated = false;
     const nextRoutes = currentRoutes.map((route) => {
       if (
         firstRouteUpdated ||
-        busIdFromVehicleName(route.vehicle) !== bus
+        plannedBusId(route.vehicle) !== bus
       ) {
         return route;
       }
@@ -12669,6 +12696,7 @@ function routeGroupsFor(routeRounds: RouteRound[]): RouteGroup[] {
 function routeGroupDisplayTitle(vehicle: string) {
   if (vehicle === "Bus A") return "Bus A · Stadroute";
   if (vehicle === "Bus B") return "Bus B · Buitenroute";
+  if (vehicle === "Bus C") return "Bus C · Gennep";
   if (vehicle === specialSchoolDeliveryVehicle) {
     return "Extra bezorger · Scholenroute";
   }
@@ -12789,7 +12817,7 @@ function RoutesPanel({
   acquisitionUpdatingStopId: string;
   deletedRouteStopLabel: string;
   onAcquisitionAdd: (suggestion: AcquisitionSuggestion) => Promise<void>;
-  onPlannedDepartureChange: (bus: BusId, value: string) => void;
+  onPlannedDepartureChange: (bus: PlannedBusId, value: string) => void;
   onRouteAdd: (afterRouteId: string) => void;
   onRouteDelete: (routeId: string) => void;
   onRouteStopAdd: (routeId: string, label: string, detail: string, smart?:SmartStopInsertion) => boolean|void;
@@ -12817,10 +12845,12 @@ function RoutesPanel({
   const routeTimingsByVehicle = useMemo(() => new Map(routeGroups.map(group =>
     [group.vehicle, buildRouteGroupTimings(group.routes)]
   )), [routeGroups]);
-  const plannedBusDepartures = (["A", "B"] as BusId[]).reduce(
+  const plannedBuses: PlannedBusId[] = ["A", "B"];
+  if (routeRounds.some(route => route.vehicle === "Bus C")) plannedBuses.push("C");
+  const plannedBusDepartures = plannedBuses.reduce(
     (departures, bus) => {
       const firstRoute = routeRounds.find(
-        (route) => busIdFromVehicleName(route.vehicle) === bus
+        (route) => plannedBusId(route.vehicle) === bus
       );
       departures[bus] = formatClockMinute(
         clockMinuteFromText(firstRoute?.departure || "") ??
@@ -12828,7 +12858,7 @@ function RoutesPanel({
       );
       return departures;
     },
-    { A: "08:05", B: "08:05" } as Record<BusId, string>
+    { A: "08:05", B: "08:05", C: "08:00" } as Record<PlannedBusId, string>
   );
 
   function handleStopDragStart(
@@ -12930,7 +12960,7 @@ function RoutesPanel({
       <div className={styles.routeToolbar}>
         <h2>Routeplanning</h2>
         <div className={styles.departures} role="group" aria-label="Vertrektijdsuggesties">
-          {(["A", "B"] as BusId[]).map(bus => (
+          {plannedBuses.map(bus => (
             <label key={bus} className={styles.departure} title={`Vertrektijdsuggestie Bus ${bus} aanpassen`}>
               <ClockIcon />
               <span>Bus {bus}</span>
@@ -13040,7 +13070,7 @@ function RoutesPanel({
           ).length;
           const deliveryRoundCount = group.routes.filter(route => route.stops.length > 0 && !isPackagingOnlyRound(route)).length;
           const packagingRoundCount = group.routes.filter(isPackagingOnlyRound).length;
-          const busId = busIdFromVehicleName(group.vehicle);
+          const busId = plannedBusId(group.vehicle);
           const departureOverride = busId ? plannedBusDepartures[busId] : "";
           const routeTimings = routeTimingsByVehicle.get(group.vehicle)!;
 
@@ -13587,7 +13617,7 @@ function ReceiptRow({
   receipt,
 }: Readonly<{
   active: boolean;
-  bus: BusId | "";
+  bus: PlannedBusId | "";
   imageCount: number;
   onSelect: () => void;
   receipt: ReceiptSummary;
@@ -13644,7 +13674,9 @@ function ReceiptRow({
               aria-label={`Bus ${bus}`}
               title={`Bus ${bus}`}
               className={`flex h-6 w-6 items-center justify-center rounded-full border text-[0.62rem] font-black leading-none ${
-                bus === "A"
+                bus === "C"
+                  ? "border-[#a27a8e] bg-white text-[#1a1815]"
+                  : bus === "A"
                   ? "border-[#abc6a8] bg-[#e4eee0] text-[#315641]"
                   : "border-[#ead178] bg-[#fff0b8] text-[#6f5212]"
               }`}

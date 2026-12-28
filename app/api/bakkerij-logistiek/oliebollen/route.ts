@@ -40,7 +40,8 @@ export async function GET(request: Request) {
       return new Response(new Uint8Array(pdf), { headers: {...headers, 'Content-Type':'application/pdf', 'Content-Disposition':'attachment; filename="'+name+'-'+date+'.pdf"'} });
     }
     return Response.json({ ...shopDistribution(states, config.products, date),
-      deliveries: dispatchRows(orders.rounds,date), bonOrders: orders.bonOrders, checks: orders.checks }, { headers });
+      deliveries: dispatchRows(orders.rounds,date), bonOrders: orders.bonOrders, checks: orders.checks,
+      finalImportedAt: orders.finalImportedAt }, { headers });
   } catch {
     return Response.json({ message: 'De winkelverdeling kon niet worden opgehaald.' }, { status: 503, headers });
   }

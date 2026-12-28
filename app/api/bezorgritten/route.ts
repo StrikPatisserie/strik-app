@@ -5,6 +5,7 @@ import { getLogisticsRouteDraftForDate } from "@/app/lib/bakeryLogisticsStorage"
 import { createAdminClient } from "@/app/lib/supabase/admin";
 import type { Json,UserProfile } from "@/app/lib/supabase/types";
 import { correctPendingClinicStops,currentPlan,fromRound } from "@/app/bezorgers/planning";
+import { driverRoutes } from "@/app/bezorgers/gennep.server";
 import { apply,dateOf,drivingRevision,observations } from "@/app/bezorgers/ritmodel.mjs";
 import { assignmentOverview,busAPair,driverChoices,pairedPlan,previousRound } from "@/app/bezorgers/rondes";
 import type { DeliveryDatabase } from "@/app/bezorgers/database";
@@ -28,7 +29,7 @@ async function routes(day:string,planner:boolean,userId:string) {
   const saved=(data||[]).map(row=>correctPendingClinicStops(row.rit as unknown as Run));
   if(!planner && !saved.some(r=>r.state.driver===userId))return [];
   const draft=await getLogisticsRouteDraftForDate(day,true);
-  const original=draft?.routes || [];
+  const original=await driverRoutes(day,draft);
   const result=original.map(round=>currentPlan(fromRound(day,round),saved.find(r=>r.bus===round.id)));
   // A started round keeps the stops actually driven. Keep empty reserved Bus A rounds too.
   for(const old of saved){

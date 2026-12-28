@@ -92,5 +92,5 @@ export async function packingOrders(date: string, states: StoreState[], rounds: 
     const detail = pickup ? [label,'Afhalen '+(shopName || location || '· locatie controleren')].join(' · ') : label;
     bonOrders.push({id:'bon:'+number, company, detail, amounts:load.amounts, supplies:load.supplies});
   }
-  return { rounds: rounds.map(r => merged.get(r) ?? r), bonOrders, checks };
+  return { rounds: rounds.map(r => merged.get(r) ?? r), bonOrders, checks, finalImportedAt: batch.importedAt };
 }

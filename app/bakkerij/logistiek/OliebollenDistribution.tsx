@@ -3,10 +3,12 @@
 import { useEffect, useState } from 'react';
 import { pickupDates } from '../../oliebollenshop/model';
 import type { Dispatch } from '../../oliebollenshop/business/dispatch';
-import { oliebollenDayTable, type DistributionDay as Day } from './oliebollenDayTable';
+import { oliebollenDayTable, type DistributionDay } from './oliebollenDayTable';
+import { isGennepRouteDay } from './shopRoutes';
 import styles from './OliebollenDistribution.module.css';
 
-export type DispatchState = { date: string; deliveries: Dispatch[]; failed: boolean };
+type Day = DistributionDay & { finalImportedAt?: string };
+export type DispatchState = { date: string; deliveries: Dispatch[]; failed: boolean; finalImportedAt?: string };
 type Publish = React.Dispatch<React.SetStateAction<DispatchState | null>>;
 const numbers = new Intl.NumberFormat('nl-NL');
 const businessUrl = (date: string) => '/feestdagen/oud-en-nieuw/b2b?jaar='+date.slice(0,4)+'&van=dagstart&dag='+date;
@@ -37,6 +39,7 @@ function Actions({ date }: { date: string }) {
 
 function ShopTable({ data }: { data: Day }) {
   const { columns, rows, totals, total } = oliebollenDayTable(data);
+  const reserved = isGennepRouteDay(data.date) && !rows.some(row => /^(?:ah|albert\s*heijn)\s*gennep\b/i.test(row.name));
   return <div className={styles.scroll}>
     {data.checks?.map((message,i) => <p role="status" key={i} className={styles.message}>Controleer · {message}</p>)}
     <table aria-label="Oliebollen per klant in stuks">
@@ -44,7 +47,12 @@ function ShopTable({ data }: { data: Day }) {
         <th scope="col">Klant</th>
         {columns.map((label,i) => <th scope="col" key={i}>{label}</th>)}
       </tr></thead>
-      <tbody>{rows.map(row => <tr key={row.id}>
+      <tbody>
+      {reserved && <tr>
+        <th scope="row">AH Gennep · rit C</th>
+        <td colSpan={columns.length}>{data.finalImportedAt ? 'Controleer bon · geen aantallen' : 'Aantallen volgen'}</td>
+      </tr>}
+      {rows.map(row => <tr key={row.id}>
         <th scope="row">
           <div className={styles.customer}>
             <span>{row.name}{row.round !== null && ' · ronde '+row.round}</span>
@@ -82,8 +90,8 @@ function DayDistribution({ date, publish }: { date: string; publish: Publish }) 
         if (result.date !== date || !Array.isArray(result.deliveries)) throw new Error();
         if (!controller.signal.aborted) {
           setData(result); setFailed(false);
-          publish(prev => prev?.date === date && !prev.failed && JSON.stringify(prev.deliveries) === JSON.stringify(result.deliveries)
-            ? prev : { date, deliveries: result.deliveries, failed:false });
+          publish(prev => prev?.date === date && !prev.failed && prev.finalImportedAt === result.finalImportedAt && JSON.stringify(prev.deliveries) === JSON.stringify(result.deliveries)
+            ? prev : { date, deliveries: result.deliveries, failed:false, finalImportedAt: result.finalImportedAt });
         }
       } catch {
         if (!controller.signal.aborted) {

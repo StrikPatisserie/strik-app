@@ -19,6 +19,19 @@ function routeInput() {
   ] } };
 }
 const { render } = load(dashboard, {}, {}, 'exports.render = createBusRoutePrintHtml;');
+test('a reserved C sheet prints the return to Malden and no provisional Gennep load', () => {
+  const { gennepRoute } = load('app/bakkerij/logistiek/shopRoutes.ts');
+  const date = '2026-12-29';
+  const bon = { id: '105', customer: 'Albert Heijn Gennep', fulfillment: 'bezorgen', tags: [], lines: [],
+    oliebollenLoad: 'Oliebollen · bon 105 · 540 met rozijnen' };
+  const route = gennepRoute(date, [bon], false);
+  const html = render({plan:{date}, routeGroup:{vehicle:'Bus C', routes:[route]}});
+  assert.match(html,/class="bus-letter">C</);
+  assert.match(html,/08:00/);
+  assert.match(html,/Aantallen volgen/);
+  assert.match(html,/START EN EINDE.*Malden/i);
+  assert.doesNotMatch(html,/540 met rozijnen/);
+});
 test('shop oliebollen visits print the address without a load, including an extra visit', () => {
   const { oliebollenShopStop } = load('app/bakkerij/logistiek/shopRoutes.ts');
   const input = routeInput();

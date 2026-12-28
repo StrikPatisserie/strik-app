@@ -43,7 +43,7 @@ function matchesOrder(bon: LogisticsReceipt, row: Dispatch) {
 
 // One receipt per delivery. Match an existing Bake-it bon only once and only
 // with corresponding article amounts, never just on company or postcode.
-export function mergeDispatch(bons: LogisticsReceipt[], rows: Dispatch[]) {
+export function mergeDispatch(bons: LogisticsReceipt[], rows: Dispatch[], definitive = false) {
   const receipts = [...bons];
   const matched = new Set<number>();
   for (const row of rows) {
@@ -70,5 +70,15 @@ export function mergeDispatch(bons: LogisticsReceipt[], rows: Dispatch[]) {
     if (existing) { matched.add(index); receipts[index] = receipt; }
     else receipts.push(receipt);
   }
-  return receipts;
+  // A delivery can be in Bake-it alone. Put the load on its existing stop
+  // without fabricating a round, a second receipt or a collection stop.
+  if (!definitive) return receipts;
+  return receipts.map((bon, index) => {
+    if (index >= bons.length || matched.has(index) || bon.fulfillment !== 'bezorgen'
+      || bon.tags.includes('intern') || bon.tags.includes('winkel') || !/^ah (gennep|malden)$/.test(customerKey(bon.customer))) return bon;
+    const load = bonLoad(bon);
+    if (!PRODUCTS.some(p => load.amounts[p.id]) && !SUPPLIES.some(p => load.supplies[p.id])) return bon;
+    const note = ['Oliebollen', 'bon ' + bon.receiptNumber, loadLabel(load.amounts), ...supplyLabels(load.supplies)].join(' · ');
+    return { ...bon, tags: [...new Set([...bon.tags,'oliebollen'])], oliebollenLoad: note };
+  });
 }

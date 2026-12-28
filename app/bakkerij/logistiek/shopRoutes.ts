@@ -1,4 +1,4 @@
-import type { LogisticsRouteDraftRound, LogisticsRouteDraftStop } from "./logisticsTypes";
+import type { LogisticsReceipt, LogisticsRouteDraftRound, LogisticsRouteDraftStop } from "./logisticsTypes";
 
 export type ShopKey = "heyendaalseweg" | "daalseweg" | "ziekerstraat" | "lent";
 
@@ -66,6 +66,39 @@ const secondRounds = new Map<string, ShopKey[]>([
 
 export function isOliebollenShopDay(date: string) {
   return /^2026-12-(28|29|30|31)$/.test(date);
+}
+
+export function isGennepRouteDay(date: string) {
+  return /^2026-12-(29|30|31)$/.test(date);
+}
+
+// The driver's app and printed routes already include the return to Malden.
+// Reserve the round without creating a customer order or guessing a load.
+export function gennepRoute(date: string, receipts: LogisticsReceipt[], definitive: boolean): LogisticsRouteDraftRound | null {
+  if (!isGennepRouteDay(date)) return null;
+  const candidates = receipts.filter(bon => /^(?:ah|albert\s*heijn)\s*gennep(?:\s+b\.?v\.?)?$/i.test(bon.customer.trim())
+    && bon.fulfillment === "bezorgen" && !bon.tags.some(t => ["winkel","intern","afhalen"].includes(t)));
+  const bon = candidates.find(b => b.oliebollenLoad && !/· ronde (?:[2-9]|\d{2})\b/.test(b.oliebollenLoad))
+    ?? candidates.find(b => !b.oliebollenLoad && (b.lines.some(line => /oliebol|appel\s*beignet/i.test(line.description)
+      || /^(?:9040[0125]|90900[234]|909201)$/.test(String(line.catalogArticleNumber || line.articleNumber)))
+      || /oliebol|appel\s*beignet/i.test([b.originalNotes, b.customerNote].join(" "))));
+  const address = (bon?.alternativeAddress || bon?.deliveryAddress || bon?.address || "Wilhelminaplein 4, 6591 GX Gennep")
+    .replace(/\bWilheminaplein\b/i, "Wilhelminaplein");
+  const load = definitive && bon?.oliebollenLoad;
+  const time = definitive && bon?.time && /\d{1,2}:\d{2}/.test(bon.time) ? bon.time : "";
+  const stop: LogisticsRouteDraftStop = {
+    id: "C-gennep-" + date, sourceId: bon ? "receipt:" + bon.id : "gennep:" + date,
+    label: "AH Gennep", learningLabel: "AH Gennep", learningTarget: address,
+    learningKind: bon ? "receipt" : "check",
+    detail: [time,address,load || "Oliebollen · Aantallen volgen op de definitieve bon"].filter(Boolean).join(" · "),
+    badges: load ? ["oliebollen"] : ["oliebollen","aantallen volgen"],
+  };
+  return {
+    id: "bus-C-1", title: "Ronde 1", vehicle: "Bus C", departure: "vertrek 08:00",
+    badge: "1 stop", tone: "border-[#a27a8e] bg-white", stops: [stop],
+    reason: "Naar AH Gennep en terug naar de bakkerij in Malden.",
+    load: "Oliebollen",
+  };
 }
 
 export function isOliebollenShopStop(stop: { id: string }) {
