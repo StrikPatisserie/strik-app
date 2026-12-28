@@ -26,6 +26,15 @@ export function loadLabel(product: string, quantity: number) {
 export function crateLabel(count: number) {
   return count.toLocaleString('nl-NL') + (count === 1 ? ' krat' : ' kratten');
 }
+// Pieces are the input. A partial crate uses one physical crate but never adds stock.
+export function tripLoad(product: string, pieces: number) {
+  const capacity = piecesPerCrate(product);
+  if (!capacity || !Number.isSafeInteger(pieces) || pieces <= 0 || pieces > Math.floor(100000 / capacity) * capacity) return null;
+  const crates = Math.ceil(pieces / capacity);
+  const remainder = pieces % capacity;
+  const tail = !remainder ? '' : crates === 1 ? ' met ' + remainder : ' · laatste met ' + remainder;
+  return { crates, label: crateLabel(crates) + tail };
+}
 export function handoffLabel(entry: Pick<Handoff, 'quantity' | 'crates'>) {
   const pieces = entry.quantity.toLocaleString('nl-NL') + ' stuks';
   return entry.crates === undefined ? pieces : crateLabel(entry.crates) + ' (' + pieces + ')';
@@ -37,7 +46,7 @@ export function tripBookKey(year: number, date: string) {
   return 'oliebollen:winkelritten:' + date;
 }
 export type TripChange = { kind: 'extra'; shop: string; lines: ExtraLine[] } | ({ shop: string; product: string } & (
-  { kind: 'dispatch' | 'edit'; id: string; start: string; crates: number; pieces?: number } |
+  { kind: 'dispatch' | 'edit'; id: string; start: string; crates?: number; pieces?: number } |
   { kind: 'undo' | 'restore'; id: string } |
   { kind: 'plan'; quantities: Counts }
 ));
@@ -85,13 +94,18 @@ export type TripShop = TripDemand['shops'][number];
 export function tripDay(shop: TripShop, product: string, book: TripBook) {
   const planned = (shop.extra[product] ?? 0) + Object.values(shop.ordered).reduce((sum, items) => sum + (items[product] ?? 0), 0);
   let sent = 0, added = 0;
+  const bySlot = new Map<string, number>();
   for (const entry of book.handoffs) {
     if (entry.undone || entry.shop !== shop.id || entry.product !== product) continue;
     sent += entry.quantity;
     if (entry.start === EXTRA_RUN) added += entry.quantity;
+    else bySlot.set(entry.start, (bySlot.get(entry.start) ?? 0) + entry.quantity);
   }
+  // Only scheduled runs cover reservations. Extra runs are entirely for shop sales.
+  let retail = added;
+  for (const [start, count] of bySlot) retail += Math.max(0, count - (shop.ordered[start]?.[product] ?? 0));
   // Older runs may already include extra pieces in their registered total.
-  return { planned, sent, extra: Math.max(added, sent - planned) };
+  return { planned, sent, retail, extra: Math.max(added, sent - planned) };
 }
 
 // Fill later pickups from the same day's loose stock, never by increasing
@@ -136,10 +150,10 @@ function addExtra(book: TripBook, demand: TripDemand, shop: TripShop, lines: Ext
     const { id, product, full, loose } = line;
     ids.add(id);
     products.add(product);
-    const capacity = piecesPerCrate(product);
     const quantity = extraQuantity(product, full, loose);
-    if (!capacity || !quantity) throw new ShopError('Vul hele aantallen kratten of losse stuks in.');
-    return { id, shop: shop.id, product, start: EXTRA_RUN, quantity, crates: Math.ceil(quantity / capacity), by, at };
+    const load = tripLoad(product, quantity ?? 0);
+    if (!quantity || !load) throw new ShopError('Vul een geldig aantal stuks in.');
+    return { id, shop: shop.id, product, start: EXTRA_RUN, quantity, crates: load.crates, by, at };
   });
   const existing = book.handoffs.filter(e => ids.has(e.id));
   if (existing.length) {
@@ -163,18 +177,23 @@ export function applyTripChange(book: TripBook, demand: TripDemand, change: Trip
     } else if (!demand.windows.some(w => w.start === change.start)) throw new ShopError('Kies een geldig tijdvak.');
     const capacity = piecesPerCrate(change.product);
     if (!capacity) throw new ShopError('Voor dit product is geen kratinhoud ingesteld.');
-    if (change.crates === undefined) throw new ShopError('Vernieuw Winkelritten om hele kratten te registreren.');
-    if (!Number.isSafeInteger(change.crates) || change.crates < 1 || change.crates > Math.floor(100000 / capacity))
+    if (change.crates === undefined && change.pieces === undefined) throw new ShopError('Vernieuw Winkelritten om stuks te registreren.');
+    // Older clients may send the physical crate count. Keep it when only correcting a shop or time.
+    const sameLoad = existing && existing.product === change.product && existing.quantity === change.pieces;
+    const crates = change.crates === undefined
+      ? (sameLoad ? existing?.crates : undefined) ?? tripLoad(change.product, change.pieces ?? 0)?.crates
+      : change.crates;
+    if (crates === undefined || !Number.isSafeInteger(crates) || crates < 1 || crates > Math.floor(100000 / capacity))
       throw new ShopError('Vul een geldig aantal hele kratten in.');
-    const quantity = change.pieces === undefined ? change.crates * capacity : change.pieces;
-    if (!Number.isSafeInteger(quantity) || quantity < change.crates || quantity > change.crates * capacity)
+    const quantity = change.pieces === undefined ? crates * capacity : change.pieces;
+    if (!Number.isSafeInteger(quantity) || quantity < crates || quantity > crates * capacity)
       throw new ShopError('Controleer het werkelijke aantal stuks in de kratten.');
     if (!validId(change.id)) throw new ShopError('Open de rit opnieuw.');
-    const { id, product, start, crates } = change;
+    const { id, product, start } = change;
     const fields = { id, shop: shop.id, product, start, crates, quantity };
     if (change.kind === 'edit' && (!existing || existing.undone)) throw new ShopError('Deze rit is niet meer actief.');
     if (existing) {
-      if (existing.shop === shop.id && existing.product === change.product && existing.start === change.start && existing.crates === change.crates && existing.quantity === quantity) return book;
+      if (existing.shop === shop.id && existing.product === change.product && existing.start === change.start && existing.crates === crates && existing.quantity === quantity) return book;
       if (change.kind === 'edit') {
         return { ...next, handoffs: book.handoffs.map(e => e === existing ? { ...e, ...fields, edited: { by, at } } : e) };
       }

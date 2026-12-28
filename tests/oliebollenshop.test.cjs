@@ -1246,3 +1246,63 @@ test('extra shop run stays separate from open orders, rejects malformed or parti
   assert.equal(t.extraQuantity('appelbeignet',2,60),240);
   assert.equal(t.extraQuantity('naturel',0,30),30);
 });
+
+test('one piece count recalculates physical crates on entry and every correction, retaining exact pieces', () => {
+  const t = loader('app/oliebollenshop/business/shopTrips.ts');
+  const stores = m.SHOPS.map(s=>m.emptyStore(2026,s.id));
+  const shop = 'lent', date = '2026-12-28';
+  let book = t.emptyTripBook();
+  const demand = t.tripDemand(stores,config().products,date,book);
+  const apply = change => t.applyTripChange(book,demand,change,'Test',at);
+  const base = {shop, id:randomUUID(), product:'appelbeignet', start:'10:00'};
+  for (const [product,pieces,crates] of [
+    ['appelbeignet',105,2],['appelbeignet',60,1],['appelbeignet',90,1],['appelbeignet',91,2],
+    ['rozijnen',120,2],['rozijnen',30,1],['naturel',61,2],['naturel',1,1],
+  ]) {
+    const cmd={...base,kind:book.handoffs.length?'edit':'dispatch',product,pieces};
+    book = apply(cmd);
+    assert.equal(book.handoffs.length,1);
+    assert.equal(book.handoffs[0].crates,crates);
+    assert.equal(book.handoffs[0].quantity,pieces);
+    assert.equal(t.tripLoad(product,pieces).crates,crates);
+    assert.equal(apply(cmd),book);
+  }
+  for(const pieces of [0,-1,'60',2.5,NaN,null,100001]) assert.throws(()=>apply({...base,kind:'edit',pieces}));
+  assert.equal(t.tripLoad('appelbeignet',60).label,'1 krat met 60');
+  assert.equal(t.tripLoad('rozijnen',120).label,'2 kratten');
+  const old = {...base,kind:'dispatch',id:randomUUID(),crates:2,pieces:45};
+  book = apply(old);
+  book = apply({...base,kind:'edit',id:old.id,shop:'heyendaal',pieces:45});
+  assert.equal(book.handoffs[1].crates,2);
+  book = apply({...base,kind:'edit',id:old.id,pieces:60});
+  assert.equal(book.handoffs[1].crates,1);
+});
+
+test('extras are available for retail even before customer orders go out, without allocating them twice', () => {
+  const t = loader('app/oliebollenshop/business/shopTrips.ts');
+  const stores = m.SHOPS.map(s=>m.emptyStore(2026,s.id)), date='2026-12-28', shop='lent', product='rozijnen';
+  const lent = stores.find(s=>s.store===shop);
+  lent.orders.push({pickupDate:date,slot:'10-12',status:'open',lines:[{productId:product,quantity:20}]});
+  lent.extraByDate = {[date]:{rozijnen:40}};
+  let book = t.emptyTripBook();
+  const demand = t.tripDemand(stores,config().products,date,book);
+  const apply = change => {book=t.applyTripChange(book,demand,change,'Test',at);};
+  function check(remaining,sent,retail,extra){
+    const row=t.tripRows(demand,book,product,'10:00').find(r=>r.shop.id===shop);
+    assert.deepEqual([row.ordered,row.loose,row.remaining,row.day.planned,row.day.sent,row.day.retail,row.day.extra],
+      [20,40,remaining,60,sent,retail,extra]);
+  }
+  const id=randomUUID();
+  apply({kind:'extra',shop,lines:[{product,id,full:0,loose:120}]});
+  check(60,120,120,120);
+  apply({kind:'dispatch',shop,product,id:randomUUID(),start:'10:00',pieces:10});
+  check(50,130,120,120);
+  apply({kind:'dispatch',shop,product,id:randomUUID(),start:'10:00',pieces:50});
+  check(0,180,160,120);
+  apply({kind:'edit',id,shop,product,start:t.EXTRA_RUN,pieces:45});
+  check(0,105,85,45);
+  apply({kind:'undo',shop,product,id});
+  check(0,60,40,0);
+  apply({kind:'restore',shop,product,id});
+  check(0,105,85,45);
+});

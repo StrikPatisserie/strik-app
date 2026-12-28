@@ -54,7 +54,7 @@
 .tabs a[aria-current] { background: #344a3c; color: white; border-color: #344a3c; }
 .tripTable { background: white; border: 1px solid #c3d3bc; border-radius: 12px; overflow-x: auto; }
 .tripTable table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.tripTable caption { text-align: left; padding: 14px; font-size: 1.15rem; font-weight: 800; }
+.tripTable .tableLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .tripTable :is(th,td) { text-align: right; padding: 10px 14px; border-top: 1px solid #dde4d9; }
 .tripTable th:first-child { text-align: left; }
 .tripTable thead { background: #eff3ed; }
@@ -62,19 +62,36 @@
 .tripTable tfoot, .tripTable tfoot td:last-child { background: #c3d3bc; font-weight: 700; }
 .tripTable td strong { font-size: 1.25rem; }
 .tripTable small { display: block; color: #4a604c; white-space: nowrap; }
-.tripHistory { margin-top: 12px; }
-.tripHistory summary { cursor: pointer; text-decoration: underline; }
-.tripEntry { list-style: none; border-top: 1px solid #d5dacd; padding: 12px 0; margin-top: 8px; }
-.tripSummary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.tripSummary small { display: block; color: #51604f; }
-.tripSummary .buttons { margin: 0; }
+.runLog { background: white; border: 1px solid #d5dacd; border-radius: 10px; font-size: .86rem; margin-top: 12px; padding: 0 14px; }
+.runLog summary { cursor: pointer; font-weight: 700; padding-block: 11px; }
+.runLog summary:focus-visible { outline: 3px solid #715066; }
+.runLog ul { padding: 0; }
+.runLog p { padding-bottom: 8px; }
+.tripHistory summary { font-size: .82rem; font-weight: 500; }
+.tripEntry { list-style: none; border-top: 1px solid #d5dacd; padding: 6px 0; }
+.tripSummary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
+.tripSummary small { display: block; color: #51604f; font-size: .76rem; }
+.tripSummary .buttons { margin: 0; gap: 6px; }
+.page .tripSummary button { min-height: 34px; font-size: .8rem; padding: 4px 9px; }
 .page button.removeTrip { color: #77382d; border-color: #d7b4ab; }
-.crateField { display: grid; gap: 4px; }
-.crateStepper { display: flex; gap: 4px; }
-.crateStepper button { min-width: 44px; font-size: 1.15rem; }
-.crateStepper input { width: 5em; text-align: center; }
-.filters output { align-self: end; padding: 10px 0; font-variant-numeric: tabular-nums; }
-@media (max-width: 620px) {
+.sendRun {
+  margin-top: 12px; border: 1px solid #c3d3bc; border-radius: 12px; padding: 14px; background: white;
+  display: flex; gap: 12px 20px; align-items: flex-start; flex-wrap: wrap; font-size: .9rem;
+}
+.sendRun > label { flex: 1 1 135px; }
+.sendRun > div { flex: 2 1 245px; min-width: 0; }
+.sendRun > .primary { flex: 1 1 auto; margin-top: 1.65rem; }
+.sendRun > div > strong { display: block; margin-bottom: 4px; }
+.pieceField { min-width: 0; }
+.pieceControls { display: flex; gap: 6px; align-items: center; }
+.pieceControls input { flex: 1 1 76px; min-width: 0; font-size: 1.1rem; text-align: center; font-weight: 750; padding: 6px 2px; appearance: textfield; }
+.pieceControls input::-webkit-inner-spin-button, .pieceControls input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.pieceControls button { flex: 0 0 auto; padding: 6px 10px; font-size: .88rem; background: #eff3ed; color: #344a3c; }
+.pieceField output { display: block; margin-top: 3px; font-size: .81rem; color: #4a604c; font-weight: 600; }
+@media (max-width: 760px) {
+  .sendRun > .primary { margin-top: 0; }
+  .sendRun { padding: 12px; }
+  .pieceControls button { padding-inline: 7px; }
   .tripTable :is(th,td) { padding: 8px 5px; font-size: .86rem; }
 }
 
@@ -98,22 +115,17 @@
   background: #fff; border: 1px solid #c3d3bc; border-radius: 12px;
   padding: 18px; font-variant-numeric: tabular-nums;
 }
-.extraForm > p { margin: 3px 0 15px; color: #465946; font-size: .94rem; }
+.extraForm > h2 { margin-bottom: 12px; }
 .extraHeader, .extraRow {
-  display: grid; align-items: center; gap: 8px; text-align: center;
-  grid-template-columns: minmax(165px,1.3fr) minmax(155px,1fr) minmax(124px,1fr) minmax(76px,.6fr) minmax(80px,.6fr);
+  display: grid; align-items: center; gap: 10px; text-align: center;
+  grid-template-columns: minmax(160px,1.3fr) minmax(245px,1.65fr) minmax(140px,1.2fr);
 }
 .extraHeader { background: #eff3ed; border-radius: 7px; padding: 9px 0; font-size: .87rem; font-weight: 750; }
 .extraHeader span:first-child, .extraProduct { text-align: left; padding-left: 10px; }
-.extraRow { border-bottom: 1px solid #dde4d9; padding: 12px 0; }
+.extraRow { border-bottom: 1px solid #dde4d9; padding: 10px 0; }
 .extraRow small { display: block; font-size: .82rem; margin-top: 4px; color: #4a604c; }
-.extraRow .crateStepper { justify-content: center; }
-.extraRow .crateStepper input { width: 4.2em; font-weight: 700; padding-inline: 3px; appearance: textfield; }
-.extraRow .crateStepper input::-webkit-inner-spin-button, .extraRow .crateStepper input::-webkit-outer-spin-button { appearance: none; margin: 0; }
-.extraRow .crateStepper button { padding-inline: 7px; }
-.extraNumber b, .extraNumber strong { font-size: 1.24rem; overflow-wrap: anywhere; }
-.extraNumber b { color: #36593e; }
-.runBadge, .extraRow .overPlan, .tripTable .overPlan {
+.extraNumber strong { font-size: 1.18rem; overflow-wrap: anywhere; }
+.runBadge, .tripTable .overPlan {
   display: inline-block; font-size: .8rem; font-weight: 700; background: #f0e7ed;
   border-radius: 5px; padding: 2px 6px; color: #614457;
 }
@@ -122,26 +134,24 @@
 .extraFooter { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 15px; }
 .extraFooter output { margin-right: auto; font-size: 1.2rem; font-weight: 800; color: #344a3c; }
 .mobileLabel { display: none; }
-@container (max-width: 700px) {
+@container (max-width: 680px) {
   .extraHeader { display: none; }
-  .extraRow { grid-template-columns: minmax(140px,1.15fr) minmax(106px,1fr); gap: 8px 4px; padding: 10px 0; }
-  .extraProduct { grid-column: 1/-1; padding-left: 0; }
-  .extraProduct small { display: inline-block; margin-right: 6px; }
-  .extraProduct strong { display: block; }
+  .extraRow { grid-template-columns: minmax(0,1fr); gap: 6px; padding: 10px 0; }
+  .extraProduct, .extraInput { padding-left: 0; }
+  .extraProduct { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px; }
+  .extraProduct small { margin: 0; }
+  .extraInput { text-align: left; }
   .mobileLabel { display: block; font-size: .8rem; margin-bottom: 4px; font-weight: 650; }
   .extraNumber { background: #eff3ed; border-radius: 5px; padding: 4px; }
+  .extraNumber small { display: inline-block; margin: 0 0 0 5px; }
   .extraNumber .mobileLabel { display: inline; }
-  .extraNumber b, .extraNumber strong { font-size: 1rem; }
-  .extraRow .crateStepper input { width: 3.3em; }
+  .extraNumber strong { font-size: 1rem; }
   .extraFooter .primary { flex-grow: 1; }
   .extraForm { padding: 12px; }
 }
 @container (max-width: 460px) {
   .runShops { grid-template-columns: 1fr 1fr; }
   .extraFooter .primary { width: 100%; }
-}
-@container (max-width: 285px) {
-  .extraRow { grid-template-columns: 1fr; }
 }
 @media (max-width: 900px) {
   .page .addRun { display: block; margin: 4px 0 0; }
