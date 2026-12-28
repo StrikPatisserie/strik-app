@@ -12,6 +12,7 @@ import { filterAllowedItems, canViewHomeDayRevenue, hasFullAccess } from "./lib/
 import LentEmballageNotice from "./winkel/LentEmballageNotice";
 import { canReceiveLentEmballage } from "./winkel/lentEmballage";
 import BestellijstLink from './winkel/BestellijstLink';
+import OliebollenAfhalenLink from './winkel/OliebollenAfhalenLink';
 import { canViewOrders } from './winkel/kerst-bestellijst/access';
 import HomeDayRevenue from "./HomeDayRevenue";
 import { getCurrentProfile } from "./lib/auth/session";
@@ -147,7 +148,10 @@ export default async function Home() {
             <p className="mt-6 max-w-lg text-sm font-bold leading-relaxed text-[#49342d]/75 sm:text-base xl:mt-7">
               Fijn dat je er bent. Alles wat je vandaag nodig hebt, vind je vanuit hier.
             </p>
-            {!hasFullAccess(profile) && canViewOrders(profile) && <BestellijstLink />}
+            <div className="flex flex-wrap items-center gap-x-4">
+              <OliebollenAfhalenLink profile={profile} home />
+              {!hasFullAccess(profile) && canViewOrders(profile) && <BestellijstLink />}
+            </div>
             {canReceiveLentEmballage(profile) && <LentEmballageNotice />}
             {canViewHomeDayRevenue(profile) && <HomeDayRevenue />}
             {isManagerHome && localDay.slice(5) >= "12-01" && localDay.slice(5) <= "12-24" && <Suspense fallback={null}><KerstmatrixCard delivery={localDay.slice(0,4) + "-12-24"} /></Suspense>}

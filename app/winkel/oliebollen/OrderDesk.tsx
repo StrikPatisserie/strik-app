@@ -13,7 +13,7 @@ import { reminderLabel } from '../../oliebollenshop/reminders';
 import shopStyles from '../../oliebollenshop/shop.module.css';
 import styles from './desk.module.css';
 
-type Data = { config: ShopConfig; states: StoreState[]; stores: string[]; entryStores: string[]; manager: boolean; businessByDate?: BusinessByDate | null };
+type Data = { date?: string; config: ShopConfig; states: StoreState[]; stores: string[]; entryStores: string[]; manager: boolean; businessByDate?: BusinessByDate | null };
 type Action = { action: string; store?: string; command?: Command; [key: string]: unknown };
 function demoData(year: number, onlyStore?: string): Data {
   const config = { ...emptyConfig(year), enabled: true };
@@ -33,11 +33,11 @@ function Modal({ title, children, onClose, closeDisabled = false }: { title: str
   }, []);
   return <dialog ref={ref} className={styles.dialog} onCancel={e => { e.preventDefault(); if (!closeDisabled) onClose(); }} aria-label={title}><header><h2>{title}</h2><button type="button" disabled={closeDisabled} onClick={onClose} aria-label="Sluiten">×</button></header>{children}</dialog>;
 }
-export default function OrderDesk({ year, fromHoliday = false, initialDate = '', previewOnly = false, previewStore, initialStore = '', startNewOrder = false, initialEntryStore = '' }: { year: number; fromHoliday?: boolean; initialDate?: string; previewOnly?: boolean; previewStore?: string; initialStore?: string; startNewOrder?: boolean; initialEntryStore?: string }) {
+export default function OrderDesk({ year, pickupOnly, fromHoliday = false, initialDate = '', previewOnly = false, previewStore, initialStore = '', startNewOrder = false, initialEntryStore = '' }: { year: number; pickupOnly?: 'start' | 'winkel'; fromHoliday?: boolean; initialDate?: string; previewOnly?: boolean; previewStore?: string; initialStore?: string; startNewOrder?: boolean; initialEntryStore?: string }) {
   const [data, setData] = useState<Data | null>(() => previewOnly ? demoData(year, previewStore) : null);
   const demo = previewOnly;
   const dates = pickupDates(year);
-  const [date, setDate] = useState(() => dates.includes(initialDate) ? initialDate : dates.includes(localDate()) ? localDate() : `${year}-12-31`);
+  const [selectedDate, setDate] = useState(() => dates.includes(initialDate) ? initialDate : dates.includes(localDate()) ? localDate() : `${year}-12-31`);
   const [store, setStore] = useState(previewOnly ? previewStore || 'ziekerstraat' : initialStore), [query, setQuery] = useState(''), [slot, setSlot] = useState(''), [status, setStatus] = useState('open');
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [fresh, setFresh] = useState(previewOnly), [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<'extra' | 'telling' | 'settings' | 'edit' | 'delete' | 'new' | 'evening-test' | null>(startNewOrder ? 'new' : null), [shown, setShown] = useState(60);
@@ -52,22 +52,37 @@ export default function OrderDesk({ year, fromHoliday = false, initialDate = '',
   function rememberPending(value: Record<string, unknown> | null) { pending.current = value; setHasPending(Boolean(value)); }
   const busyRef = useRef(false), lastRead = useRef(0);
   const invalidateReads = useCallback(() => { ++lastRead.current; }, []);
-  const requestAllShops = store === 'alle';
+  const requestAllShops = !pickupOnly && store === 'alle';
+  const pickupDay = useRef(initialDate);
+  const date = pickupOnly && data?.date ? data.date : selectedDate;
+  const endpoint = pickupOnly ? '/api/oliebollenshop/afhalen' : '/api/oliebollenshop/manage';
   const load = useCallback(async () => {
     if (demo) return;
     const request = ++lastRead.current;
     try {
-      const response = await fetch(`/api/oliebollenshop/manage?year=${year}${requestAllShops ? '&winkel=alle' : ''}`, { cache: 'no-store' });
+      const response = await fetch(pickupOnly ? endpoint : `${endpoint}?year=${year}${requestAllShops ? '&winkel=alle' : ''}`, { cache: 'no-store' });
       const body = await response.json();
-      if (!response.ok) throw new Error(body.message || 'Laden is niet gelukt.');
       if (request !== lastRead.current) return;
+      if (!response.ok) {
+        if (pickupOnly && [401, 403].includes(response.status)) setData(null);
+        throw new Error(body.message || 'Laden is niet gelukt.');
+      }
+      if (pickupOnly && body.stores?.[0] !== initialStore) {
+        setData(null);
+        throw new Error('Het winkelaccount is gewijzigd. Open de afhaallijst opnieuw.');
+      }
+      if (pickupOnly && body.date !== pickupDay.current) {
+        pickupDay.current = body.date;
+        setQuery(''); setStatus('open'); setSlot(''); setShown(60);
+        setLastCollected(null); setNotice('');
+      }
       setData(body); setFresh(true);
       setStore(current => {
         if (current === 'alle' && SHOPS.every(shop => body.stores.includes(shop.id))) return current;
         return body.stores.includes(current) ? current : body.stores[0] || '';
       });
     } catch (e) { if (request === lastRead.current) { setFresh(false); setError(e instanceof Error ? e.message : 'De verbinding is onderbroken.'); } }
-  }, [demo, year, requestAllShops]);
+  }, [demo, year, requestAllShops, pickupOnly, endpoint, initialStore]);
   useEffect(() => {
     if (demo) return;
     void load(); const interval = setInterval(() => { if (!document.hidden && !busyRef.current) void load(); }, 10000);
@@ -94,7 +109,7 @@ export default function OrderDesk({ year, fromHoliday = false, initialDate = '',
         else if (body.action === 'command') setData({ ...data, states: data.states.map(s => s.store === body.store ? applyCommand(s, body.command as Command, data.config, String(body.id), `${date}T09:00:00Z`, 'Voorbeeld') : s) });
       } else {
         rememberPending(body);
-        const response = await fetch('/api/oliebollenshop/manage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         const result = await response.json();
         if (!response.ok) {
           if (response.status < 500) rememberPending(null);
@@ -121,7 +136,9 @@ export default function OrderDesk({ year, fromHoliday = false, initialDate = '',
     const selected = data?.states.find(s => s.store === store); if (!selected) return;
     setExtra(Object.fromEntries(data!.config.products.map(p => [p.id, storeForDate(selected, date).extra[p.id] || 0]))); setExtraRevision(selected.revision); setDialog('extra');
   }
-  const back = fromHoliday
+  const back = pickupOnly === 'start'
+    ? <Link href="/" className={styles.back}>← Start</Link>
+    : fromHoliday
     ? <Link href={`/feestdagen/oud-en-nieuw?jaar=${year}`} className={styles.back}>← Oud &amp; Nieuw</Link>
     : <Link href="/winkel" className={styles.back}>← Winkel</Link>;
   if (!data) return <div data-app-background="sand" className={`${styles.page} ${styles.compactDesk}`}>{back}<h1>Oliebollen · {pickupDateLabel(date, false)}</h1><p>{error || 'Bestellingen ophalen…'}</p><button onClick={() => void load()}>Opnieuw laden</button></div>;
@@ -149,14 +166,14 @@ export default function OrderDesk({ year, fromHoliday = false, initialDate = '',
   }
   return <div data-app-background="sand" className={`${styles.page} ${styles.compactDesk}`}>
     <header className={styles.header}>
-      <div className={styles.deskTitle}>{back}<div><h1>Oliebollen</h1><span>{pickupDateLabel(date, false)}</span>{!data.config.enabled && !demo && <small className={styles.shopStatus}>Online shop dicht</small>}</div></div>
+      <div className={styles.deskTitle}>{back}<div><h1>{pickupOnly ? 'Oliebollen afhalen' : 'Oliebollen'}</h1><span>{pickupDateLabel(date, false)}</span>{!pickupOnly && !data.config.enabled && !demo && <small className={styles.shopStatus}>Online shop dicht</small>}</div></div>
     </header>
     <section className={styles.storeBar} aria-label="Winkel en afhalen">
       <div className={styles.storeScope}>
         {allowedShops.length > 1 ? <label>Afhaaloverzicht van<select aria-label="Winkel" value={store} onChange={e => { setStore(e.target.value); if (e.target.value !== 'alle' && !dates.includes(date)) setDate(dates[dates.length - 1]); setQuery(''); setSlot(''); setStatus('open'); setShown(60); setNotice(''); setLastCollected(null); }}>{allowedShops.map(s => <option key={s.id} value={s.id}>{s.name.replace('Strik ', '')}</option>)}{canSeeAll && <option value="alle">Alle winkels</option>}</select></label> : <div><span>Afhaaloverzicht van</span><strong>{selectedShop?.name.replace('Strik ', '')}</strong></div>}
-        <label>Afhaaldag<select value={date} onChange={event => { setDate(event.target.value); setSlot(''); setQuery(''); setStatus('open'); setShown(60); setNotice(''); setLastCollected(null); }}>{overviewDates.map(day => <option key={day} value={day}>{pickupDateLabel(day, false)}</option>)}</select></label>
+        {!pickupOnly && <label>Afhaaldag<select value={date} onChange={event => { setDate(event.target.value); setSlot(''); setQuery(''); setStatus('open'); setShown(60); setNotice(''); setLastCollected(null); }}>{overviewDates.map(day => <option key={day} value={day}>{pickupDateLabel(day, false)}</option>)}</select></label>}
       </div>
-      <div className={styles.tools}>
+      {!pickupOnly && <div className={styles.tools}>
         <button type="button" className={styles.newOrderLink} disabled={!ready || !dates.includes(date)} onClick={() => { setEntryStore(allShops ? '' : store); setDialog('new'); }}>＋ Bestelling invoeren</button>
         {data.manager && !demo && dates.includes(date) && <button type="button" disabled={!ready} onClick={() => {
           setError(''); setDialog('telling');
@@ -171,7 +188,7 @@ export default function OrderDesk({ year, fromHoliday = false, initialDate = '',
           <button disabled={!ready} onClick={() => { setDraft(data.config); setDialog('settings'); }}>Instellingen</button>
           <Link href="/oliebollenshop?voorbeeld=1" target="_blank">Shop bekijken ↗</Link>
         </div></details>}
-      </div>
+      </div>}
     </section>
     {demo && <p className={styles.demoNote}>Voorbeeld · verzonnen klanten, niets wordt opgeslagen of gemaild.</p>}
     {error && <div className={shopStyles.error} role="alert">{error}{hasPending && <button disabled={busy} onClick={() => { void mutate({ action: '' }, true).catch(() => undefined); }}>Opnieuw controleren</button>}</div>}
@@ -180,7 +197,7 @@ export default function OrderDesk({ year, fromHoliday = false, initialDate = '',
     {showProduction && (production
       ? <ProductionSummary rows={production} date={date} />
       : <section className={styles.dayProduction} aria-live="polite"><h2>Totale dagproductie</h2><p>{data.businessByDate === null ? 'De B2B-aantallen zijn niet beschikbaar. Het dagtotaal volgt zodra ze weer geladen zijn.' : 'Dagtotaal ophalen…'}</p></section>)}
-    <section className={styles.pickupSummary} aria-label="Producttotalen voor de hele afhaaldag">
+    {!pickupOnly && <section className={styles.pickupSummary} aria-label="Producttotalen voor de hele afhaaldag">
       <div className={styles.pickupSummaryHeading}><h2>Nog mee te geven</h2><p>{activeOrders.length} {activeOrders.length === 1 ? 'bestelling' : 'bestellingen'} nog afhalen</p></div>
       <div className={styles.pickupProducts}>{totals.filter(t => t.product.active || t.ordered > 0).map(t => <article key={t.product.id} className={styles.pickupProduct} aria-label={t.product.name}>
         <h3>{shortProductName(t.product.id, t.product.name)}</h3>
@@ -191,11 +208,11 @@ export default function OrderDesk({ year, fromHoliday = false, initialDate = '',
         <p className={styles.pickupOrdered}><span>Totaal besteld</span><b>{t.ordered.toLocaleString('nl-NL')}</b></p>
       </article>)}</div>
       <p className={styles.pickupSummaryNote}>Hele afhaaldag · inclusief gratis stuks</p>
-    </section>
+    </section>}
     <section className={styles.orderSection} aria-label="Bestellingen">
       <div className={styles.listHeading}><h2>Bestellingen</h2><span>Online &amp; in de winkel besteld</span></div>
       <div className={styles.filters}>
-        <label className={styles.search}>Klant zoeken<input type="search" value={query} placeholder="Naam, e-mail, telefoon of bestelnummer" onChange={e => { setQuery(e.target.value); setShown(60); }} /></label>
+        <label className={styles.search}>Klant zoeken<input type="search" value={query} placeholder={pickupOnly ? 'Naam of bestelnummer' : 'Naam, e-mail, telefoon of bestelnummer'} onChange={e => { setQuery(e.target.value); setShown(60); }} /></label>
         <label>Tijdvak<select value={slot} onChange={e => { setSlot(e.target.value); setShown(60); }}><option value="">Alle tijdvakken</option>{slotsForDate(date, storeOrders.map(order => order.slot)).map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
       </div>
       <div className={styles.statusTabs} role="group" aria-label="Status">
@@ -207,13 +224,13 @@ export default function OrderDesk({ year, fromHoliday = false, initialDate = '',
         <div className={styles.lines}>{o.lines.map(l => <span key={l.productId}><b>{l.quantity} ×</b> {shortProductName(l.productId, l.name)}{l.freeQuantity > 0 && <small>incl. {l.freeQuantity} gratis</small>}</span>)}</div>
         <div className={styles.orderAction}>
           <div className={styles.amount}><small>{o.status === 'collected' ? 'Betaald' : o.status === 'cancelled' ? 'Geannuleerd' : 'Bij afhalen'}</small><b>{money(o.totalCents)}</b></div>
-          <div className={styles.rowButtons}>{o.status === 'open' ? <><button className={styles.collectButton} disabled={!ready} onClick={() => orderAction(o, 'collect')}>Betaald &amp; meegegeven ✓</button><button className={styles.editLink} disabled={!ready} onClick={() => { setEditing(o); setDialog('edit'); setError(''); }}>Bestelling wijzigen</button></> : o.status === 'collected' ? <><strong className={styles.collectedLabel}>✓ Meegegeven</strong><button className={styles.undoButton} disabled={!ready} onClick={() => orderAction(o, 'reopen')}>↶ Terugzetten</button></> : <div className={styles.cancelledActions}><strong>Geannuleerd</strong><button type="button" className={styles.deleteButton} disabled={!ready} aria-label={`Geannuleerde bestelling ${o.number} verwijderen`} title="Geannuleerde bestelling verwijderen" onClick={() => { setDeleting(o); setDialog('delete'); setError(''); }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 10v7m4-7v7" /></svg></button></div>}</div>
+          <div className={styles.rowButtons}>{o.status === 'open' ? <><button className={styles.collectButton} disabled={!ready} onClick={() => orderAction(o, 'collect')}>Betaald &amp; meegegeven ✓</button>{!pickupOnly && <button className={styles.editLink} disabled={!ready} onClick={() => { setEditing(o); setDialog('edit'); setError(''); }}>Bestelling wijzigen</button>}</> : o.status === 'collected' ? <><strong className={styles.collectedLabel}>✓ Meegegeven</strong><button className={styles.undoButton} disabled={!ready} onClick={() => orderAction(o, 'reopen')}>↶ Terugzetten</button></> : <div className={styles.cancelledActions}><strong>Geannuleerd</strong><button type="button" className={styles.deleteButton} disabled={!ready} aria-label={`Geannuleerde bestelling ${o.number} verwijderen`} title="Geannuleerde bestelling verwijderen" onClick={() => { setDeleting(o); setDialog('delete'); setError(''); }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 10v7m4-7v7" /></svg></button></div>}</div>
         </div>
-        <details className={styles.orderDetails}><summary>Contact &amp; details</summary><div><span>{o.phone}{o.email && ` · ${o.email}`}</span><span>{o.source === 'online' ? 'Online besteld' : 'In de winkel ingevoerd'}</span>{o.email && <span>{o.mailStatus === 'sent' ? 'Bevestiging verstuurd' : o.mailStatus === 'uncertain' ? 'Mailstatus onzeker; beheer moet dit controleren.' : 'Bevestiging nog niet verstuurd'}</span>}<span>{reminderLabel(o)}</span>{o.lastEditId && <span>{o.changeMailStatus === 'sent' ? 'Wijzigingsmail verstuurd' : o.changeMailStatus === 'none' ? 'Gewijzigd zonder klantmail' : o.changeMailStatus === 'uncertain' ? 'Wijzigingsmail: verzendstatus onzeker; beheer moet dit controleren.' : 'Wijzigingsmail volgt; wordt automatisch opnieuw geprobeerd.'}</span>}{o.totalCents > LARGE_ORDER_THRESHOLD_CENTS && <span>{o.largeOrderMailStatus === 'sent' ? 'Grote bestelling: melding naar info verstuurd' : o.largeOrderMailStatus === 'uncertain' ? 'Interne melding: verzendstatus onzeker; beheer moet dit controleren.' : o.status === 'open' ? 'Grote bestelling: melding naar info volgt binnen enkele minuten' : 'Geen interne melding meer nodig'}</span>}<div className={styles.tools}>{o.status === 'open' && <button disabled={!ready} onClick={() => orderAction(o, 'cancel')}>Bestelling annuleren</button>}{o.status === 'open' && ['pending', 'failed'].includes(o.mailStatus) && <button disabled={!ready} onClick={() => run({ action: 'mail', store: o.store, orderId: o.id })}>Bevestiging opnieuw proberen</button>}</div></div></details>
+        {!pickupOnly && <details className={styles.orderDetails}><summary>Contact &amp; details</summary><div><span>{o.phone}{o.email && ` · ${o.email}`}</span><span>{o.source === 'online' ? 'Online besteld' : 'In de winkel ingevoerd'}</span>{o.email && <span>{o.mailStatus === 'sent' ? 'Bevestiging verstuurd' : o.mailStatus === 'uncertain' ? 'Mailstatus onzeker; beheer moet dit controleren.' : 'Bevestiging nog niet verstuurd'}</span>}<span>{reminderLabel(o)}</span>{o.lastEditId && <span>{o.changeMailStatus === 'sent' ? 'Wijzigingsmail verstuurd' : o.changeMailStatus === 'none' ? 'Gewijzigd zonder klantmail' : o.changeMailStatus === 'uncertain' ? 'Wijzigingsmail: verzendstatus onzeker; beheer moet dit controleren.' : 'Wijzigingsmail volgt; wordt automatisch opnieuw geprobeerd.'}</span>}{o.totalCents > LARGE_ORDER_THRESHOLD_CENTS && <span>{o.largeOrderMailStatus === 'sent' ? 'Grote bestelling: melding naar info verstuurd' : o.largeOrderMailStatus === 'uncertain' ? 'Interne melding: verzendstatus onzeker; beheer moet dit controleren.' : o.status === 'open' ? 'Grote bestelling: melding naar info volgt binnen enkele minuten' : 'Geen interne melding meer nodig'}</span>}<div className={styles.tools}>{o.status === 'open' && <button disabled={!ready} onClick={() => orderAction(o, 'cancel')}>Bestelling annuleren</button>}{o.status === 'open' && ['pending', 'failed'].includes(o.mailStatus) && <button disabled={!ready} onClick={() => run({ action: 'mail', store: o.store, orderId: o.id })}>Bevestiging opnieuw proberen</button>}</div></div></details>}
       </article>)}</div>
-      {orders.length === 0 && <p className={styles.empty}>{query ? 'Geen bestelling gevonden. Probeer ook e-mail, telefoonnummer of bestelnummer.' : 'Geen bestellingen in deze selectie.'}</p>}{orders.length > shown && <button className={styles.more} onClick={() => setShown(shown + 60)}>Meer bestellingen tonen</button>}
+      {orders.length === 0 && <p className={styles.empty}>{query ? pickupOnly ? 'Geen bestelling gevonden. Controleer de naam of het bestelnummer.' : 'Geen bestelling gevonden. Probeer ook e-mail, telefoonnummer of bestelnummer.' : 'Geen bestellingen in deze selectie.'}</p>}{orders.length > shown && <button className={styles.more} onClick={() => setShown(shown + 60)}>Meer bestellingen tonen</button>}
     </section>
-    <details className={styles.production} data-production><summary>Voorraad & productie</summary><div className={styles.stockHelp}><p>Het winkeltotaal bevat alle bestellingen, inclusief gratis stuks. Houd in de winkel de nog af te halen stuks apart.</p>{data.manager && store && !allShops && <button disabled={!ready} onClick={openExtra}>Extra winkelvoorraad</button>}</div><div className={styles.tableScroll}><table><thead><tr><th>Winkel / product</th><th>Klantbestellingen</th><th>Losse verkoop</th><th>Totaal te leveren</th></tr></thead><tbody>{selectedStates.map(s => <StoreRows key={s.store} state={s} config={data.config} />)}{selectedStates.length > 1 && totals.map(t => <tr className={styles.totalRow} key={t.product.id}><th>Totaal {t.product.name.toLowerCase()}</th><td>{t.ordered}</td><td>{t.extra}</td><td><b>{t.ordered + t.extra}</b></td></tr>)}</tbody></table></div><p className={styles.small}>Afvinken verandert het productietotaal niet. Het aantal nog af te halen stuks neemt wel af. De losse verkoop is inclusief de aanvulling tot een halve krat.</p></details>
+    {!pickupOnly && <details className={styles.production} data-production><summary>Voorraad & productie</summary><div className={styles.stockHelp}><p>Het winkeltotaal bevat alle bestellingen, inclusief gratis stuks. Houd in de winkel de nog af te halen stuks apart.</p>{data.manager && store && !allShops && <button disabled={!ready} onClick={openExtra}>Extra winkelvoorraad</button>}</div><div className={styles.tableScroll}><table><thead><tr><th>Winkel / product</th><th>Klantbestellingen</th><th>Losse verkoop</th><th>Totaal te leveren</th></tr></thead><tbody>{selectedStates.map(s => <StoreRows key={s.store} state={s} config={data.config} />)}{selectedStates.length > 1 && totals.map(t => <tr className={styles.totalRow} key={t.product.id}><th>Totaal {t.product.name.toLowerCase()}</th><td>{t.ordered}</td><td>{t.extra}</td><td><b>{t.ordered + t.extra}</b></td></tr>)}</tbody></table></div><p className={styles.small}>Afvinken verandert het productietotaal niet. Het aantal nog af te halen stuks neemt wel af. De losse verkoop is inclusief de aanvulling tot een halve krat.</p></details>}
     {dialog === 'new' && <Modal title="Bestelling invoeren" closeDisabled={entryLocked} onClose={() => setDialog(null)}>
       <NewOrderEntry config={data.config} initialDate={date} stores={data.entryStores} initialStore={entryStore} preview={demo} onLockChange={setEntryLocked} onClose={() => setDialog(null)} onSaved={(targetStore, order, id) => {
         if (demo) setData(current => current && ({ ...current, states: current.states.map(s => s.store === targetStore ? addOrder(s, order, current.config, { id, fingerprint: id, mailId: crypto.randomUUID(), source: 'winkel', actor: 'Voorbeeld', at: `${year}-12-30T12:00:00Z` }) : s) }));

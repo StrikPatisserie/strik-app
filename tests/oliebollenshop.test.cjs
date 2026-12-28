@@ -285,6 +285,72 @@ test('management menu flag and direct settings/extra-stock requests enforce the 
     assert.equal(writes, permitted ? 2 : 0);
   }
 });
+test('ice iPads use the four shared accounts and the same pickup status as the shop, without exposing other orders', async () => {
+  let now = '2026-12-28T07:30:00Z', profile = null;
+  const states = {}, reads = [], writes = [];
+  const stubs = {
+    Date: class extends Date { constructor(...args){ super(...(args.length ? args : [now])); } },
+    '../../../lib/auth/session': {getCurrentProfile: async () => profile},
+    '../../../oliebollenshop/server': {
+      readConfig: async () => config(), requestBody: r => r.json(),
+      readStore: async (year, store) => { reads.push([year, store]); return states[store]; },
+      mutateStore: async (year, store, actor, change) => {
+        assert.equal(year,2026); assert.equal(actor,profile.id);
+        const next = change(states[store]);
+        if (next !== states[store]) writes.push(store);
+        return states[store] = next;
+      },
+      json: data => Response.json(data),
+      errorResponse: e => Response.json({message:e.message}, {status:e.status || 503}),
+    },
+  };
+  const api = loader('app/api/oliebollenshop/afhalen/route.ts',stubs);
+  const desk = loader('app/api/oliebollenshop/manage/route.ts',stubs);
+  const request = body => new Request('https://app.test/api/oliebollenshop/afhalen', {method:'POST',body:JSON.stringify(body)});
+  for (const invalid of [null,{active:true,email:'ijs@example.invalid',role:'ijs'},{active:false,email:'strikpatisserielent@gmail.com',role:'winkel'}]) {
+    profile = invalid;
+    assert.equal((await api.GET()).status,403);
+    assert.equal((await api.POST(request({}))).status,403);
+  }
+  assert.equal(reads.length,0);
+  for (const {id:store} of m.SHOPS) {
+    const account = store === 'heyendaal' ? 'heyendaalseweg' : store;
+    profile = {active:true,id:store,email:'strikpatisserie'+account+'@gmail.com',role:'winkel',store,permissions:{}};
+    let state = m.emptyStore(2026,store);
+    for (const [name,day,source] of [['Web',28,'online'],['Kassa',28,'winkel'],['Morgen',29,'online'],['Vervallen',28,'online'],['Verplaatst',28,'winkel']]) {
+      state = m.addOrder(state,input({name,pickupDate:'2026-12-'+day}),config(),{id:randomUUID(),fingerprint:'private',mailId:randomUUID(),source,at:now,actor:'staff'});
+    }
+    const [order,,future,cancelled,moved] = state.orders;
+    cancelled.status='cancelled'; moved.movedTo='other'; states[store]=state;
+    const view = await (await api.GET()).json();
+    assert.deepEqual(view.stores,[store]); assert.deepEqual(reads.at(-1),[2026,store]);
+    assert.deepEqual(view.states[0].orders.map(o=>o.name),['Web','Kassa']);
+    assert.equal(view.states[0].orders[0].totalCents,order.totalCents);
+    assert.doesNotMatch(JSON.stringify(view),/private|sam@example|0612345678|Vervallen|Verplaatst|Morgen/);
+    const command = {kind:'collect',orderId:order.id,orderRevision:1};
+    const body = {action:'command',id:randomUUID(),store,year:2026,command};
+    assert.equal((await api.POST(request({...body,store:store==='lent'?'heyendaal':'lent'}))).status,403);
+    for (const kind of ['cancel','delete','extra']) {
+      assert.equal((await api.POST(request({...body,command:{...command,kind}}))).status,403);
+    }
+    assert.equal((await api.POST(request({...body,command:{...command,orderId:future.id}}))).status,409);
+    assert.equal((await api.POST(request({...body,command:{...command,orderId:moved.id}}))).status,409);
+    assert.equal((await api.POST(request(body))).status,200);
+    assert.equal((await api.POST(request(body))).status,200);
+    const shop = await (await desk.GET(new Request('https://app.test/api/oliebollenshop/manage?year=2026'))).json();
+    assert.equal(shop.states[0].orders[0].status,'collected');
+    assert.equal((await desk.POST(request({...body,id:randomUUID()}))).status,409);
+    assert.equal((await api.POST(request({...body,id:randomUUID()}))).status,409);
+    const undo = {...body,id:randomUUID(),command:{...command,kind:'reopen',orderRevision:2}};
+    assert.equal((await api.POST(request(undo))).status,200);
+    assert.equal(states[store].orders[0].status,'open');
+    assert.equal(writes.filter(s=>s===store).length,2);
+  }
+  now='2026-12-28T23:01:00Z';
+  assert.deepEqual((await (await api.GET()).json()).states[0].orders.map(o=>o.name),['Morgen']);
+  now='2026-12-31T23:01:00Z';
+  assert.equal((await api.GET()).status,403);
+});
 test('API denies cross-store pickup commands before touching storage', async () => {
   let writes = 0;
   const api = loader('app/api/oliebollenshop/manage/route.ts', {

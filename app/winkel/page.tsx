@@ -1,5 +1,6 @@
 import BestellijstLink from './BestellijstLink';
 import OliebollenLink from './OliebollenLink';
+import OliebollenAfhalenLink from './OliebollenAfhalenLink';
 import { initialShopStore, shopStores } from '../oliebollenshop/access';
 import { canViewOrders } from './kerst-bestellijst/access';
 import LentEmballageNotice from "./LentEmballageNotice";
@@ -61,6 +62,7 @@ export default async function WinkelPage() {
       title="Winkel"
       description="Alles voor de werkdag in de winkel, rustig bij elkaar."
       icon={strikIcons.winkel}
+      overview={<OliebollenAfhalenLink profile={profile} />}
       items={visibleItems}
       toolbar={canReceiveLentEmballage(profile) ? <LentEmballageNotice /> : undefined}
     >
