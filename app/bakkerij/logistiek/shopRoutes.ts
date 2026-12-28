@@ -72,35 +72,112 @@ export function isGennepRouteDay(date: string) {
   return /^2026-12-(29|30|31)$/.test(date);
 }
 
-// The driver's app and printed routes already include the return to Malden.
-// Reserve the round without creating a customer order or guessing a load.
-export function gennepRoute(date: string, receipts: LogisticsReceipt[], definitive: boolean): LogisticsRouteDraftRound | null {
-  if (!isGennepRouteDay(date)) return null;
-  const candidates = receipts.filter(bon => /^(?:ah|albert\s*heijn)\s*gennep(?:\s+b\.?v\.?)?$/i.test(bon.customer.trim())
+// Reserve only the first oliebollen delivery. Other receipts at the same
+// address and later rounds have their own delivery windows.
+function ahOliebollenStop(branch: "gennep" | "malden", date: string, receipts: LogisticsReceipt[], definitive: boolean): LogisticsRouteDraftStop {
+  const label = branch === "gennep" ? "AH Gennep" : "AH Malden";
+  const fallback = branch === "gennep" ? "Wilhelminaplein 4, 6591 GX Gennep" : "Winkelcentrum 19, 6581 BV Malden";
+  const candidates = receipts.filter(bon => /^(?:ah|albert\s*heijn)\s*(gennep|malden)(?:\s+b\.?v\.?)?$/i.exec(bon.customer.trim())?.[1].toLowerCase() === branch
+    && (!bon.oliebollenRound || bon.oliebollenRound === 1)
     && bon.fulfillment === "bezorgen" && !bon.tags.some(t => ["winkel","intern","afhalen"].includes(t)));
   const bon = candidates.find(b => b.oliebollenRound === 1)
     ?? candidates.find(b => b.oliebollenLoad && !b.oliebollenRound)
     ?? candidates.find(b => !b.oliebollenLoad && (b.lines.some(line => /oliebol|appel\s*beignet/i.test(line.description)
       || /^(?:9040[0125]|90900[234]|909201)$/.test(String(line.catalogArticleNumber || line.articleNumber)))
       || /oliebol|appel\s*beignet/i.test([b.originalNotes, b.customerNote].join(" "))));
-  const address = (bon?.alternativeAddress || bon?.deliveryAddress || bon?.address || "Wilhelminaplein 4, 6591 GX Gennep")
+  const address = (bon?.alternativeAddress || bon?.deliveryAddress || bon?.address || fallback)
     .replace(/\bWilheminaplein\b/i, "Wilhelminaplein");
   const planned = definitive || bon?.oliebollenRound === 1;
   const load = planned && bon?.oliebollenLoad;
   const time = planned && bon?.time && /\d{1,2}:\d{2}/.test(bon.time) ? bon.time : "";
-  const stop: LogisticsRouteDraftStop = {
-    id: "C-gennep-" + date, sourceId: bon ? "receipt:" + bon.id : "gennep:" + date,
-    label: "AH Gennep", learningLabel: "AH Gennep", learningTarget: address,
+  return {
+    id: "C-" + branch + "-" + date, sourceId: bon ? "receipt:" + bon.id : branch + ":" + date,
+    label, learningLabel: label, learningTarget: address,
     learningKind: bon ? "receipt" : "check",
     detail: [time,address,load || "Oliebollen · Aantallen volgen"].filter(Boolean).join(" · "),
     badges: load ? ["oliebollen"] : ["oliebollen","aantallen volgen"],
   };
+}
+
+// The driver's app and printed routes include the return to the bakery.
+export function oliebollenRouteC(date: string, receipts: LogisticsReceipt[], definitive: boolean): LogisticsRouteDraftRound | null {
+  if (!isGennepRouteDay(date)) return null;
+  const stops = [
+    ahOliebollenStop("gennep", date, receipts, definitive),
+    ahOliebollenStop("malden", date, receipts, definitive),
+    oliebollenShopStop("heyendaalseweg"),
+    oliebollenShopStop("daalseweg"),
+    oliebollenShopStop("ziekerstraat"),
+    oliebollenShopStop("lent"),
+  ];
   return {
     id: "bus-C-1", title: "Ronde 1", vehicle: "Bus C", departure: "vertrek 08:00",
-    badge: "1 stop", tone: "border-[#a27a8e] bg-white", stops: [stop],
-    reason: "Naar AH Gennep en terug naar de bakkerij in Malden.",
+    badge: stops.length + " stops", tone: "border-[#a27a8e] bg-white", stops,
+    reason: "Eerst AH Gennep en AH Malden, daarna de eerste ronde oliebollen voor de vier winkels.",
     load: "Oliebollen",
   };
+}
+
+// The same AH stop can start as a reservation, then reference an app
+// forecast, and finally a matching receipt. Never match a regular pastry
+// order or an extra delivery just because its address is the same.
+function sourceAliases(stop: LogisticsRouteDraftStop) {
+  const ah = /^C-(gennep|malden)-(\d{4}-\d\d-\d\d)$/.exec(stop.id);
+  if (!ah) return [stop.sourceId];
+  const [, branch, date] = ah;
+  return [stop.sourceId, branch + ":" + date, "receipt:olie-" + date + "-ah%20" + branch + "-1"];
+}
+
+export function routeCExclusions(bus: LogisticsRouteDraftRound, excludedSourceIds: string[]) {
+  const excluded = new Set(excludedSourceIds);
+  for (const stop of bus.stops) {
+    if (sourceAliases(stop).some(id => excluded.has(id))) excluded.add(stop.sourceId);
+  }
+  return excluded;
+}
+
+// A draft may predate Bus C, or have the original Gennep-only reservation.
+// Move the six defaults once. From then on keep manual positions and refresh
+// AH loads by stop id, even when a reservation becomes a new Bake-it receipt.
+export function withOliebollenRouteC(
+  routes: LogisticsRouteDraftRound[], bus: LogisticsRouteDraftRound, excludedSourceIds: string[] = []
+) {
+  const excluded = routeCExclusions(bus, excludedSourceIds);
+  const saved = routes.find(route => route.id === bus.id);
+  const byId = new Map(bus.stops.map(stop => [stop.id, stop]));
+  const prior = new Map(routes.flatMap(route => route.stops).map(stop => [stop.sourceId, stop]));
+  const sources = new Set(bus.stops.flatMap(sourceAliases));
+  const malden = bus.stops[1];
+  const migrate = !saved || (!routes.some(route => route.stops.some(s => s.id === malden.id)) && !excluded.has(malden.sourceId));
+  const defaults = bus.stops.filter(stop => !excluded.has(stop.sourceId)).map(stop => {
+    const old = prior.get(stop.sourceId);
+    if (!old || stop.learningTarget !== old.learningTarget) return stop;
+    return { ...stop, location: old.location, serviceMinutes: old.serviceMinutes };
+  });
+  const updated = routes.map(route => {
+    const stops = route.stops.flatMap(stop => {
+      const current = byId.get(stop.id);
+      if (migrate && current) return [];
+      if (!current && sources.has(stop.sourceId)) return [];
+      if (!current || isOliebollenShopStop(current)) return [stop];
+      if (excluded.has(current.sourceId) || excluded.has(stop.sourceId)) return [];
+      return [{ ...current, serviceMinutes: stop.serviceMinutes,
+        location: stop.learningTarget === current.learningTarget ? stop.location : undefined }];
+    });
+    const moving = migrate && route.id === bus.id;
+    if (moving) stops.unshift(...defaults);
+    if (stops.length === route.stops.length && stops.every((s, i) => s === route.stops[i])) return route;
+    const sameRoad = stops.length === route.stops.length && stops.every((s, i) =>
+      s.id === route.stops[i].id && s.learningTarget === route.stops[i].learningTarget);
+    return {
+      ...route, stops, road: sameRoad ? route.road : undefined,
+      reason: moving ? bus.reason : route.reason,
+      badge: stops.length + (stops.length === 1 ? " stop" : " stops"),
+      load: route.id === bus.id ? bus.load : routeLoadLineForStops(stops),
+    };
+  });
+  if (!saved) updated.push({ ...bus, stops: defaults, badge: defaults.length + " stops" });
+  return updated;
 }
 
 export function isOliebollenShopStop(stop: { id: string }) {
@@ -131,7 +208,7 @@ export function withOliebollenShopStops(
   routes: LogisticsRouteDraftRound[],
   excludedSourceIds: string[] = []
 ) {
-  if (!isOliebollenShopDay(date)) return routes;
+  if (!isOliebollenShopDay(date) || isGennepRouteDay(date)) return routes;
   const assigned = new Set([...excludedSourceIds, ...routes.flatMap(route => route.stops.map(stop => stop.sourceId))]);
   return routes.map(route => {
     const shops = secondRounds.get(route.id);

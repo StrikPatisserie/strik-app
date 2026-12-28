@@ -63,7 +63,7 @@ test('every shop has one combined delivery and one optional packaging stop, week
   assert(!stops.some(s=>s.sourceId.endsWith(':shelf')));
  }
 });
-test('only 28–31 December get a second-round oliebollen visit per shop, separate from delivery and packaging',()=>{
+test('only 28–31 December get an oliebollen visit per shop, on C from the 29th, separate from delivery and packaging',()=>{
  for(const date of ['2026-12-27','2026-12-28','2026-12-29','2026-12-30','2026-12-31','2027-01-01','2027-12-28']){
   const routes=dashboard.plan({date,isFuture:true},[],profile,null);
   const stops=routes.flatMap(route=>route.stops);
@@ -71,10 +71,10 @@ test('only 28–31 December get a second-round oliebollen visit per shop, separa
   assert.equal(stops.filter(shopRoutes.isOliebollenShopStop).length,active?4:0,date);
   if(!active)continue;
   for(const [bus,keys] of [['A',['heyendaalseweg','daalseweg']],['B',['ziekerstraat','lent']]]){
-   const second=routes.find(route=>route.id==='bus-'+bus+'-2');
+   const run=routes.find(route=>route.id===(date==='2026-12-28'?'bus-'+bus+'-2':'bus-C-1'));
    for(const key of keys){
     const source='shop:'+key;
-    const stop=second.stops.find(s=>s.sourceId===source+':oliebollen');
+    const stop=run.stops.find(s=>s.sourceId===source+':oliebollen');
     const meta=shopRoutes.shopRouteMeta[key];
     assert.equal(stop.label,'Oliebollen · '+meta.shortLabel);
     assert.equal(stop.detail,meta.address);
@@ -369,7 +369,40 @@ test('only the withdrawn provisional AH Gennep bon is omitted, without hiding th
  assert.equal(summary({},{...batch,status:'definitief'}).length,2);
  assert.equal(summary({},{...batch,date:'2026-12-30'}).length,2);
 });
-test('Bus C reserves Gennep separately from Malden and loads the app forecast or final bon in the saved driver route',async()=>{
+test('old A/B and Gennep-only drafts move just the first oliebollen deliveries to C, once',()=>{
+ const date='2026-12-29';
+ const bon=(branch,id,round)=>({id,customer:'AH '+branch,fulfillment:'bezorgen',tags:[],lines:[],
+  oliebollenRound:round,oliebollenLoad:'Oliebollen · ronde '+round+' · 1 krat'});
+ const bus=shopRoutes.oliebollenRouteC(date,[bon('Malden','extra',2),bon('Gennep','gen',1),bon('Malden','mal',1)],true);
+ assert.equal(bus.stops[1].sourceId,'receipt:mal');
+ const [gen,mal,hey,daal,ziek,firstLent]=bus.stops;
+ const pastry={...arend,sourceId:'receipt:102',label:'Albert Heijn Malden'};
+ const pastryG={...arend,id:'105',sourceId:'receipt:105',label:'Albert Heijn Gennep'};
+ const repeat=shopRoutes.oliebollenShopStop('lent','again');
+ const extra={...arend,id:'extra',label:'AH Malden',sourceId:'receipt:extra'};
+ const before={...mal,sourceId:'receipt:olie-2026-12-29-ah%20malden-1',id:'A-map-old'};
+ const legacy=[round('bus-A-2',[before,hey,daal,pastry,repeat]),round('bus-B-2',[pastryG,lent,ziek,firstLent,extra])];
+ for(const old of [
+   [...legacy,round('bus-A-1',[{...gen,id:'B-map-old'}])],
+   [...legacy,{...bus,stops:[{...gen,sourceId:'gennep:'+date}]}]
+ ]){
+  const updated=shopRoutes.withOliebollenRouteC(old,bus);
+  assert.deepEqual(plain(updated.find(r=>r.id===bus.id).stops),plain(bus.stops));
+  assert.deepEqual(plain(updated.filter(r=>r.id!==bus.id).flatMap(r=>r.stops)),plain([pastry,repeat,pastryG,lent,extra]));
+  const again=shopRoutes.withOliebollenRouteC(updated,bus);
+  assert.deepEqual(plain(again),plain(updated));
+  const draft={date,routes:old,excludedSourceIds:[]};
+  const reconciled=dashboard.reconcile(draft,[round('bus-A-2',[pastry]),round('bus-B-2',[pastryG,lent,extra]),bus],profile);
+  assert.deepEqual(plain(reconciled.find(r=>r.id===bus.id).stops),plain(bus.stops));
+  assert.equal(reconciled.flatMap(r=>r.stops).length,11);
+ }
+ const moved=[round('bus-A-1',[firstLent]),{...bus,stops:[gen,mal,daal,hey]}];
+ const retained=shopRoutes.withOliebollenRouteC(moved,bus,[ziek.sourceId]);
+ assert.deepEqual(plain(retained.map(r=>r.stops)),plain(moved.map(r=>r.stops)));
+ const excluded=dashboard.reconcile({date,routes:legacy,excludedSourceIds:['gennep:'+date]},[bus],profile);
+ assert.deepEqual(plain(excluded.find(r=>r.id===bus.id).stops),plain(bus.stops.slice(1)));
+});
+test('Bus C visits both AH stores then the four shops, with app forecasts or final receipts in the saved driver route',async()=>{
  const model=load('app/oliebollenshop/model.ts',{'../lettershop/shops':{LETTERSHOP_SHOPS:[]}});
  const business=load('app/oliebollenshop/business/rounds.ts',{'../model':model});
  const bonRules=load('app/oliebollenshop/business/bon.ts',{'./rounds':business});
@@ -382,12 +415,14 @@ test('Bus C reserves Gennep separately from Malden and loads the app forecast or
   '../lib/bakeryLogisticsStorage':{getLogisticsBatchForDate:async()=>batch,getLogisticsReceiptOverridesForDate:async()=>[]}
  });
  for (const date of ['2026-12-28','2027-01-01','2027-12-29']) {
-  assert.equal(shopRoutes.gennepRoute(date,[],true),null);
+  assert.equal(shopRoutes.oliebollenRouteC(date,[],true),null);
   assert.equal((await driverRoutes(date,null)).length,0);
  }
  for (const date of ['2026-12-29','2026-12-30','2026-12-31']) {
-  const malden=dispatch.dispatchRows([{company:'AH Malden', date,deliveryAddress:'Winkelcentrum 19, 6581 BV Malden',round:1,
-   forecast:{naturel:300,rozijnen:540,appelbeignet:270},forecastSupplies:{bags:2,sticks:2,sugar:0}}],date);
+  const maldenRound={company:'AH Malden', date,deliveryAddress:'Winkelcentrum 19, 6581 BV Malden',round:1,
+   forecast:{naturel:300,rozijnen:540,appelbeignet:270},forecastSupplies:{bags:2,sticks:2,sugar:0}};
+  const malden=dispatch.dispatchRows([maldenRound],date);
+  book={...business.emptyBook(),rounds:[maldenRound]};
   const raw={id:'105',receiptNumber:'105',address:'Wilheminaplein 4, 6591 GX, GENNEP',customer:'Albert Heijn Gennep',
    time:'Geen tijd',tags:['bezorgen'],fulfillment:'bezorgen',customerNote:'Oliebollen gevuld per stuk € 1.500\t540 90400.988',note:'',internalNote:'',route:'Check',lines:[]};
   batch=date.endsWith('29')?{date,status:'prognose',receipts:[raw]}:null;
@@ -396,23 +431,27 @@ test('Bus C reserves Gennep separately from Malden and loads the app forecast or
    const c=routes.find(r=>r.id==='bus-C-1');
    assert.equal(c.vehicle,'Bus C');
    assert.match(c.departure,/08:00/);
-   assert.equal(c.stops.length,1);
+   assert.deepEqual(plain(c.stops.map(s=>s.label)),['AH Gennep','AH Malden','Oliebollen · Heyendaal','Oliebollen · Daalseweg','Oliebollen · Ziekerstraat','Oliebollen · Lent']);
+   assert.equal(routes.flatMap(r=>r.stops).filter(shopRoutes.isOliebollenShopStop).length,4);
    assert.equal(routes.flatMap(r=>r.stops).filter(s=>/Gennep/i.test(s.label)).length,1);
    const stop=c.stops[0],driver=fromRound(date,c);
    assert.equal(new Date(driver.plannedStart).toISOString(),date+'T07:00:00.000Z');
    assert.match(driver.initial[0].custom.address,/Wilhelminaplein 4/);
+   assert.match(driver.initial[1].custom.address,/Winkelcentrum 19/);
+   assert.match(driver.initial[1].custom.note,/2 dozen poedersuikerzakjes/);
+   assert.equal(driver.initial.length,6);
    if(final) {
     assert.match(dashboard.print(stop).load,/420 naturel.*600 met rozijnen.*450 appelbeignets.*1 doos poedersuikerzakjes/);
     assert.match(driver.initial[0].custom.note,/600 met rozijnen/);
     assert.doesNotMatch(stop.detail,/540|volgen/);
    } else {
     assert.match(stop.detail,/Aantallen volgen/);
-    assert.doesNotMatch(JSON.stringify(c),/540|420|450|kratten/);
+    assert.doesNotMatch(JSON.stringify(stop),/540|420|450|kratten/);
    }
    return driver;
   }
   function checkMalden(routes) {
-   const stops=routes.filter(r=>/^Bus [AB]$/.test(r.vehicle)).flatMap(r=>r.stops).filter(s=>s.label==='AH Malden');
+   const stops=routes.flatMap(r=>r.stops).filter(s=>s.label==='AH Malden');
    assert.equal(stops.length,1);
    assert.match(dashboard.print(stops[0]).load,/17 kratten.*300 naturel.*540 met rozijnen.*270 appelbeignets.*2 dozen oliebolzakken.*2 dozen poedersuikerzakjes/);
   }
@@ -429,11 +468,12 @@ test('Bus C reserves Gennep separately from Malden and loads the app forecast or
   book=business.changeBook(business.emptyBook(),2026,{kind:'forecast',rows:[{company:'Ah Gennep',date,round:1,
     amounts:{naturel:401,rozijnen:590,appelbeignet:421},supplies:{sticks:1,sugar:0,bags:0}}]},'Test',date);
   const rows=dispatch.dispatchRows(book.rounds,date);
+  book.rounds.push(maldenRound);
   const fromApp=dashboard.plan({date,isFuture:true,status:'prognose'},dispatch.mergeDispatch([],malden.concat(rows),false),profile,null);
   checkC(dashboard.reconcile(draft,fromApp,profile),true);
   checkC(await driverRoutes(date,draft),true);
   assert.match(fromApp.find(r=>r.vehicle==='Bus C').stops[0].detail,/PROGNOSE/);
-  book=business.emptyBook();
+  book={...business.emptyBook(),rounds:[maldenRound]};
   batch={date,status:'definitief',receipts:[{...raw,id:'200',receiptNumber:'200',lines:[
    {quantity:'600',description:'Oliebollen gevuld'},{quantity:'420',description:'Oliebollen naturel'},
    {quantity:'450',description:'Appelbeignets'},{quantity:'1',description:'Poedersuikerzakjes'}]}]};

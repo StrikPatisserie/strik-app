@@ -11,7 +11,7 @@ import {isMaartenskliniekCustomer,maartenskliniekLocation,oliebollenLoadFromDeta
 import { useRoadRouteTimes } from "./useRoadRouteTimes";
 const AddRouteStopDialog=dynamic(()=>import("./AddRouteStopDialog"));
 import { createRouteSaveQueue } from "./routeSaveQueue";
-import { gennepRoute, isOliebollenShopDay, isOliebollenShopStop, oliebollenShopStop, routeLoadLineForStops, shopRouteMeta, withOliebollenShopStops, type ShopKey } from "./shopRoutes";
+import { isOliebollenShopDay, isOliebollenShopStop, oliebollenRouteC, oliebollenShopStop, routeCExclusions, routeLoadLineForStops, shopRouteMeta, withOliebollenRouteC, withOliebollenShopStops, type ShopKey } from "./shopRoutes";
 import { buildRouteHistoryModel, deliveryWindow, routeStopDeliveryTime, isPackagingOnlyRound, type RouteHistoryModel } from "./routeHistory";
 import { sinterklaasAcquisitionEndDate } from "./sinterklaasAcquisitionCampaign";
 import { StrikPageHeader, StrikShell, strikIcons } from "../../StrikUI";
@@ -8652,8 +8652,9 @@ function buildRouteRounds(
   plan: DayPlan, receipts: ReceiptSummary[], loadProfile: DayLoadProfile,
   routeLearning: RouteLearningSummary | null
 ): RouteRound[] {
-  const gennep = gennepRoute(plan.date, receipts, plan.status === "definitief");
-  const regular = gennep ? receipts.filter(b => gennep.stops[0].sourceId !== "receipt:" + b.id) : receipts;
+  const busC = oliebollenRouteC(plan.date, receipts, plan.status === "definitief");
+  const reserved = new Set(busC?.stops.map(stop => stop.sourceId));
+  const regular = busC ? receipts.filter(b => !reserved.has("receipt:" + b.id)) : receipts;
   const rounds = buildBaseRouteRounds(plan, regular, loadProfile, routeLearning);
   const stops = rounds.flatMap(route => route.stops);
   const packagingByRoute = new Map<string, RouteStop[]>();
@@ -8668,7 +8669,7 @@ function buildRouteRounds(
     stops: placeLentEmballageAfterLastAreaStop([...route.stops, ...(packagingByRoute.get(route.id) || [])]),
   }, loadProfile), reason: route.reason }));
   const planned = applyRouteHistory(complete, plan.date, loadProfile, routeLearning);
-  return withOliebollenShopStops(plan.date, gennep ? [...planned, gennep] : planned);
+  return busC ? [...planned, busC] : withOliebollenShopStops(plan.date, planned);
 }
 
 function buildBaseRouteRounds(
@@ -9225,7 +9226,6 @@ function reconcileRouteDraftRounds(
   automaticRouteRounds: RouteRound[],
   loadProfile: DayLoadProfile
 ): RouteRound[] {
-  const excludedSourceIds = new Set(routeDraft.excludedSourceIds || []);
   const automaticStopBySourceKey = new Map<string, RouteStop>();
   const automaticRouteById = new Map(
     automaticRouteRounds.map((route) => [route.id, route])
@@ -9249,7 +9249,10 @@ function reconcileRouteDraftRounds(
   });
 
   const usedSourceKeys = new Set<string>();
-  const reconciledRoutes = routeDraft.routes.map((draftRoute) => {
+  const busC = automaticRouteById.get("bus-C-1");
+  const excludedSourceIds = busC ? routeCExclusions(busC, routeDraft.excludedSourceIds || []) : new Set(routeDraft.excludedSourceIds);
+  const saved = busC ? withOliebollenRouteC(routeDraft.routes, busC, routeDraft.excludedSourceIds) : routeDraft.routes;
+  const reconciledRoutes = saved.map((draftRoute) => {
     const automaticRoute = automaticRouteById.get(draftRoute.id);
     const stops = draftRoute.stops
       .map((draftStop) => {
@@ -12701,7 +12704,7 @@ function routeGroupsFor(routeRounds: RouteRound[]): RouteGroup[] {
 function routeGroupDisplayTitle(vehicle: string) {
   if (vehicle === "Bus A") return "Bus A · Stadroute";
   if (vehicle === "Bus B") return "Bus B · Buitenroute";
-  if (vehicle === "Bus C") return "Bus C · Gennep";
+  if (vehicle === "Bus C") return "Bus C · Oliebollen";
   if (vehicle === specialSchoolDeliveryVehicle) {
     return "Extra bezorger · Scholenroute";
   }
