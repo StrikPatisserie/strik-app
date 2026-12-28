@@ -48,6 +48,18 @@ export function countRows(state: StoreState, date: string) {
   });
 }
 
+// A shared shop/ice iPad needs only the current day's totals, never customer data or forecasts.
+export function shopCountSheet(state: StoreState, date: string, delivery: ShopDelivery) {
+  const rows = countRows(state, date).map(({ id, name, planned, saved }) => ({
+    id, name,
+    delivered: delivery[id]?.pieces ?? saved?.delivered ?? planned,
+    source: delivery[id] ? delivery[id].source : saved ? 'Telling' : 'Planning',
+    returned: saved?.returned ?? null,
+    short: saved?.short ?? null,
+  }));
+  return { store: state.store, date, revision: state.revision, rows };
+}
+
 export function projectCounts(state: StoreState, date: string, input: CountInput, delivery: ShopDelivery, now: Date) {
   if (!pickupDates(state.year).includes(date) || date > localDate(now))
     throw new ShopError('Kies vandaag of een eerdere leverdag.');

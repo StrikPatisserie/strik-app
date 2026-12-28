@@ -33,7 +33,7 @@ function Modal({ title, children, onClose, closeDisabled = false }: { title: str
   }, []);
   return <dialog ref={ref} className={styles.dialog} onCancel={e => { e.preventDefault(); if (!closeDisabled) onClose(); }} aria-label={title}><header><h2>{title}</h2><button type="button" disabled={closeDisabled} onClick={onClose} aria-label="Sluiten">×</button></header>{children}</dialog>;
 }
-export default function OrderDesk({ year, pickupOnly, fromHoliday = false, initialDate = '', previewOnly = false, previewStore, initialStore = '', startNewOrder = false, initialEntryStore = '' }: { year: number; pickupOnly?: 'start' | 'winkel' | 'ijs'; fromHoliday?: boolean; initialDate?: string; previewOnly?: boolean; previewStore?: string; initialStore?: string; startNewOrder?: boolean; initialEntryStore?: string }) {
+export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = false, initialDate = '', previewOnly = false, previewStore, initialStore = '', startNewOrder = false, initialEntryStore = '' }: { year: number; pickupOnly?: 'start' | 'winkel' | 'ijs'; countStore?: string; fromHoliday?: boolean; initialDate?: string; previewOnly?: boolean; previewStore?: string; initialStore?: string; startNewOrder?: boolean; initialEntryStore?: string }) {
   const [data, setData] = useState<Data | null>(() => previewOnly ? demoData(year, previewStore) : null);
   const demo = previewOnly;
   const dates = pickupDates(year);
@@ -178,8 +178,12 @@ export default function OrderDesk({ year, pickupOnly, fromHoliday = false, initi
         {allowedShops.length > 1 ? <label>Afhaaloverzicht van<select aria-label="Winkel" value={store} onChange={e => { setStore(e.target.value); if (e.target.value !== 'alle' && !dates.includes(date)) setDate(dates[dates.length - 1]); setQuery(''); setSlot(''); setStatus('open'); setShown(60); setNotice(''); setLastCollected(null); }}>{allowedShops.map(s => <option key={s.id} value={s.id}>{s.name.replace('Strik ', '')}</option>)}{canSeeAll && <option value="alle">Alle winkels</option>}</select></label> : <div><span>Afhaaloverzicht van</span><strong>{selectedShop?.name.replace('Strik ', '')}</strong></div>}
         {!pickupOnly && <label>Afhaaldag<select value={date} onChange={event => { setDate(event.target.value); setSlot(''); setQuery(''); setStatus('open'); setShown(60); setNotice(''); setLastCollected(null); }}>{overviewDates.map(day => <option key={day} value={day}>{pickupDateLabel(day, false)}</option>)}</select></label>}
       </div>
-      {!pickupOnly && <div className={styles.tools}>
+      {pickupOnly ? <div className={styles.tools}>
+        <Link href={'/winkel/oliebollen/afhalen?telling=1&van=' + (pickupOnly === 'start' ? 'afhalen-start' : 'afhalen')}>Retouren &amp; tekorten</Link>
+      </div> : <div className={styles.tools}>
         <button type="button" className={styles.newOrderLink} disabled={!ready || !dates.includes(date)} onClick={() => { setEntryStore(allShops ? '' : store); setDialog('new'); }}>＋ Bestelling invoeren</button>
+        {!demo && !data.manager && countStore === store && date === localDate() && dates.includes(date) &&
+          <Link href="/winkel/oliebollen/afhalen?telling=1&van=overzicht">Retouren &amp; tekorten</Link>}
         {data.manager && !demo && dates.includes(date) && <button type="button" disabled={!ready} onClick={() => {
           setError(''); setDialog('telling');
         }}>Retouren &amp; tekorten</button>}

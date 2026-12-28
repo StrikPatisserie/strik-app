@@ -327,6 +327,7 @@ test('winkelritten returns to the selected date and only carries known navigatio
 
 test('shop desk preserves the holiday entry point separately from the shop entry point', async () => {
   const shop = load('app/winkel/oliebollen/page.tsx', {
+    '../../lib/auth/access':access,
     'next/navigation':{}, '../../lib/auth/session':{getCurrentProfile:async()=>bakery},
     '../../oliebollenshop/access':{shopStores:()=>['lent'],initialShopStore:()=> 'lent',initialOrderEntryStore:()=> 'lent'},
     '../../oliebollenshop/model':{yearNow:()=>2027,validYear:n=>n}, './OrderDesk':{default:'desk'},
@@ -335,5 +336,39 @@ test('shop desk preserves the holiday entry point separately from the shop entry
     const tree = await shop({searchParams:Promise.resolve({jaar:'2026',van})});
     assert.equal(tree.props.year,2026);
     assert.equal(tree.props.fromHoliday,van==='oud-en-nieuw');
+    assert.equal(tree.props.countStore,'');
   }
+});
+
+test('only fixed iPads have the daily count shortcut and it returns to the originating screen', async () => {
+  let today='2026-12-28', profile=bakery;
+  const model = {localDate:()=>today,pickupDates:()=>['2026-12-28'],SHOPS:[{id:'lent',name:'Strik Lent'}]};
+  const shortcut = load('app/winkel/OliebollenAfhalenLink.tsx', {
+    'next/link':{default:'a'}, '../lib/auth/access':access, '../oliebollenshop/model':model,
+  }).default;
+  const screen = load('app/winkel/oliebollen/afhalen/page.tsx', {
+    'next/navigation':{redirect(){throw Error('redirect');}},
+    '../../../lib/auth/access':access, '../../../lib/auth/session':{getCurrentProfile:async()=>profile},
+    '../../../oliebollenshop/model':model, '../OrderDesk':{default:'desk'}, '../LocalShopCount':{default:'count'},
+  }).default;
+  const render = (van,telling='1')=>screen({searchParams:Promise.resolve({van,telling})});
+  assert.equal(shortcut({profile}),null);
+  await assert.rejects(render(),/redirect/);
+  for (const role of ['winkel','ijs']) {
+    profile={active:true,role,store:'lent',email:role==='ijs'?access.resolveLoginEmail('IjsLent'):'strikpatisserielent@gmail.com'};
+    const links=shortcut({profile}).props.children;
+    assert.equal(links[0].props.href,'/winkel/oliebollen/afhalen');
+    assert.equal(links[1].props.href,'/winkel/oliebollen/afhalen?telling=1');
+    assert.equal(shortcut({profile,home:true}).props.children[1].props.href,'/winkel/oliebollen/afhalen?telling=1&van=start');
+    assert.equal((await render('start','')).type,'desk');
+    for (const [van,back] of [['start','/'],['afhalen','/winkel/oliebollen/afhalen'],
+      ['afhalen-start','/winkel/oliebollen/afhalen?van=start'],[undefined,'/'+role],['https://example.invalid','/'+role]]) {
+      const page=await render(van);
+      assert.equal(page.type,'count'); assert.equal(page.props.store,'lent');
+      assert.equal(page.props.date,today); assert.equal(page.props.back,back);
+    }
+  }
+  today='2027-01-01';
+  assert.equal(shortcut({profile}),null);
+  await assert.rejects(render(),/redirect/);
 });

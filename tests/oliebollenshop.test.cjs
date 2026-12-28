@@ -1046,7 +1046,7 @@ function heyendaal() {
 }
 const logCount = (s,counts,when=d28+'T14:00:00Z',date=d28,id=randomUUID()) =>
   forecast.saveCounts(s,date,counts,{},s.revision,id,when,'Test');
-test('only shop management can read and write counts, and the server applies the projection once',async()=>{
+test('only shop management can use the full count form, and the server applies the projection once',async()=>{
   class Clock extends Date { constructor(...args){ super(...(args.length?args:[d28+'T14:00:00Z'])); } }
   const url='https://app.test/api/oliebollenshop/manage?year=2026&winkel=heyendaal&telling='+d28;
   let state=heyendaal(), reads=0;
@@ -1070,6 +1070,85 @@ test('only shop management can read and write counts, and the server applies the
   assert.equal((await write()).status,200);
   assert.equal((await write()).status,200);
   assert.equal(state.revision,1); assert.equal(state.extraByDate[d29].appelbeignet,144);
+});
+test('shop and ice iPads share one local count per day, with no access to other stores or customer details', async () => {
+  let now = d28+'T14:30:00Z', profile = null, state, pieces = 90, reads = 0;
+  const url = 'https://app.test/api/oliebollenshop/telling';
+  const api = loader('app/api/oliebollenshop/telling/route.ts', {
+    Date: class extends Date { constructor(...args){ super(...(args.length ? args : [now])); } },
+    '../../../lib/auth/session': {getCurrentProfile: async () => profile},
+    '../../../oliebollenshop/shopDelivery.server': {readShopDelivery: async (year, date, store) => {
+      assert.deepEqual([year, date, store], [2026, d28, state.store]);
+      return {appelbeignet:{source:'Winkelritten', pieces}, rozijnen:{source:'Dagbon', pieces:210}};
+    }},
+    '../../../oliebollenshop/server': {
+      requestBody: r => r.json(), json: data => Response.json(data),
+      errorResponse: e => Response.json({message:e.message}, {status:e.status || 503}),
+      readStore: async (year, store) => { reads++; assert.deepEqual([year, store], [2026, state.store]); return state; },
+      mutateStore: async (year, store, actor, change) => {
+        assert.deepEqual([year, store, actor], [2026, state.store, profile.id]);
+        return state = change(state);
+      },
+    },
+  });
+  const get = (query='') => api.GET(new Request(url+query));
+  const write = body => api.POST(new Request(url, {method:'POST', body:JSON.stringify(body)}));
+  const ice = store => ({active:true, id:'ice-'+store, email:auth.resolveLoginEmail(iceLogins[store]), store, role:'ijs', permissions:{}});
+  for (const invalid of [null, {...ice('lent'),active:false}, {...ice('lent'),store:'heyendaal'},
+    {...ice('lent'),email:'staff@example.invalid'}, {...ice('lent'),role:'winkel'}]) {
+    profile = invalid;
+    assert.equal((await get()).status,403);
+    assert.equal((await write({})).status,403);
+  }
+  assert.equal(reads,0);
+  for (const {id:store} of m.SHOPS) {
+    state = {...heyendaal(), store};
+    state.orders[0].name='Private customer';
+    const account = store === 'heyendaal' ? 'heyendaalseweg' : store;
+    const shop = {active:true,id:store,email:'strikpatisserie'+account+'@gmail.com',role:'winkel',store,permissions:{}};
+    profile = shop;
+    assert.equal((await get('?winkel=alle')).status,403);
+    const first = await (await get()).json();
+    assert.deepEqual(Object.keys(first).sort(), ['date','revision','rows','store']);
+    assert.equal(first.date,d28); assert.equal(first.store,store); assert.equal(first.rows.length,3);
+    assert.doesNotMatch(JSON.stringify(first),/Private customer|extraByDate|orders|events|adjustments|forecast/);
+    assert.equal(first.rows.find(r=>r.id==='naturel').source,'Planning');
+    assert.equal(first.rows.find(r=>r.id==='rozijnen').source,'Dagbon');
+    assert.equal(first.rows.find(r=>r.id==='appelbeignet').returned,null);
+    const apple = {delivered:90,returned:50,short:0};
+    const body = {id:randomUUID(),date:d28,store,revision:first.revision,counts:{appelbeignet:apple}};
+    for (const patch of [{date:d29},{store:store==='lent'?'heyendaal':'lent'},{action:'config'}])
+      assert.equal((await write({...body,...patch})).status,403);
+    for (const bad of [null,{...apple,returned:69},{...apple,short:-1},{...apple,short:1.5},{...apple,returned:'3'}])
+      assert.equal((await write({...body,counts:{appelbeignet:bad}})).status,400);
+    assert.equal((await write({...body,counts:{naturel:{...apple,delivered:999}}})).status,409);
+    pieces=150;
+    assert.equal((await write(body)).status,409);
+    pieces=90;
+    assert.equal(state.revision,0);
+    assert.equal((await write(body)).status,200);
+    assert.equal((await write(body)).status,200);
+    assert.equal(state.revision,1); assert.equal(state.events.length,1);
+    assert.equal(state.extraByDate[d29].appelbeignet,144);
+    profile = ice(store);
+    const shared = await (await get()).json();
+    assert.equal(shared.rows.find(r=>r.id==='appelbeignet').returned,50);
+    const update = {...body,id:randomUUID(),counts:{appelbeignet:{...apple,returned:0},rozijnen:{delivered:210,returned:0,short:10}}};
+    assert.equal((await write(update)).status,409);
+    assert.equal((await write({...update,revision:shared.revision})).status,200);
+    assert.equal(state.extraByDate[d29].appelbeignet,169);
+    assert.equal(state.events.at(-1).actor,profile.email);
+    assert.equal(state.feedback.days[d28].naturel,undefined);
+    profile = shop;
+    const final = await (await get()).json();
+    assert.equal(final.rows.find(r=>r.id==='appelbeignet').returned,0);
+    assert.equal(final.rows.find(r=>r.id==='rozijnen').short,10);
+  }
+  now = '2026-12-28T23:01:00Z';
+  assert.equal((await write({store:state.store,date:d28})).status,403);
+  now = '2027-01-01T10:00:00Z';
+  assert.equal((await get()).status,403);
+  assert.equal((await write({})).status,403);
 });
 test('Heyendaal: 22 reserved + 33 loose = 90, the 35 top-up pieces absorb returns before any decline',()=>{
   const state=heyendaal();
