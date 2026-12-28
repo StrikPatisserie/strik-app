@@ -7,6 +7,7 @@ import { pickupDateLabel, piecesPerCrate, shopCrateLabel } from '../model';
 import { saveShopTrip } from './shopTripActions';
 import { crateLabel, handoffLabel, looseStock, tripRows, type TripBook, type TripChange, type TripDemand } from './shopTrips';
 import ShopTripHistory from './ShopTripHistory';
+import ShopExtraRun from './ShopExtraRun';
 import styles from './business.module.css';
 
 function registeredCrates(crates: number, legacyPieces: number) {
@@ -23,9 +24,11 @@ export default function ShopTripsDesk({ year, dates, demand, initial, navigation
   const [productId, setProduct] = useState(demand.products[0]?.id ?? '');
   const [selectedStart, setStart] = useState(demand.windows[0].start);
   const [shopId, setShop] = useState<string>(demand.shops[0].id);
+  const [extraRun, setExtraRun] = useState(false);
   const [editPlan, setEditPlan] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [pieces, setPieces] = useState<string | null>(null);
+  const [manualCrates, setManualCrates] = useState<number | null>(null);
   const [revision, setRevision] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -47,7 +50,8 @@ export default function ShopTripsDesk({ year, dates, demand, initial, navigation
   const totals = rows.reduce((a,r) => ({
     ordered:a.ordered+r.ordered, loose:a.loose+r.loose, sent:a.sent+r.sent, remaining:a.remaining+r.remaining,
     sentCrates:a.sentCrates+r.sentCrates, legacyPieces:a.legacyPieces+r.legacyPieces,
-  }), { ordered:0, loose:0, sent:0, remaining:0, sentCrates:0, legacyPieces:0 });
+    day:a.day+r.day.sent, extra:a.extra+r.day.extra,
+  }), { ordered:0, loose:0, sent:0, remaining:0, sentCrates:0, legacyPieces:0, day:0, extra:0 });
   const loose = looseStock(selected.shop, product?.id ?? '', demand, book);
   const latest = selected.last;
   useEffect(() => {
@@ -58,10 +62,14 @@ export default function ShopTripsDesk({ year, dates, demand, initial, navigation
     return () => { globalThis.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
   }, [router, busy, editPlan, draft]);
   function reset() {
-    setDraft(null); setPieces(null); setRevision(null); setEditPlan(false); setError(''); setNotice('');
+    setDraft(null); setPieces(null); setManualCrates(null); setRevision(null); setEditPlan(false); setError(''); setNotice('');
+  }
+  function switchRun(extra: boolean, shop = shopId) {
+    if (busy || (extra === extraRun && shop === shopId)) return;
+    reset(); setShop(shop); setExtraRun(extra);
   }
   async function save(change: TripChange, message: string, expectedRevision = revision ?? book.revision) {
-    if (inFlight.current) return;
+    if (inFlight.current) return false;
     inFlight.current = true;
     setBusy(true); setError(''); setNotice('');
     try {
@@ -70,9 +78,11 @@ export default function ShopTripsDesk({ year, dates, demand, initial, navigation
       if (result.book) setSaved(result.book);
       if (result.error) setError(result.error);
       else setNotice(message);
+      return !result.error;
     } catch {
       reset();
       setError('Opslaan kon niet worden bevestigd. Controleer de laatste invoer.');
+      return false;
     } finally {
       router.refresh(); setBusy(false); inFlight.current = false;
     }
@@ -84,6 +94,7 @@ export default function ShopTripsDesk({ year, dates, demand, initial, navigation
       selected.shop.name + ' · ' + handoffLabel({crates:crateCount, quantity:count}) + ' meegegeven voor afhalen vanaf ' + window.start + '.');
   }
   function setCrateInput(value: string) {
+    setManualCrates(Number(value) || null);
     setDraft(value); setPieces(null); setRevision(revision ?? book.revision); setNotice('');
   }
   function plan(event: FormEvent<HTMLFormElement>) {
@@ -94,11 +105,24 @@ export default function ShopTripsDesk({ year, dates, demand, initial, navigation
   }
   return <main className={styles.page} aria-busy={busy}>
     <h1>Winkelritten</h1>
-    <nav className={styles.tabs} aria-label="Leverdag">{dates.map(date =>
+    <nav className={styles.tabs+' '+styles.runDates} aria-label="Leverdag">{dates.map(date =>
       <Link key={date} href={'?'+navigation+'&dag='+date} aria-current={date===demand.date?'date':undefined}
-        onClick={e=>{if(inFlight.current)e.preventDefault();}}>{pickupDateLabel(date,false)}</Link>
+        onClick={e=>{if(inFlight.current)e.preventDefault();}}>
+        <span>{pickupDateLabel(date,false)}</span><span>{Number(date.slice(-2))} dec</span></Link>
     )}</nav>
     {product ? <>
+      <div className={styles.runModes} role="group" aria-label="Soort levering">
+        <button type="button" disabled={busy} aria-pressed={!extraRun} onClick={()=>switchRun(false)}>Geplande rit</button>
+        <button type="button" disabled={busy} aria-pressed={extraRun} onClick={()=>switchRun(true)}>+ Extra levering</button>
+      </div>
+      {extraRun ? <section className={styles.extraCard}>
+        <div className={styles.runShops} role="group" aria-label="Winkel voor extra levering">
+          {demand.shops.map(s=><button type="button" key={s.id} aria-pressed={shopId===s.id}
+            disabled={busy} onClick={()=>switchRun(true,s.id)}>{s.name}</button>)}
+        </div>
+        <ShopExtraRun key={shopId} book={book} shop={selected.shop} demand={demand} busy={busy} save={save}
+          onChange={()=>{setNotice('');setError('');}}/>
+      </section> : <>
       <div className={styles.filters}>
         <label>In de winkel om<select disabled={busy} value={window.start} onChange={e=>{reset();setStart(e.target.value);}}>
           {demand.windows.map(w=><option key={w.start} value={w.start}>{w.arrival} · afhalen vanaf {w.start}</option>)}
@@ -109,13 +133,17 @@ export default function ShopTripsDesk({ year, dates, demand, initial, navigation
       <div className={styles.tripTable}><table>
         <caption>{product.name} · in de winkel om {window.arrival}</caption>
         <thead><tr><th scope="col">Winkel</th><th scope="col">Besteld</th><th scope="col">Los gepland</th>
-          <th scope="col">Al mee voor dit vak</th><th scope="col">Nog mee</th></tr></thead>
-        <tbody>{rows.map(row=><tr key={row.shop.id}><th scope="row">{row.shop.name}</th>
+          <th scope="col">Mee dit tijdvak</th><th scope="col">Nog mee</th><th scope="col">Dagtotaal mee</th></tr></thead>
+        <tbody>{rows.map(row=><tr key={row.shop.id}><th scope="row">{row.shop.name}
+          <button type="button" className={styles.addRun} disabled={busy || editPlan} aria-label={'Extra levering voor '+row.shop.name}
+            onClick={()=>switchRun(true,row.shop.id)}>+ Extra</button></th>
           <td>{row.ordered}</td><td>{row.loose}</td><td>{row.sent}{registeredCrates(row.sentCrates,row.legacyPieces)}</td><td><strong>{row.remaining} stuks</strong>
             {row.cratesNeeded !== null && <small>{shopCrateLabel(product.id, row.remaining)}</small>}</td>
+          <td><strong>{row.day.sent}</strong>{row.day.extra>0 && <small className={styles.overPlan}>waarvan {row.day.extra} extra</small>}</td>
         </tr>)}</tbody>
         <tfoot><tr><th scope="row">Alle winkels</th><td>{totals.ordered}</td><td>{totals.loose}</td>
-          <td>{totals.sent}{registeredCrates(totals.sentCrates,totals.legacyPieces)}</td><td><strong>{totals.remaining} stuks</strong>{capacity && <small>{crateLabel(totalCrates)}</small>}</td></tr></tfoot>
+          <td>{totals.sent}{registeredCrates(totals.sentCrates,totals.legacyPieces)}</td><td><strong>{totals.remaining} stuks</strong>{capacity && <small>{crateLabel(totalCrates)}</small>}</td>
+          <td><strong>{totals.day}</strong>{totals.extra>0 && <small>waarvan {totals.extra} extra</small>}</td></tr></tfoot>
       </table></div>
       <section className={styles.card}>
         <h2>Meegeven aan de winkel</h2>
@@ -133,9 +161,14 @@ export default function ShopTripsDesk({ year, dates, demand, initial, navigation
                   onClick={()=>setCrateInput(String(Math.max(1, Math.floor(crateCount) + 1)))}>+</button>
               </div></div>
             <label>Werkelijk aantal stuks
-              <input id="trip-pieces" type="number" inputMode="numeric" min={validCrates ? crateCount : 1}
-                max={validCrates ? crateCount * capacity : undefined} step="1" required disabled={busy || editPlan || !validCrates}
-                value={pieces ?? defaultPieces} onChange={e=>{setDraft(String(crateInput)); setRevision(revision ?? book.revision); setPieces(e.target.value); setNotice('');}}/>
+              <input id="trip-pieces" type="number" inputMode="numeric" min={1}
+                max={maxCrates * capacity} step="1" required disabled={busy || editPlan}
+                value={pieces ?? defaultPieces} onChange={e=>{
+                  const value = e.target.value;
+                  const minCrates = Math.ceil(Number(value)/capacity);
+                  setDraft(value ? String(manualCrates && Number(value)>=manualCrates ? Math.max(manualCrates,minCrates) : minCrates) : '');
+                  setRevision(revision ?? book.revision); setPieces(value); setNotice('');
+                }}/>
               <small>Maximaal {capacity} per krat. Bestellingen zitten al in het totaal.</small>
             </label>
             <button disabled={busy || editPlan || !validCount} className={styles.primary}>Meegegeven ✓</button>
@@ -144,10 +177,11 @@ export default function ShopTripsDesk({ year, dates, demand, initial, navigation
         {latest && <button disabled={busy || editPlan} type="button" onClick={()=>void save({kind:'undo', shop:shopId, product:product.id, id:latest.id}, 'Laatste invoer teruggedraaid voor '+selected.shop.name+'.')}>
           Laatste invoer terugdraaien · {handoffLabel(latest)}</button>}
       </section>
+      </>}
       {error && <p role="alert" className={styles.error}>{error}</p>}
       {notice && <p role="status" className={styles.notice}>{notice}</p>}
-      <ShopTripHistory book={book} demand={demand} busy={busy} save={save}/>
-      {editPlan ? <form className={styles.form} onSubmit={plan}>
+      <ShopTripHistory key={extraRun?shopId:'all'} book={book} demand={demand} busy={busy} save={save} shop={extraRun ? selected.shop : undefined}/>
+      {!extraRun && (editPlan ? <form className={styles.form} onSubmit={plan}>
         <h2>Losse winkelvoorraad verdelen · {selected.shop.name}</h2><p>{selected.shop.extra[product.id] ?? 0} stuks {product.name.toLowerCase()} voor deze dag.</p>
         <div className={styles.fields}>{demand.windows.map(w=><label key={w.start}>Rit {w.arrival}
           <input type="number" min="0" step="1" inputMode="numeric" required name={w.start} defaultValue={loose[w.start]} /></label>)}</div>
@@ -157,7 +191,7 @@ export default function ShopTripsDesk({ year, dates, demand, initial, navigation
         <h2>Losse winkelvoorraad · {selected.shop.name}</h2>
         <p>{selected.shop.extra[product.id] ?? 0} stuks {product.name.toLowerCase()} voor deze dag. We vullen de latere ritten waar mogelijk aan tot een halve krat. De rest gaat met de eerste rit mee.</p>
         {(selected.shop.extra[product.id] ?? 0)>0 && <div className={styles.buttons}><button disabled={busy} onClick={()=>{reset();setRevision(book.revision);setEditPlan(true);}}>Verdelen over ritten</button></div>}
-      </section>}
+      </section>)}
     </> : <p className={styles.empty}>Er zijn nog geen producten voor deze dag.</p>}
   </main>;
 }

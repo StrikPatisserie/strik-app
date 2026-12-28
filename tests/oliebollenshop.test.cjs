@@ -1153,3 +1153,96 @@ test('definitive shop receipts replace trip quantities per item, excluding remov
   assert.equal((await read()).naturel.pieces,55);
   assert.equal((await read()).rozijnen,undefined);
 });
+
+test('Lent adds two crates MET and 60 beignets together, without changing scheduled windows or the original shop plan', async () => {
+  const t = loader('app/oliebollenshop/business/shopTrips.ts');
+  const date = '2026-12-28', shop = 'lent';
+  const states = m.SHOPS.map(s=>m.emptyStore(2026,s.id));
+  const lent = states.find(s=>s.store===shop);
+  lent.extraByDate = {[date]:{naturel:110,rozijnen:154,appelbeignet:33}};
+  const initialState = structuredClone(lent);
+  let book = t.emptyTripBook();
+  const demand = () => t.tripDemand(states,config().products,date,book);
+  const day = product => t.tripDay(demand().shops.find(s=>s.id===shop),product,book);
+  const row = (product,start='10:00') => t.tripRows(demand(),book,product,start).find(r=>r.shop.id===shop);
+  const run = cmd=>t.applyTripChange(book,demand(),cmd,'Test',at);
+  const send = (product,crates,pieces)=>run({kind:'dispatch',id:randomUUID(),shop,product,crates,pieces,start:'10:00'});
+  const api = loader('app/oliebollenshop/shopDelivery.server.ts',{
+    '../lib/bakeryLogisticsStorage':{getLogisticsBatchForDate:async()=>null},
+    '../productie/operationalStore.server':{readOperational:async()=>book},
+  });
+  const a = {id:randomUUID(),product:'rozijnen',full:2,loose:0};
+  const b = {id:randomUUID(),product:'appelbeignet',full:0,loose:60};
+  const cmd = {kind:'extra',shop,lines:[a,b]};
+  assert.equal(day('rozijnen').planned,180);
+  assert.equal(day('appelbeignet').planned,45);
+  book = send('naturel',2,120);
+  book = send('rozijnen',3,180);
+  book = send('appelbeignet',1,45);
+  const base = book;
+  book = run(cmd);
+  assert.equal(book.revision,base.revision+1);
+  assert.equal(run(cmd),book);
+  assert.equal(book.handoffs.length,5);
+  assert.deepEqual(Array.from(demand().windows,w=>w.start),['10:00','12:00']);
+  assert.deepEqual(Array.from(book.handoffs.slice(-2),e=>[e.start,e.crates,e.quantity]),[[t.EXTRA_RUN,2,120],[t.EXTRA_RUN,1,60]]);
+  assert.deepEqual([day('rozijnen').sent,day('rozijnen').extra,day('appelbeignet').sent,day('appelbeignet').extra],[300,120,105,60]);
+  assert.equal(row('rozijnen').sent,180);
+  assert.equal(row('appelbeignet').sent,45);
+  assert.equal((await api.readShopDelivery(2026,date,shop)).appelbeignet.pieces,105);
+  assert.equal((await api.readShopDelivery(2026,date,shop)).rozijnen.pieces,300);
+  assert.equal((await api.readShopDelivery(2026,date,'heyendaal')).rozijnen,undefined);
+  assert.equal(day('naturel').sent,120);
+  const undo = {kind:'undo',shop,product:b.product,id:b.id};
+  book = run(undo);
+  assert.equal(day('appelbeignet').sent,45);
+  assert.equal(day('rozijnen').sent,300);
+  book = run({...undo,kind:'restore'});
+  assert.equal(day('appelbeignet').sent,105);
+  book = run({...undo,kind:'edit',start:t.EXTRA_RUN,crates:1,pieces:30});
+  assert.equal(day('appelbeignet').sent,75);
+  assert.equal(row('appelbeignet').sent,45);
+  assert.throws(()=>run({...undo,kind:'edit',start:'10:00',crates:1,pieces:30}),/tijdvakken/);
+  assert.deepEqual(structuredClone(lent),initialState);
+  // A combined entry made with the old form is already the full total.
+  book = t.emptyTripBook();
+  book = send('rozijnen',5,300);
+  book = send('appelbeignet',2,105);
+  assert.deepEqual([day('rozijnen').extra,day('appelbeignet').extra],[120,60]);
+  book = run({...cmd,lines:[{...b,full:1,loose:15}]});
+  assert.deepEqual([day('appelbeignet').sent,day('appelbeignet').extra],[210,165]);
+  assert.equal(t.loadLabel('appelbeignet',105),'1 krat + 15 los');
+  assert.equal(t.loadLabel('appelbeignet',60),'60 stuks');
+});
+
+test('extra shop run stays separate from open orders, rejects malformed or partially repeated submissions and saves once', async () => {
+  const t = loader('app/oliebollenshop/business/shopTrips.ts');
+  const date = '2026-12-28', shop = 'lent';
+  const states = m.SHOPS.map(s=>m.emptyStore(2026,s.id));
+  states.find(s=>s.store===shop).extraByDate = {[date]:{rozijnen:100}};
+  let book=t.emptyTripBook(), writes=0;
+  const demand=t.tripDemand(states,config().products,date,book);
+  const api=loader('app/oliebollenshop/business/shopTripActions.ts',{
+    '../../lib/auth/session':{getCurrentProfile:async()=>({active:true,role:'bakkerij',id:'bakker-id',full_name:'Bakker'})},
+    '../../feestdagen/visibility.server':{getHolidaySelection:async()=>({ids:['oud-en-nieuw']})},
+    '../../productie/documents.server':{ProductionStoreError:class extends Error{}},
+    './shopTrips.server':{readShopTrips:async()=>({book,demand})},
+    '../../productie/operationalStore.server':{saveOperational:async(key,revision,next)=>{assert.equal(revision,book.revision);writes++;book=next;}},
+  });
+  const a = {id:randomUUID(),product:'rozijnen',full:1,loose:30};
+  const b = {id:randomUUID(),product:'appelbeignet',full:0,loose:45};
+  const save = (lines,revision=book.revision)=>api.saveShopTrip(2026,date,revision,{kind:'extra',shop,lines});
+  for (const lines of [[],[a,null],[a,{...b,product:'toString'}],[a,{...b,id:a.id}],[a,{...b,product:a.product}],
+    [a,{...b,loose:0}],[a,{...b,id:'abc'}],[a,{...b,full:-1}],[a,{...b,full:0.5}],[a,{...b,loose:999999}],
+    [a,{...b,loose:'60'}],[a,{...b,loose:1.5}],[a,{...b,loose:-1}]]) assert.ok((await save(lines)).error);
+  assert.equal(writes,0);
+  assert.equal((await save([a,b])).book.revision,1);
+  assert.match((await save([a,b],0)).error,/bijgewerkt/);
+  assert.equal((await save([a,b])).book.revision,1);
+  assert.ok((await save([a,{...b,id:randomUUID()}])).error);
+  assert.equal(writes,1);
+  const row=t.tripRows(demand,book,'rozijnen','10:00').find(r=>r.shop.id===shop);
+  assert.deepEqual([row.remaining,row.sent,row.day.sent,row.day.extra],[120,0,90,90]);
+  assert.equal(t.extraQuantity('appelbeignet',2,60),240);
+  assert.equal(t.extraQuantity('naturel',0,30),30);
+});

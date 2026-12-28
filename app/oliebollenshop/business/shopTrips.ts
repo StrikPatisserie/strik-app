@@ -8,6 +8,21 @@ export type Handoff = {
   by: string; at: string; undone?: { by: string; at: string }; edited?: { by: string; at: string };
 };
 export type TripBook = { revision: number; plans: ShopPlan[]; handoffs: Handoff[] };
+// An extra run is a delivery for the day, never a new collection window.
+export const EXTRA_RUN = 'extra';
+export type ExtraLine = { id: string; product: string; full: number; loose: number };
+export function extraQuantity(product: string, full: number, loose: number) {
+  const capacity = piecesPerCrate(product);
+  if (!capacity || !Number.isSafeInteger(full) || full < 0 || !Number.isSafeInteger(loose) || loose < 0) return null;
+  const quantity = full * capacity + loose;
+  return quantity <= Math.floor(100000 / capacity) * capacity ? quantity : null;
+}
+export function loadLabel(product: string, quantity: number) {
+  const capacity = piecesPerCrate(product);
+  if (!capacity || quantity < capacity) return quantity + (quantity === 1 ? ' stuk' : ' stuks');
+  const rest = quantity % capacity;
+  return crateLabel(Math.floor(quantity / capacity)) + (rest ? ' + ' + rest + ' los' : '');
+}
 export function crateLabel(count: number) {
   return count.toLocaleString('nl-NL') + (count === 1 ? ' krat' : ' kratten');
 }
@@ -21,11 +36,11 @@ export function tripBookKey(year: number, date: string) {
     throw new ShopError('Kies een afhaaldag van de oliebollenshop.');
   return 'oliebollen:winkelritten:' + date;
 }
-export type TripChange = { shop: string; product: string } & (
+export type TripChange = { kind: 'extra'; shop: string; lines: ExtraLine[] } | ({ shop: string; product: string } & (
   { kind: 'dispatch' | 'edit'; id: string; start: string; crates: number; pieces?: number } |
   { kind: 'undo' | 'restore'; id: string } |
   { kind: 'plan'; quantities: Counts }
-);
+));
 
 export function tripDemand(states: StoreState[], products: Product[], date: string, book: TripBook) {
   const productIds = new Set(products.filter(p => p.active).map(p => p.id));
@@ -56,7 +71,7 @@ export function tripDemand(states: StoreState[], products: Product[], date: stri
     for (const start of Object.keys(plan.later)) starts.add(start);
   }
   for (const entry of book.handoffs) {
-    starts.add(entry.start);
+    if (entry.start !== EXTRA_RUN) starts.add(entry.start);
     productIds.add(entry.product);
   }
   const windows = Array.from(starts).sort().map(start => ({
@@ -66,6 +81,18 @@ export function tripDemand(states: StoreState[], products: Product[], date: stri
 }
 export type TripDemand = ReturnType<typeof tripDemand>;
 export type TripShop = TripDemand['shops'][number];
+
+export function tripDay(shop: TripShop, product: string, book: TripBook) {
+  const planned = (shop.extra[product] ?? 0) + Object.values(shop.ordered).reduce((sum, items) => sum + (items[product] ?? 0), 0);
+  let sent = 0, added = 0;
+  for (const entry of book.handoffs) {
+    if (entry.undone || entry.shop !== shop.id || entry.product !== product) continue;
+    sent += entry.quantity;
+    if (entry.start === EXTRA_RUN) added += entry.quantity;
+  }
+  // Older runs may already include extra pieces in their registered total.
+  return { planned, sent, extra: Math.max(added, sent - planned) };
+}
 
 // Fill later pickups from the same day's loose stock, never by increasing
 // the shop total. An explicit split (including everything on trip one) wins.
@@ -94,15 +121,46 @@ export function tripRows(demand: TripDemand, book: TripBook, product: string, st
     const loose = looseStock(shop, product, demand, book)[start] ?? 0;
     const remaining = Math.max(0, ordered + loose - sent);
     const cratesNeeded = capacity ? Math.ceil(remaining / capacity) : null;
-    return { shop, ordered, loose, sent, sentCrates, legacyPieces, remaining, cratesNeeded, last: entries.at(-1) };
+    return { shop, ordered, loose, sent, sentCrates, legacyPieces, remaining, cratesNeeded, last: entries.at(-1), day: tripDay(shop, product, book) };
   });
 }
+const validId = (id: string) => typeof id === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+
+function addExtra(book: TripBook, demand: TripDemand, shop: TripShop, lines: ExtraLine[], by: string, at: string) {
+  if (!Array.isArray(lines) || !lines.length || lines.length > demand.products.length)
+    throw new ShopError('Vul voor minstens één soort een extra aantal in.');
+  const products = new Set<string>(), ids = new Set<string>();
+  const entries = lines.map(line => {
+    if (!line || !validId(line.id) || ids.has(line.id) || products.has(line.product) || !demand.products.some(p => p.id === line.product))
+      throw new ShopError('Controleer de producten van deze extra levering.');
+    const { id, product, full, loose } = line;
+    ids.add(id);
+    products.add(product);
+    const capacity = piecesPerCrate(product);
+    const quantity = extraQuantity(product, full, loose);
+    if (!capacity || !quantity) throw new ShopError('Vul hele aantallen kratten of losse stuks in.');
+    return { id, shop: shop.id, product, start: EXTRA_RUN, quantity, crates: Math.ceil(quantity / capacity), by, at };
+  });
+  const existing = book.handoffs.filter(e => ids.has(e.id));
+  if (existing.length) {
+    if (existing.length === entries.length && entries.every(e => existing.some(old =>
+      old.id === e.id && old.start === EXTRA_RUN && old.shop === e.shop && old.product === e.product && old.quantity === e.quantity))) return book;
+    throw new ShopError('Deze levering is al geregistreerd. Controleer het dagtotaal.');
+  }
+  return { ...book, revision: book.revision + 1, handoffs: [...book.handoffs, ...entries] };
+}
+
 export function applyTripChange(book: TripBook, demand: TripDemand, change: TripChange, by: string, at: string): TripBook {
   const shop = demand.shops.find(s => s.id === change?.shop);
-  if (!shop || !demand.products.some(p => p.id === change.product)) throw new ShopError('Kies een geldige winkel en een product.');
+  if (!shop) throw new ShopError('Kies een geldige winkel.');
+  if (change.kind === 'extra') return addExtra(book, demand, shop, change.lines, by, at);
+  if (!demand.products.some(p => p.id === change.product)) throw new ShopError('Kies een geldige winkel en een product.');
   const next = { ...book, revision: book.revision + 1 };
   if (change.kind === 'dispatch' || change.kind === 'edit') {
-    if (!demand.windows.some(w => w.start === change.start)) throw new ShopError('Kies een geldig tijdvak.');
+    const existing = book.handoffs.find(e => e.id === change.id);
+    if (change.kind === 'edit' && existing?.start === EXTRA_RUN) {
+      if (change.start !== EXTRA_RUN) throw new ShopError('Deze extra levering staat los van de tijdvakken.');
+    } else if (!demand.windows.some(w => w.start === change.start)) throw new ShopError('Kies een geldig tijdvak.');
     const capacity = piecesPerCrate(change.product);
     if (!capacity) throw new ShopError('Voor dit product is geen kratinhoud ingesteld.');
     if (change.crates === undefined) throw new ShopError('Vernieuw Winkelritten om hele kratten te registreren.');
@@ -111,9 +169,7 @@ export function applyTripChange(book: TripBook, demand: TripDemand, change: Trip
     const quantity = change.pieces === undefined ? change.crates * capacity : change.pieces;
     if (!Number.isSafeInteger(quantity) || quantity < change.crates || quantity > change.crates * capacity)
       throw new ShopError('Controleer het werkelijke aantal stuks in de kratten.');
-    if (typeof change.id !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(change.id))
-      throw new ShopError('Open de rit opnieuw.');
-    const existing = book.handoffs.find(e => e.id === change.id);
+    if (!validId(change.id)) throw new ShopError('Open de rit opnieuw.');
     const { id, product, start, crates } = change;
     const fields = { id, shop: shop.id, product, start, crates, quantity };
     if (change.kind === 'edit' && (!existing || existing.undone)) throw new ShopError('Deze rit is niet meer actief.');
