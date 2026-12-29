@@ -22,6 +22,7 @@ export function supplyLabels(input: Supplies = NO_SUPPLIES) {
 export type Plan = { supplies?: Supplies; deliveryAddress?: string; before?: string; company: string; date: string; round: number; amounts: Amounts };
 type Receipt = { supplies?: Supplies; amounts: Amounts; recipient: string; at: string; by: string; remainderKey?: string };
 export type Round = Omit<Plan, 'amounts' | 'supplies'> & {
+  additional?: boolean;
   prepared?: { amounts: Amounts; supplies: Supplies; at: string; by: string };
   forecastSupplies?: Supplies; confirmedSupplies?: Supplies;
   key: string; forecast: Amounts | null; confirmed: Amounts | null; receipt: Receipt | null;
@@ -150,7 +151,7 @@ export function changeBook(book: Book, year: number, change: Change, actor: stri
       const key = roundKey(row);
       if (records.has(key)) throw new InputError('Deze ronde bestaat al.');
       records.set(key,{ key, company:row.company, date:row.date, round:number, deliveryAddress:row.deliveryAddress,
-        forecast:null, confirmed:amounts, confirmedSupplies:supplies, prepared, receipt:null, previousReceipts:[] });
+        forecast:null, confirmed:amounts, confirmedSupplies:supplies, prepared, additional:true, receipt:null, previousReceipts:[] });
     } else {
       if (round.receipt) throw new InputError('Al geleverd. Gebruik een nieuwe ronde.');
       if (round.prepared && same(round.prepared.amounts,amounts) && sameSupplies(round.prepared.supplies,supplies)) return book;
@@ -177,7 +178,9 @@ export function changeBook(book: Book, year: number, change: Change, actor: stri
       const companyId = row.company.normalize('NFC').toLocaleLowerCase('nl-NL');
       const company = companyNames.get(companyId) ?? row.company;
       companyNames.set(companyId, company);
-      const round = existing ?? { key, company, date: row.date, round: row.round, forecast: null, confirmed: null, receipt: null, previousReceipts: [] };
+      const earlier = book.rounds.filter(r=>r.company===company && r.date===row.date);
+      const additional = change.kind==='confirmed' && earlier.length>0 && earlier.every(r=>r.receipt && r.round<row.round);
+      const round = existing ?? { key, company, date: row.date, round: row.round, ...(additional && {additional:true}), forecast: null, confirmed: null, receipt: null, previousReceipts: [] };
       records.set(key, { ...round, deliveryAddress, before, [change.kind]: row.amounts, [field]: supplies });
       modified = true;
     }

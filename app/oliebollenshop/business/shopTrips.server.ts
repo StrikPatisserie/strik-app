@@ -4,10 +4,24 @@ import { readOperational } from '../../productie/operationalStore.server';
 import { readConfig, readStoreSnapshot } from '../server';
 import { emptyTripBook, tripBookKey, tripDemand } from './shopTrips';
 import { bookKey, emptyBook } from './rounds';
+import { packingOrders } from '../logistics.server';
+import { createHash } from 'node:crypto';
 
 export async function readTripDashboard(year:number, date:string) {
-  const [shops, business] = await Promise.all([readShopTrips(year,date),readOperational(bookKey(year),emptyBook())]);
-  return {...shops,business};
+  const [book, stores, config, business] = await Promise.all([
+    readOperational(tripBookKey(year,date),emptyTripBook()),readStoreSnapshot(year),readConfig(year),readOperational(bookKey(year),emptyBook()),
+  ]);
+  const demand = tripDemand(stores,config.products,date,book);
+  try {
+    // Only unmatched, definitive delivery slips. Never create an extra B2B round.
+    const orders = await packingOrders(date,stores,business.rounds);
+    const bons = orders.bonOrders.filter(b=>b.delivery).map(b=>({...b,
+      signature:createHash('sha256').update(JSON.stringify([date,b])).digest('hex'),
+    }));
+    return {book,demand,business,bons,checks:orders.finalImportedAt ? orders.checks : []};
+  } catch {
+    return {book,demand,business,bons:[],checks:['De bezorgbonnen van Dagstart konden niet worden geladen.']};
+  }
 }
 
 export async function readShopTrips(year: number, date: string) {

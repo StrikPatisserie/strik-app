@@ -61,6 +61,8 @@ test('Oud & Nieuw links directly to the shop desk and limits both the business m
       'server-only':{},'../../feestdagen/visibility.server':{getHolidaySelection:async()=>({ids:['oud-en-nieuw']})},'../../lib/auth/access':access,
     }),
     '../../../productie/operationalStore.server':{readOperational:async()=>{reads++;return {revision:0,rounds:[]}}},
+    '../../../oliebollenshop/server':{readStoreSnapshot:async()=>[]},
+    '../../../oliebollenshop/business/shopPlanning':{shopPlanning:()=>[]},
     '../../../oliebollenshop/business/rounds':{bookKey:()=>'',emptyBook:()=>({})},
     '../../../oliebollenshop/model':{pickupDates:year=>[year+'-12-28']}, '../../../oliebollenshop/business/BusinessDesk':{default:'desk'},
   });

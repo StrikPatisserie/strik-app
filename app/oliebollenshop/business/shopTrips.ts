@@ -8,7 +8,8 @@ export type Handoff = {
   by: string; at: string; undone?: { by: string; at: string }; edited?: { by: string; at: string };
 };
 type Prepared = { pieces: number; by: string; at: string };
-export type TripBook = { revision: number; plans: ShopPlan[]; handoffs: Handoff[]; ready?: Record<string,Record<string,Prepared>> };
+export type TripBook = { revision: number; plans: ShopPlan[]; handoffs: Handoff[]; ready?: Record<string,Record<string,Prepared>>;
+  packedBons?: Record<string,{signature:string; by:string; at:string}> };
 // Neither kind of day registration creates or changes a pickup window.
 export const EXTRA_RUN = 'extra';
 export const DAY_RUN = 'day';

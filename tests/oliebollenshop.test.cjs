@@ -1674,3 +1674,85 @@ test('first Gennep delivery from 2027 checks both extras across dates, imports a
     assert.equal(ask(apply(ready,laterDelivery),year,deliver),null);
   }
 });
+
+test('Planning shows loose sales, bookings and the exact Ritten plan without sharing customer records',()=>{
+  const {shopPlanning}=loader('app/oliebollenshop/business/shopPlanning.ts');
+  const t=loader('app/oliebollenshop/business/shopTrips.ts');
+  const date='2026-12-30';
+  const lent={...orderState({pickupDate:date,quantities:{appelbeignet:12,naturel:10},bonusProductId:'naturel'}),
+    extraByDate:{[date]:{appelbeignet:99,naturel:30,rozijnen:89}},feedback:{days:{'2026-12-29':{appelbeignet:{returned:50}}}}};
+  const stores=m.SHOPS.map(s=>s.id==='lent'?lent:m.emptyStore(2026,s.id));
+  const result=shopPlanning(stores,2026);
+  assert.equal(result.length,4);
+  assert.equal(result.every(d=>d.shops.length===4),true);
+  assert.equal(JSON.stringify(result).includes('Jansen'),false);
+  const row=result.find(d=>d.date===date).shops.find(s=>s.id==='lent');
+  assert.equal(row.forecast.appelbeignet,99);
+  assert.equal(row.ordered.appelbeignet,12);
+  assert.equal(row.ordered.naturel,11);
+  assert.equal(row.total.appelbeignet,90);
+  const shop=t.tripDemand(stores,config().products,date,t.emptyTripBook()).shops.find(s=>s.id==='lent');
+  for(const id of Object.keys(row.total)) assert.equal(row.total[id],t.tripDay(shop,id,t.emptyTripBook()).planned);
+});
+
+test('fixed orders can be prepared and delivered exactly, never incremented like a shop or AH',()=>{
+  const {isAH,validFixedAction}=loader('app/oliebollenshop/business/runStatus.ts');
+  const b=loader('app/oliebollenshop/business/rounds.ts');
+  for(const name of ['AH Gennep','ah malden','Albert Heijn Boxmeer','AH Nijmegen']) assert.equal(isAH(name),true);
+  for(const name of ['Radboud UMC','AHOY','Huisarts Malden']) assert.equal(isAH(name),false);
+  const amounts={...b.ZERO,naturel:50,rozijnen:50}, supplies={...b.NO_SUPPLIES,bags:1};
+  const order={company:'Radboud UMC',confirmed:amounts,confirmedSupplies:supplies};
+  for(const kind of ['prepare','deliver']){
+    assert.equal(validFixedAction(order,{kind,amounts,supplies}),true);
+    assert.equal(validFixedAction(order,{kind,amounts:{...amounts,naturel:60},supplies}),false);
+    assert.equal(validFixedAction(order,{kind,amounts,supplies:b.NO_SUPPLIES}),false);
+  }
+  assert.equal(validFixedAction(order,{kind:'prepare',amounts:b.ZERO,supplies:b.NO_SUPPLIES}),true);
+  assert.equal(validFixedAction(order,{kind:'additional',amounts,supplies}),false);
+});
+
+test('a later round is only extra after the original order and all carried quantities are delivered',()=>{
+  const {orderNote}=loader('app/oliebollenshop/business/runStatus.ts');
+  const b=loader('app/oliebollenshop/business/rounds.ts');
+  const amounts={...b.ZERO,naturel:120},half={...b.ZERO,naturel:60};
+  const row={company:'AH Malden',date:'2026-12-31',round:1,amounts};
+  const apply=(book,change)=>b.changeBook(book,2026,change,'Test',at);
+  let book=apply(b.emptyBook(),{kind:'forecast',rows:[row]});
+  const label=i=>orderNote(book.rounds[i],book.rounds);
+  const deliver=(i,n,carryRemainder=false)=>({kind:'deliver',key:book.rounds[i].key,amounts:n,recipient:'Team',carryRemainder});
+  assert.equal(label(0),'');
+  book=apply(book,deliver(0,half,true));
+  assert.equal(label(0),'');
+  assert.match(label(1),/Restant/);
+  book=apply(book,deliver(1,half));
+  assert.match(label(1),/Vooraf bestelde producten geleverd/);
+  book=apply(book,{kind:'additional',key:book.rounds[1].key,amounts:half,supplies:b.NO_SUPPLIES});
+  assert.match(label(2),/Extra boven prognose/);
+  assert.equal(book.rounds[2].receipt,null);
+  assert.equal(book.rounds[0].receipt.amounts.naturel,60);
+  book=apply(b.emptyBook(),{kind:'confirmed',rows:[row,{...row,round:2}]});
+  book=apply(book,deliver(0,amounts));
+  assert.equal(label(1),'');
+  book=apply(book,deliver(1,half));
+  assert.equal(label(1),'');
+});
+
+test('a corrected definitive slip cannot reuse a stale preparation status or change a business order',async()=>{
+  let book={revision:0,handoffs:[],plans:[]};
+  const bons=[{id:'bon:3',signature:'current'}];
+  const api=loader('app/oliebollenshop/business/shopTripActions.ts',{
+    '../../lib/auth/session':{getCurrentProfile:async()=>({active:true,full_name:'Test'})},
+    './access.server':{canOpenBusinessDesk:async()=>true},
+    './shopTrips.server':{readTripDashboard:async()=>({book,bons})},
+    '../../productie/documents.server':{ProductionStoreError:class extends Error{}},
+    '../../productie/operationalStore.server':{saveOperational:async(key,revision,next)=>{assert.equal(key,'oliebollen:winkelritten:2026-12-31');book=next}},
+  });
+  const save=(signature,ready=true)=>api.saveShopTrip(2026,'2026-12-31',book.revision,{kind:'packBon',id:'bon:3',signature,ready});
+  assert.ok((await save('older')).error);
+  assert.equal(book.revision,0);
+  assert.equal((await save('current')).book.packedBons['bon:3'].signature,'current');
+  bons[0].signature='corrected';
+  assert.ok((await save('current')).error);
+  assert.equal((await save('corrected')).book.packedBons['bon:3'].signature,'corrected');
+  assert.equal((await save('corrected',false)).book.packedBons['bon:3'],undefined);
+});

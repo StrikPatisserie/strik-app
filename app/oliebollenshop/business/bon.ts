@@ -1,7 +1,7 @@
 import type { LogisticsReceipt, LogisticsReceiptLine } from '../../bakkerij/logistiek/logisticsTypes';
 import { NO_SUPPLIES, PRODUCTS, SUPPLIES, ZERO, type Amounts, type Supplies } from './rounds';
 
-export type BonOrder = { id: string; company: string; detail: string; amounts: Amounts; supplies: Supplies };
+export type BonOrder = { id: string; company: string; detail: string; amounts: Amounts; supplies: Supplies; delivery?: boolean };
 export type LogisticsOrders = { bonOrders: BonOrder[]; checks: string[] };
 
 // Bake-it can print either the current or the previous article number.

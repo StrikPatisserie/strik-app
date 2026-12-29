@@ -283,3 +283,23 @@
   .runShops { grid-template-columns: 1fr 1fr; }
   .extraFooter .primary { width: 100%; }
 }
+
+.orderNote {color:#a44108; font-size:.72rem; font-weight:580; line-height:1.18}
+.shopPlan {border:1px solid #cddac9;border-radius:10px;background:white;margin:10px 0 14px;font-variant-numeric:tabular-nums}
+.shopPlan header {display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap;padding:6px 10px}
+.shopPlan h2 {font-size:.95rem}
+.shopPlan select {font-size:.8rem;max-width:100%;min-height:30px}
+.planLine {display:grid;grid-template-columns:1.5fr repeat(3,1fr);gap:5px;align-items:center;padding:5px 12px;font-size:.82rem;text-align:right;border-top:1px solid #e3ebe0}
+.planLine span:first-child {text-align:left}
+.shopPlan>.planLine {color:#4b6151;font-size:.7rem;font-weight:700}
+.shopPlan summary {cursor:pointer;background:#e7efe4;font-weight:780;list-style:none}
+.shopPlan summary::-webkit-details-marker {display:none}
+.shopPlan summary span:first-child:before {content:'▸';display:inline-block;width:14px}
+.shopPlan details[open] summary span:first-child:before {content:'▾'}
+.shopPlan details div span:first-child {padding-left:14px}
+.shopPlan p {padding:5px 11px;font-size:.74rem;color:#4b6252}
+@container(max-width:450px) {
+ .planLine {padding:6px 7px;font-size:.76rem;gap:2px;grid-template-columns:1.65fr repeat(3,1fr)}
+ .shopPlan>.planLine {font-size:.64rem}
+ .shopPlan details div span:first-child {padding-left:4px}
+}

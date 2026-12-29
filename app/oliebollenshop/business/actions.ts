@@ -6,6 +6,7 @@ import { readOperational, saveOperational } from '../../productie/operationalSto
 import { ProductionStoreError } from '../../productie/documents.server';
 import { bookKey, changeBook, emptyBook, InputError, type Book, type Change } from './rounds';
 import { isGennep } from './dispatch';
+import { validFixedAction } from './runStatus';
 import { sendDeliveryNotices } from '../dayReport.server';
 
 type Result = { book?: Book; error?: string };
@@ -17,6 +18,8 @@ export async function saveRounds(year: number, revision: number, change: Change)
   try {
     const book = await readOperational(key, emptyBook());
     if (book.revision !== revision) return { error: conflict, book };
+    const round = 'key' in change && book.rounds.find(r=>r.key===change.key);
+    if (round && !validFixedAction(round,change)) return {error:'Pas een vaste bestelling aan in Planning.'};
     const next = changeBook(book, year, change, profile.full_name || profile.email, new Date().toISOString());
     if (next !== book) {
       await saveOperational(key, revision, next, profile.id);

@@ -4,23 +4,25 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { COLUMNS } from '../crateOverview';
-import { saveShopTrip } from './shopTripActions';
+import { saveShopTrip, type PackBon } from './shopTripActions';
 import { saveRounds } from './actions';
 import { gennepSupplyQuestion } from './supplyPreferences';
 import { tripDay, type TripBook, type TripDemand } from './shopTrips';
-import { customerKey } from './bon';
-import { planned, plannedSupplies, requested, supplyLabels, NO_SUPPLIES, ZERO, type Amounts, type Book, type Change, type Round } from './rounds';
-import { asCrates, CountCells, Packages, RoundDialog, type Load } from './RunControls';
+import { isAH, orderNote, samePackages } from './runStatus';
+import { customerKey, sameAmounts, type BonOrder } from './bon';
+import { isGennep, planned, plannedSupplies, requested, supplyLabels, NO_SUPPLIES, ZERO, type Amounts, type Book, type Change, type Round } from './rounds';
+import { CrateStep, CountCells, Packages, RoundDialog, type Load } from './RunControls';
 import { PrintButton } from './RunPrint';
 import css from './runs.module.css';
 
 type Draft = Load & {key:string; revision:number};
 type Popup = {round:Round; revision:number; adding:boolean};
 type Row = { key:string; name:string; target:Amounts; current:Load; revision:number; round?:Round; opening?:number|null };
-const isAH=(r:Round)=>/^ah (malden|gennep)$/.test(customerKey(r.company));
+type FixedBon = BonOrder & {signature:string};
 const byCompany=(a:Round,b:Round)=>a.company.localeCompare(b.company,'nl',{sensitivity:'base'}) || a.round-b.round;
 
-export default function ShopTripsDesk({ year, dates, demand, initial, initialBusiness, navigation, today }: {
+export default function ShopTripsDesk({ year, dates, demand, initial, initialBusiness, navigation, today, bons=[], checks=[] }: {
+  bons?:FixedBon[]; checks?:string[];
   year:number; dates:string[]; demand:TripDemand; initial:TripBook; initialBusiness:Book; navigation:string; today:string;
 }) {
   const router = useRouter();
@@ -34,9 +36,10 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
   const inFlight=useRef(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
+  const [half,setHalf]=useState(false);
   const date=demand.date;
   const rounds=book.rounds.filter(r=>r.date===date).sort(byCompany);
-  const ah=rounds.filter(isAH);
+  const ah=rounds.filter(r=>isAH(r.company));
   const done=rounds.filter(r=>r.receipt);
   const rows:Row[]=demand.shops.map(s=>{
     const target={...ZERO}, amounts={...ZERO};
@@ -47,7 +50,7 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
     }
     return {key:s.id,name:s.name,target,current:{amounts,supplies:NO_SUPPLIES},revision:shops.revision,opening:s.opening};
   });
-  for (const r of rounds) if (!r.receipt) rows.push({
+  for (const r of rounds) if (!r.receipt && isAH(r.company)) rows.push({
     key:r.key, name:r.company, target:planned(r), revision:book.revision, round:r,
     current:r.prepared ?? {amounts:ZERO,supplies:NO_SUPPLIES},
   });
@@ -72,15 +75,15 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
       Object.entries(load.supplies).some(([id,n])=>n!==row.current.supplies[id as keyof Load['supplies']]);
     setDraft(changed ? {...load,key:row.key,revision:draft?.revision ?? row.revision} : null);
   }
-  async function save(revision:number,message:string,action:Change | {kind:'ready';shop:string;amounts:Amounts}){
+  async function save(revision:number,message:string,action:Change | PackBon | {kind:'ready';shop:string;amounts:Amounts}){
     if(inFlight.current) return;
-    if(action.kind!=='ready'){
+    if(action.kind!=='ready' && action.kind!=='packBon'){
       const question=gennepSupplyQuestion(book,year,action);
       if(question && !window.confirm(question)) return;
     }
     inFlight.current=true;setBusy(true);setError('');setNotice('');
     try {
-      if(action.kind==='ready'){
+      if(action.kind==='ready' || action.kind==='packBon'){
         const result=await saveShopTrip(year,date,revision,action);
         if(result.book) setSaved(result.book);
         if(result.error){setError(result.error);return;}
@@ -99,6 +102,98 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
   const remaining={...ZERO};
   for (const {id} of COLUMNS) remaining[id]=rows.reduce((n,r)=>n+Math.max(0,r.target[id]-
     (draft?.key===r.key ? draft : r.current).amounts[id]),0);
+  const fixed=rounds.filter(r=>!isAH(r.company));
+  const readyFixed=(r:Round)=>!!r.prepared && sameAmounts(r.prepared.amounts,planned(r)) && samePackages(r.prepared.supplies,plannedSupplies(r));
+  const readyBon=(b:FixedBon)=>shops.packedBons?.[b.id]?.signature===b.signature;
+  for(const r of fixed) if(!r.receipt && !readyFixed(r)) for(const p of COLUMNS) remaining[p.id]+=planned(r)[p.id];
+  for(const b of bons) if(!readyBon(b)) for(const p of COLUMNS) remaining[p.id]+=b.amounts[p.id];
+
+  function header(name:string,units:string){
+    return <div className={css.head}>
+      <h2>{name}<small>{units}</small></h2>
+      {COLUMNS.map(({id,title})=><span key={id}>{title}</span>)}
+      <span>Actie</span>
+    </div>;
+  }
+  function counters(row:Row) {
+    const {key,name,target,current,round:r,opening}=row;
+    const active=draft?.key===key;
+    const load=active?draft:current;
+    const disabled=busy || !!stale || (!!draft && !active);
+    const original=r && requested(r);
+    const different=original && COLUMNS.some(p=>original[p.id]!==target[p.id]);
+    const packages=r && plannedSupplies(r);
+    const complete=COLUMNS.every(p=>load.amounts[p.id]>=target[p.id]) &&
+      (!packages || Object.keys(packages).every(k=>load.supplies[k as keyof typeof packages]>=packages[k as keyof typeof packages]));
+    const note=r ? orderNote(r,rounds) : !active && complete && Object.values(target).some(Boolean) ? 'Winkelplanning klaar' : '';
+    function prepare(){
+      const amounts={...load.amounts}, supplies={...load.supplies};
+      if(!active){
+        for(const p of COLUMNS) amounts[p.id]=Math.max(amounts[p.id],target[p.id]);
+        for(const id of Object.keys(supplies) as (keyof typeof supplies)[]) supplies[id]=Math.max(supplies[id],packages?.[id] ?? 0);
+      }
+      void save(active?draft.revision:row.revision,name+' · Klaargezet',r?
+        {kind:'prepare',key,amounts,supplies} : {kind:'ready',shop:key,amounts});
+    }
+    return <section className={css.row} aria-label={name+(r?' ronde '+r.round:'')} key={key} data-active={active}>
+      <div className={css.name}><strong>{name}</strong>
+        {r && !locked && <PrintButton rounds={[r]} label={name+' ronde '+r.round}/>}
+        {r && <small>Ronde {r.round} · {r.confirmed?'Besteld':'Prognose'}{r.before && ' · vóór '+r.before}{isGennep(name) && ' · hele kratten'}</small>}
+        {different && <small>Besteld {COLUMNS.map(p=>original[p.id]).join(' / ')} st.</small>}
+        {note && <em className={css.orderNote}>{note}</em>}
+      </div>
+      <CountCells name={name} half={half} disabled={disabled} draft={load.amounts} ordered={original} target={target} opening={opening}
+        edit={amounts=>edit(row,{...load,amounts})}/>
+      <div className={css.actions}>
+        {!active && complete ? <span className={css.ready}>✓ Klaargezet</span> :
+          <button type="button" className={css.primary} disabled={disabled} onClick={prepare}>{active?'Opslaan':'Alles klaarzetten'}</button>}
+        {active ? <button type="button" disabled={busy} onClick={clear}>Annuleren</button> :
+          r && <button type="button" disabled={locked} onClick={()=>show(r)}>Geleverd</button>}
+      </div>
+      {r && <Packages company={name} value={load.supplies} target={packages} disabled={disabled} edit={supplies=>edit(row,{...load,supplies})}/>}
+    </section>;
+  }
+  function delivered(r:Round) {
+    const receipt=r.receipt!;
+    const group=rounds.filter(s=>customerKey(s.company)===customerKey(r.company));
+    const latest=group.every(s=>s.receipt && s.round<=r.round);
+    const note=orderNote(r,rounds);
+    const packages=supplyLabels(receipt.supplies);
+    return <article className={css.done} key={r.key}>
+      <div><strong>{r.company} · ronde {r.round}</strong> <span className={css.ready}>✓ Geleverd</span>
+        {note && <em className={css.orderNote}>{note}</em>}
+        <small>{COLUMNS.map(p=>receipt.amounts[p.id]+' '+p.title.toLowerCase()).join(' · ')}{packages.length>0 && ' · '+packages.join(' · ')}</small>
+      </div>
+      <div className={css.buttons}>
+        {latest && isAH(r.company) && <button type="button" disabled={locked} onClick={()=>show(r,true)}>+ Ronde {r.round+1}</button>}
+        {!locked && <PrintButton rounds={[r]} label={r.company+' ronde '+r.round}/>}
+      </div>
+    </article>;
+  }
+  function fixedRow(item:Round|FixedBon){
+    const r='key' in item ? item : undefined;
+    const amounts='key' in item ? planned(item) : item.amounts;
+    const supplies='key' in item ? plannedSupplies(item) : item.supplies;
+    const ready='key' in item ? readyFixed(item) : readyBon(item);
+    const key='key' in item ? item.key : item.id;
+    function toggle(){
+      const msg=item.company+(ready?' · Weer open':' · Klaargezet');
+      if('key' in item) void save(book.revision,msg,{kind:'prepare',key,amounts:ready?ZERO:amounts,supplies:ready?NO_SUPPLIES:supplies});
+      else void save(shops.revision,msg,{kind:'packBon',id:item.id,signature:item.signature,ready:!ready});
+    }
+    return <section className={css.row} key={key} aria-label={item.company}>
+      <div className={css.name}><strong>{item.company}</strong>
+        {r && !locked && <PrintButton rounds={[r]} label={r.company+' ronde '+r.round}/>}
+        <small>{'key' in item ? 'Ronde '+item.round+(item.before?' · vóór '+item.before:'') : item.detail+' · Bake-it'}</small>
+      </div>
+      {COLUMNS.map(({id,title})=><div key={id}><b className={css.mobile}>{title}</b><strong>{amounts[id] || '–'}</strong></div>)}
+      <div className={css.actions}>
+        <button type="button" aria-pressed={ready} disabled={locked} onClick={toggle}>{ready?'✓ Klaargezet':'Klaarzetten'}</button>
+        {r && <button type="button" disabled={locked} onClick={()=>show(r)}>Geleverd</button>}
+      </div>
+      {!!supplyLabels(supplies).length && <b className={css.fixedPackages}>{item.company} · {supplyLabels(supplies).join(' · ')}</b>}
+    </section>;
+  }
   return <main className={css.desk} aria-busy={busy}>
     <header className={css.top}>
       <h1>Logistiek</h1>
@@ -112,79 +207,33 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
       <nav aria-label="Leverdag">{dates.map(d=><Link key={d} prefetch={false} aria-current={d===date?'date':undefined}
         href={'?'+navigation+(d===today?'':'&dag='+d)} onClick={e=>{if(locked)e.preventDefault();}}>
         {d===today?'Vandaag · ':''}{d.slice(-2)} dec</Link>)}</nav>
+      <CrateStep half={half} setHalf={setHalf}/>
       {ah.length>1 && !locked && <PrintButton rounds={ah} label="alle AH-bonnen"/>}
     </div>
     {today!==date && <p className={css.warning}>Je werkt op {date.slice(-2)} december {year}.</p>}
     {stale && <div role="alert" className={css.alert}>De aantallen zijn intussen gewijzigd. <button disabled={busy} onClick={clear}>Toon de nieuwe stand</button></div>}
     {error && !popup && <p role="alert" className={css.alert}>{error}</p>}
     {notice && <p role="status" className={css.notice}>{notice}</p>}
-    <div className={css.board}>
-      <div className={css.head}>
-        <span>Klaar / gepland<br/>in kratten</span>
-        {COLUMNS.map(({id,title})=><span key={id}>{title}<small>{id==='appelbeignet'?90:60} per krat</small></span>)}
-        <span>Actie</span>
-      </div>
-      {rows.map(row=>{
-        const {key,name,target,current,round:r,opening}=row;
-        const active=draft?.key===key;
-        const load=active?draft:current;
-        const disabled=busy || !!stale || (!!draft && !active);
-        const original=r && requested(r);
-        const different=original && COLUMNS.some(p=>original[p.id]!==target[p.id]);
-        const packages=r && plannedSupplies(r);
-        const complete=COLUMNS.every(p=>load.amounts[p.id]>=target[p.id]) &&
-          (!packages || Object.keys(packages).every(k=>load.supplies[k as keyof typeof packages]>=packages[k as keyof typeof packages]));
-        return <section className={css.row} aria-label={name+(r?' ronde '+r.round:'')} key={key} data-active={active}>
-          <div className={css.name}><strong>{name}</strong>
-            {r && <small>Ronde {r.round} · {r.confirmed?'Besteld':'Prognose'}{r.before && ' · vóór '+r.before}</small>}
-            {different && <small>Besteld {COLUMNS.map(p=>original[p.id]).join(' / ')} st.</small>}
-            {r && !locked && <PrintButton rounds={[r]} label={name+' ronde '+r.round}/>}
-          </div>
-          <CountCells name={name} disabled={disabled} draft={load.amounts} ordered={original} target={target} opening={opening}
-            edit={amounts=>edit(row,{...load,amounts})}/>
-          <div className={css.actions}>
-            <button type="button" className={css.primary} disabled={disabled || (!active && complete)}
-              onClick={()=>{
-                if(!active){
-                  const amounts={...load.amounts};
-                  for(const p of COLUMNS) amounts[p.id]=Math.max(amounts[p.id],target[p.id]);
-                  const supplies={...load.supplies};
-                  for(const id of Object.keys(supplies) as (keyof typeof supplies)[]) supplies[id]=Math.max(supplies[id],packages?.[id] ?? 0);
-                  edit(row,{amounts,supplies});return;
-                }
-                void save(draft.revision,name+' · Klaargezet',r?
-                  {kind:'prepare',key,amounts:load.amounts,supplies:load.supplies} :
-                  {kind:'ready',shop:key,amounts:load.amounts});
-              }}>{active?'Klaargezet':complete?'✓ Klaar':'Klaarzetten'}</button>
-            {active ? <button type="button" disabled={busy} onClick={clear}>Annuleren</button> :
-              r && <button type="button" disabled={locked} onClick={()=>show(r)}>Afvinken</button>}
-          </div>
-          {r && <Packages company={name} value={load.supplies} target={packages} disabled={disabled} edit={supplies=>edit(row,{...load,supplies})}/>}
-        </section>;
-      })}
-      <div className={css.total}><strong>Nog klaarzetten{draft && <small> · na opslaan</small>}</strong>
-        {COLUMNS.map(({id,title})=><span key={id}><b className={css.mobile}>{title} </b>{asCrates(id,remaining[id])} <small>({remaining[id]} st.)</small></span>)}
-      </div>
-    </div>
-    {done.length>0 && <section className={css.done}>
-      <h2>Geleverd</h2>
-      {done.map(r=>{
-        const receipt=r.receipt!;
-        const group=rounds.filter(s=>customerKey(s.company)===customerKey(r.company));
-        const latest=group.every(s=>s.receipt && s.round<=r.round);
-        return <article key={r.key}>
-          <div><strong>{r.company} · ronde {r.round}</strong>
-            <small>{COLUMNS.map(p=>receipt.amounts[p.id]+' '+p.title.toLowerCase()).join(' · ')}</small>
-            {!!supplyLabels(receipt.supplies).length && <small>{supplyLabels(receipt.supplies).join(' · ')}</small>}
-          </div>
-          <div className={css.buttons}>
-            {latest && <button type="button" disabled={locked} onClick={()=>show(r,true)}>+ Ronde {r.round+1}</button>}
-            {!locked && <PrintButton rounds={[r]} label={r.company+' ronde '+r.round}/>}
-          </div>
-        </article>;
-      })}
+    {checks.map((message,i)=><p key={i} className={css.warning}>{message}</p>)}
+    <section className={css.board} aria-label="Winkels">
+      {header('Winkels','Klaar / gepland in kratten')}
+      {rows.filter(r=>!r.round).map(counters)}
+    </section>
+    {ah.length>0 && <section className={css.board} data-kind="ah" aria-label="Albert Heijn">
+      {header('Albert Heijn','Klaar / gepland in kratten')}
+      {rows.filter(r=>r.round).map(counters)}
+      {done.filter(r=>isAH(r.company)).map(delivered)}
     </section>}
-    {popup && <RoundDialog round={popup.round} adding={popup.adding} close={clear} busy={busy} error={error}
+    {(fixed.length>0 || bons.length>0) && <section className={css.board} data-kind="fixed" aria-label="Vaste bezorgingen">
+      {header('Vaste bezorgingen','Aantal stuks')}
+      {fixed.filter(r=>!r.receipt).map(fixedRow)}
+      {bons.map(fixedRow)}
+      {fixed.filter(r=>r.receipt).map(delivered)}
+    </section>}
+    <div className={css.total}><strong>Nog klaarzetten · stuks{draft && <small> · na opslaan</small>}</strong>
+      {COLUMNS.map(({id,title})=><span key={id}><b>{title}</b> {remaining[id]}</span>)}
+    </div>
+    {popup && <RoundDialog initialHalf={half} above={!!orderNote(popup.round,rounds)} round={popup.round} adding={popup.adding} close={clear} busy={busy} error={error}
       save={({amounts,supplies},recipient,carryRemainder)=>{
         const key=popup.round.key;
         void save(popup.revision,popup.round.company+(popup.adding?' · Bijbestelling klaargezet':' · Geleverd'),
