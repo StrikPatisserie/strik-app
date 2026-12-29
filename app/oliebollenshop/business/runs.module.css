@@ -52,6 +52,8 @@
 .desk label {display:flex;gap:6px;align-items:center;font-size:.82rem;font-weight:650}
 .desk input {min-width:0;max-width:100%;font-size:16px;cursor:text}
 .supplies input {width:64px;padding:5px;text-align:center}
+.preference {display:inline-block;background:#e7eee2;color:#24382c;border-radius:4px;padding:2px 6px;margin-left:6px;max-width:100%;font-size:.77rem}
+.supplies label[data-preferred=true] input {border-color:#344a3c;box-shadow:0 0 0 3px #c3d3bc}
 .total {background:var(--sage);border-radius:0 0 12px 12px;font-weight:810}
 .total small {display:inline}
 .done {padding:10px 12px;margin-top:12px}

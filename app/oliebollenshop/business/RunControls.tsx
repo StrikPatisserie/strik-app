@@ -4,6 +4,7 @@ import { COLUMNS } from '../crateOverview';
 import { piecesPerCrate } from '../model';
 import { isGennep, NO_SUPPLIES, planned, plannedSupplies, SUPPLIES, supplyLabels, ZERO, type Amounts, type Round, type Supplies } from './rounds';
 import { loadLabel } from './shopTrips';
+import { sugarPreference } from './supplyPreferences';
 import css from './runs.module.css';
 
 export type Load = { amounts:Amounts; supplies:Supplies };
@@ -61,13 +62,16 @@ export function CountCells({name,target,draft,disabled,edit,opening,ordered}:{
   })}</>;
 }
 
-export function Packages({value,target,edit,disabled}:{
-  value:Supplies;target?:Supplies;edit:(s:Supplies)=>void;disabled:boolean;
+export function Packages({company,value,target,edit,disabled}:{
+  company:string;value:Supplies;target?:Supplies;edit:(s:Supplies)=>void;disabled:boolean;
 }) {
   const labels=supplyLabels(target);
+  const preference=sugarPreference(company);
   return <details className={css.supplies} open={labels.length>0 || supplyLabels(value).length>0 || undefined}>
-    <summary>{labels.length ? 'Ook besteld · '+labels.join(' · ') : 'Zakken en poedersuiker'}{supplyLabels(value).length>0 && ' · Ingevuld '+supplyLabels(value).join(' · ')}</summary>
-    <div>{SUPPLIES.map(p=><label key={p.id}>{p.name} ({p.plural})
+    <summary>{labels.length ? 'Ook besteld · '+labels.join(' · ') : 'Zakken en poedersuiker'}{supplyLabels(value).length>0 && ' · Ingevuld '+supplyLabels(value).join(' · ')}
+      {preference && <span className={css.preference}>Voorkeur voor {preference.label}</span>}
+    </summary>
+    <div>{SUPPLIES.map(p=><label key={p.id} data-preferred={p.id===preference?.id}>{p.name} ({p.plural})
       <input type="number" inputMode="numeric" min="0" max="100000" disabled={disabled} value={value[p.id]||''} placeholder="0"
         onChange={e=>edit({...value,[p.id]:Number(e.target.value)})}/>
     </label>)}</div>
@@ -91,7 +95,7 @@ export function RoundDialog({round,adding,save,busy,close,error}:{
       {COLUMNS.map(p=><strong key={p.id}>{p.title}</strong>)}
       <CountCells draft={draft.amounts} disabled={busy} name={round.company} edit={amounts=>setDraft({...draft,amounts})}/>
     </div>
-    <Packages value={draft.supplies} target={adding?undefined:packages} disabled={busy} edit={supplies=>setDraft({...draft,supplies})}/>
+    <Packages company={round.company} value={draft.supplies} target={adding?undefined:packages} disabled={busy} edit={supplies=>setDraft({...draft,supplies})}/>
     {!adding && <>
       <label>Ontvangen door<input value={recipient} disabled={busy} maxLength={100} onChange={e=>setRecipient(e.target.value)}/></label>
       {partial && <label className={css.check}><input type="checkbox" checked={carry} onChange={e=>setCarry(e.target.checked)}/>Restant in een nieuwe ronde zetten</label>}

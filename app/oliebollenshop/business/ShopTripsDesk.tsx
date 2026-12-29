@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { COLUMNS } from '../crateOverview';
 import { saveShopTrip } from './shopTripActions';
 import { saveRounds } from './actions';
+import { gennepSupplyQuestion } from './supplyPreferences';
 import { tripDay, type TripBook, type TripDemand } from './shopTrips';
 import { customerKey } from './bon';
 import { planned, plannedSupplies, requested, supplyLabels, NO_SUPPLIES, ZERO, type Amounts, type Book, type Change, type Round } from './rounds';
@@ -73,6 +74,10 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
   }
   async function save(revision:number,message:string,action:Change | {kind:'ready';shop:string;amounts:Amounts}){
     if(inFlight.current) return;
+    if(action.kind!=='ready'){
+      const question=gennepSupplyQuestion(book,year,action);
+      if(question && !window.confirm(question)) return;
+    }
     inFlight.current=true;setBusy(true);setError('');setNotice('');
     try {
       if(action.kind==='ready'){
@@ -154,7 +159,7 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
             {active ? <button type="button" disabled={busy} onClick={clear}>Annuleren</button> :
               r && <button type="button" disabled={locked} onClick={()=>show(r)}>Afvinken</button>}
           </div>
-          {r && <Packages value={load.supplies} target={packages} disabled={disabled} edit={supplies=>edit(row,{...load,supplies})}/>}
+          {r && <Packages company={name} value={load.supplies} target={packages} disabled={disabled} edit={supplies=>edit(row,{...load,supplies})}/>}
         </section>;
       })}
       <div className={css.total}><strong>Nog klaarzetten{draft && <small> · na opslaan</small>}</strong>

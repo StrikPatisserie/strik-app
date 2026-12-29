@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { localDate, pickupDates, piecesPerCrate } from '../model';
 import { saveRounds } from './actions';
+import { gennepSupplyQuestion, sugarPreference } from './supplyPreferences';
 import { changeBook, deliveryAmounts, effective, isGennep, planned, plannedSupplies, requested, roundKey, normalizePlan, SUPPLIES, NO_SUPPLIES, supplyLabels, type Supplies, sumAmounts, ZERO, type Amounts, type Book, type Change, type Plan, type Round } from './rounds';
 import { downloadReceipts, downloadTemplate, planFromSheet } from './sheets';
 import type { WorkBook } from 'xlsx';
@@ -18,10 +19,11 @@ const columns = [
 function quantityFields(amounts: Amounts) {
   return columns.map(({id,name}) => <label key={id}>{name}<input type="number" inputMode="numeric" name={id} min="0" max="100000" required defaultValue={amounts[id]} /></label>);
 }
-function supplyFields(supplies: Supplies = NO_SUPPLIES) {
+function supplyFields(company: string, supplies: Supplies = NO_SUPPLIES) {
+  const preference = sugarPreference(company);
   return <details className={styles.supplies} open={SUPPLIES.some(p=>supplies[p.id]>0)}>
-    <summary>Oliebolzakken en poedersuiker</summary>
-    <div className={styles.fields}>{SUPPLIES.map(p => <label key={p.id}>{p.name}
+    <summary>Oliebolzakken en poedersuiker{preference && ' · Voorkeur voor '+preference.label}</summary>
+    <div className={styles.fields}>{SUPPLIES.map(p => <label key={p.id} data-preferred={preference?.id===p.id}>{p.name}
       <small>Aantal {p.plural} van {p.size}</small>
       <input type="number" inputMode="numeric" name={p.id} min="0" max="100000" placeholder="0" defaultValue={supplies[p.id] || ''} />
     </label>)}</div>
@@ -52,8 +54,10 @@ function Pieces({ amounts }: { amounts: Amounts }) {
 }
 
 function RoundDetails({ round: r }: { round: Round }) {
+  const preference = sugarPreference(r.company);
   return <>
     {r.deliveryAddress && <p>{r.deliveryAddress}</p>}
+    {preference && <p><b>Voorkeur</b> · {preference.label}</p>}
     {r.forecast && (r.confirmed || r.receipt || isGennep(r.company)) && <p><b>Prognose</b> {amountLabel(r.forecast, r.forecastSupplies)}</p>}
     {r.confirmed && (r.receipt || isGennep(r.company)) && <p><b>Besteld</b> {amountLabel(r.confirmed, r.confirmedSupplies)}</p>}
     {!r.receipt && r.prepared && <p><b>Klaargezet</b> {amountLabel(r.prepared.amounts, r.prepared.supplies)}</p>}
@@ -104,6 +108,12 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
     reset(); setPinnedRevision(book.revision); setEditor(next);
   }
   async function save(change: Change, message: string) {
+    try {
+      const question = gennepSupplyQuestion(book,year,change);
+      if (question && !window.confirm(question)) return;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Controleer de invoer.'); return;
+    }
     setBusy(true); setError(''); setNotice('');
     try {
       const result = await saveRounds(year,pinnedRevision ?? book.revision,change);
@@ -191,7 +201,7 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
         <label>Bezorgen vóór<input name="before" type="time" defaultValue={editing?.before ?? ''} /></label>
       </div>}<div className={styles.fields}>{quantityFields(entryAmounts)}</div>
       <CratePreview {...(draftLoad ?? {company:editing?.company ?? addition?.company ?? company, amounts:entryAmounts})} />
-      {supplyFields(entrySupplies)}
+      {supplyFields(draftLoad?.company ?? editing?.company ?? addition?.company ?? company,entrySupplies)}
       {editor.kind==='deliver' && <><label>Ontvangen door<input name="recipient" maxLength={100} required placeholder="Naam op de afleverbon" /></label><label className={styles.check}><input type="checkbox" name="carry" /> Restant klaarzetten voor een volgende ronde op dezelfde dag</label></>}</>}
     <div className={styles.buttons}><button className={styles.primary} disabled={busy}>{editor.kind==='deliver'?'Geleverde aantallen afvinken':editor.kind==='reopen'?'Ja, heropenen':'Opslaan'}</button>
       <button type="button" onClick={reset} disabled={busy}>Annuleren</button></div>

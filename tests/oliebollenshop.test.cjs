@@ -1631,3 +1631,46 @@ test('preparing, adjusting and opening the next Gennep round never trigger a del
   await save('prepare',1);assert.equal(jobs,1);
   assert.equal(saved.rounds[1].receipt,null);
 });
+
+test('AH sugar preferences follow the branch, not the current year or another customer in that town',()=>{
+  const {sugarPreference}=loader('app/oliebollenshop/business/supplyPreferences.ts');
+  for(const name of ['AH Gennep','Ah GENNEP','Albert Heijn Gennep B.V.']) assert.equal(sugarPreference(name).id,'sticks');
+  for(const name of ['AH Malden','Albert Heijn Boxmeer','AH Boxmeer','Albert Heijn Malden']) assert.equal(sugarPreference(name).id,'sugar');
+  for(const name of ['AH Lent','Bakkerij Gennep','Malden','']) assert.equal(sugarPreference(name),null);
+});
+
+test('first Gennep delivery from 2027 checks both extras across dates, imports and check-off without adding quantities',()=>{
+  const {gennepSupplyQuestion:ask}=loader('app/oliebollenshop/business/supplyPreferences.ts');
+  const b=loader('app/oliebollenshop/business/rounds.ts');
+  const amounts={...b.ZERO,rozijnen:60}, all={bags:1,sugar:0,sticks:2};
+  for(const year of [2026,2027,2028]){
+    const first={company:'AH Gennep',date:year+'-12-29',round:1,amounts,supplies:{bags:0,sugar:2,sticks:0}};
+    const later={...first,date:year+'-12-30',company:'Albert Heijn Gennep'};
+    const malden={...first,company:'AH Malden',date:year+'-12-28'};
+    const plan={kind:'forecast',rows:[later,malden,first]};
+    const apply=(book,change)=>b.changeBook(book,year,change,'Test',at);
+    const start=b.emptyBook();
+    assert.equal(ask(start,year,{kind:'confirmed',rows:[malden]}),null);
+    assert.equal(ask(start,year,{kind:'confirmed',rows:[{...first,supplies:all}]}),null);
+    const book=apply(start,plan);
+    const prep={kind:'prepare',key:book.rounds[2].key,amounts,supplies:{...all,bags:0}};
+    const deliver={...prep,kind:'deliver',recipient:'Test',supplies:{...all,sticks:0}};
+    if(year===2026){
+      for(const change of [plan,prep,deliver]) assert.equal(ask(book,year,change),null);
+      continue;
+    }
+    assert.match(ask(start,year,plan),/zonder poedersuikerzakjes en oliebolzakken/);
+    assert.equal(start.rounds.length,0);
+    assert.equal(ask(book,year,{kind:'confirmed',rows:[later]}),null);
+    assert.match(ask(book,year,prep),/zonder oliebolzakken wilt klaarzetten/);
+    const ready=apply(book,prep);
+    assert.equal(ask(ready,year,prep),null);
+    assert.match(ask(ready,year,deliver),/zonder poedersuikerzakjes als geleverd/);
+    assert.equal(ask(ready,year,{...deliver,supplies:all}),null);
+    assert.equal(ready.rounds[2].prepared.supplies.bags,0);
+    const laterDelivery={...deliver,key:book.rounds[0].key};
+    assert.match(ask(ready,year,laterDelivery),/eerste levering/);
+    assert.equal(ask(apply(ready,deliver),year,laterDelivery),null);
+    assert.equal(ask(apply(ready,laterDelivery),year,deliver),null);
+  }
+});

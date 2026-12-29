@@ -28,6 +28,7 @@
 .supplies summary { font-weight: 750; cursor: pointer; padding: 5px 0; }
 .supplies summary:focus-visible { outline: 3px solid #715066; }
 .supplies .fields label { flex-basis: 185px; }
+.supplies label[data-preferred=true] input { border-color:#344a3c; box-shadow:0 0 0 3px #c3d3bc; }
 .supplies small { font-size: .8rem; font-weight: 450; color: #51604f; }
 .fields label { flex: 1 1 110px; }
 .empty { border: 1px dashed #b5bcae; }.error { background: #f9e3dc; color: #772f22; }.notice { background: #deedda; }
