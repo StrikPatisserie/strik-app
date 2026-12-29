@@ -28,6 +28,6 @@ export default async function BusinessPage({ params, searchParams }: {
   const tab = query.tab === 'deliver' || (fromDayStart && query.tab !== 'plan') ? 'deliver' : 'plan';
   const back = fromDayStart ? `/bakkerij/logistiek/dagstart?date=${day}` : `/feestdagen/oud-en-nieuw?jaar=${year}`;
   return <StrikShell extraWide backHref={back} backLabel={fromDayStart ? 'Dagstart' : 'Oud & Nieuw'}>
-    <BusinessDesk key={`${year}:${day}:${tab}`} year={year} initial={book} initialDay={day} initialTab={tab} fromDayStart={fromDayStart} plans={plans}/>
+    <BusinessDesk key={`${year}:${tab}`} year={year} initial={book} initialDay={day} initialTab={tab} fromDayStart={fromDayStart} plans={plans}/>
   </StrikShell>;
 }

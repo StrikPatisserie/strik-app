@@ -72,7 +72,10 @@
   background: transparent; border: 0; color: #3a503f; padding-inline: 12px;
 }
 .business .tabs button[aria-pressed=true] { background: white; box-shadow: 0 1px 3px #344a3c22; color: #263d2e; }
-.toolbar { margin: 14px 0 10px; }
+.deliveryDays {display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.business .deliveryDays button {color:#24382c;font-size:.875rem;line-height:1.2;white-space:nowrap;touch-action:manipulation}
+.business .deliveryDays button:is([aria-current=date],[aria-pressed=true]) {background:#344a3c;color:white;border-color:#344a3c}
+.toolbar { margin: 9px 0 10px; }
 .toolbar .buttons, .details .buttons { margin: 0; gap: 6px; }
 .filters { min-width: 0; }
 .filters select { max-width: min(230px, 39cqw); text-overflow: ellipsis; font-weight: 600; }
@@ -151,6 +154,7 @@
   .filters select { max-width: 32cqw; }
 }
 @container (max-width: 570px) {
+  .business .deliveryDays button {flex:auto;padding-inline:6px;font-size:.78rem}
   .top h1 { font-size: 1.17rem; }
   .business .tabs, .filters, .toolbar .buttons { width: 100%; flex-wrap: nowrap; }
   .business .tabs :is(button,a), .filters select, .toolbar .buttons button {

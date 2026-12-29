@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { localDate, pickupDates, piecesPerCrate } from '../model';
 import { saveRounds } from './actions';
 import { gennepSupplyQuestion, sugarPreference } from './supplyPreferences';
@@ -79,7 +79,7 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
   const [savedBook,setBook] = useState(initial);
   const [tab,setTab] = useState<'plan'|'deliver'>(initialTab);
   const [company,setCompany] = useState('');
-  const [day,setDay] = useState(initialDay);
+  const requestedDay = useSearchParams().get('dag') ?? initialDay;
   const [status,setStatus] = useState('open');
   const [expanded,setExpanded] = useState<string|null>(null);
   const [editor,setEditor] = useState<Editor|null>(null);
@@ -103,6 +103,8 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
   const companies = customerGroups(book.rounds).map(g=>g.rounds[0].company);
   const dates = Array.from(new Set([...book.rounds.map(r=>r.date), ...pickupDates(year), ...(initialDay ? [initialDay] : [])])).sort();
   const today = localDate();
+  const day = requestedDay==='alle' ? '' : dates.includes(requestedDay) ? requestedDay :
+    dates.find(d=>d>=today) ?? dates[dates.length-1];
   const startDay = day || dates.find(d=>d>=today) || (today.startsWith(year+'-12-') ? today : year+'-12-28');
   const selected = book.rounds.filter(r=>(!company || billingKey(company)===billingKey(r.company)) && (!day || day===r.date));
   const visible = selected.filter(r=>tab==='plan' || (status==='open' ? !r.receipt : r.receipt));
@@ -215,21 +217,33 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
   </form>;
   const trips = new URLSearchParams({ jaar: String(year), tab:'plan' });
   if (fromDayStart) trips.set('van', 'dagstart');
+  const tripDay = pickupDates(year).includes(day) ? '&dag='+day : '';
+  function chooseDay(date:string) {
+    if (busy || day===date) return;
+    reset();
+    const url=new URL(window.location.href);
+    url.searchParams.set('dag',date || 'alle');
+    if (fromDayStart) url.searchParams.set('tab',tab);
+    window.history.replaceState(null,'',url);
+  }
   return <main className={styles.page + ' ' + styles.business} aria-busy={busy}>
     <header className={styles.top}>
       <h1>Logistiek</h1>
       <nav className={styles.tabs} aria-label="Oliebollenlogistiek">
         <button aria-pressed={tab==='plan'} disabled={busy} onClick={()=>{reset();setTab('plan')}}>Planning</button>
-        <Link prefetch={false} href={'/feestdagen/oud-en-nieuw/b2b/winkelritten?'+trips}>Ritten</Link>
+        <Link prefetch={false} href={'/feestdagen/oud-en-nieuw/b2b/winkelritten?'+trips+tripDay}>Ritten</Link>
       </nav>
     </header>
+    <nav className={styles.deliveryDays} aria-label="Leverdag">
+      {dates.map(d=><button key={d} type="button" disabled={busy} aria-current={day===d?'date':undefined} onClick={()=>chooseDay(d)}>
+        {d===today?'Vandaag · ':''}{d.slice(-2)} dec
+      </button>)}
+      <button type="button" disabled={busy} aria-pressed={!day} onClick={()=>chooseDay('')}>Alle dagen</button>
+    </nav>
     <div className={styles.toolbar}>
       <div className={styles.filters}>
         <select aria-label="Bedrijf" value={company} disabled={busy} onChange={e=>{reset();setCompany(e.target.value)}}>
           <option value="">Alle bedrijven</option>{companies.map(c=><option key={c}>{c}</option>)}
-        </select>
-        <select aria-label="Leverdatum" value={day} disabled={busy} onChange={e=>{reset();setDay(e.target.value)}}>
-          <option value="">Alle dagen</option>{dates.map(d=><option key={d} value={d}>{dayLabel(d)}</option>)}
         </select>
         {tab==='deliver' && <select aria-label="Status" value={status} disabled={busy} onChange={e=>{reset();setStatus(e.target.value)}}>
           <option value="open">Open</option><option value="done">Afgevinkt</option>
