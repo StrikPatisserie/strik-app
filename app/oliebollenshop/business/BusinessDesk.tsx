@@ -8,7 +8,7 @@ import { gennepSupplyQuestion, sugarPreference } from './supplyPreferences';
 import CustomerIcon from './CustomerIcon';
 import { billingKey, customerGroups } from './deliveryTotals';
 import ShopPlanningTable from './ShopPlanningTable';
-import type { ShopPlanning } from './shopPlanning';
+import { planningDay, type ShopPlanning } from './shopPlanning';
 import { isAH, orderNote } from './runStatus';
 import { changeBook, deliveryAmounts, effective, isGennep, planned, plannedSupplies, requested, roundKey, normalizePlan, SUPPLIES, NO_SUPPLIES, supplyLabels, type Supplies, sumAmounts, ZERO, type Amounts, type Book, type Change, type Plan, type Round } from './rounds';
 import { downloadReceipts, downloadTemplate, planFromSheet } from './sheets';
@@ -103,8 +103,7 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
   const companies = customerGroups(book.rounds).map(g=>g.rounds[0].company);
   const dates = Array.from(new Set([...book.rounds.map(r=>r.date), ...pickupDates(year), ...(initialDay ? [initialDay] : [])])).sort();
   const today = localDate();
-  const day = requestedDay==='alle' ? '' : dates.includes(requestedDay) ? requestedDay :
-    dates.find(d=>d>=today) ?? dates[dates.length-1];
+  const day = planningDay(year,today,requestedDay,dates);
   const startDay = day || dates.find(d=>d>=today) || (today.startsWith(year+'-12-') ? today : year+'-12-28');
   const selected = book.rounds.filter(r=>(!company || billingKey(company)===billingKey(r.company)) && (!day || day===r.date));
   const visible = selected.filter(r=>tab==='plan' || (status==='open' ? !r.receipt : r.receipt));

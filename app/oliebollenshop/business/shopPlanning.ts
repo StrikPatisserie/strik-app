@@ -2,6 +2,14 @@ import { pickupDates, storeForDate, type StoreState } from '../model';
 import { shopDistribution } from '../shopDistribution';
 import { PRODUCTS, ZERO, type Amounts } from './rounds';
 
+// Other B2B dates are selectable, but the default follows the same days as Ritten.
+export function planningDay(year:number, today:string, requested:string, dates:string[]) {
+  if (requested==='alle') return '';
+  if (requested && dates.includes(requested)) return requested;
+  const days=pickupDates(year);
+  return days.find(d=>d>=today) ?? days[days.length-1];
+}
+
 // Only aggregated product counts go to the logistics desk.
 export function shopPlanning(stores: StoreState[], year: number) {
   return pickupDates(year).map(date => {

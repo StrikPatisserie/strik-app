@@ -1796,6 +1796,19 @@ test('management counts distinguish zero, missing, partial and cleared counts pe
   assert.equal(initialCountDay(2026,stores,'2027-01-02'),d31);
 });
 
+test('Planning opens on the Ritten date unless another delivery date or all days is selected',()=>{
+  const {planningDay}=loader('app/oliebollenshop/business/shopPlanning.ts');
+  const dates=['2026-12-17','2026-12-28','2026-12-29','2026-12-30','2026-12-31'];
+  const day=(requested='',today='2026-12-29')=>planningDay(2026,today,requested,dates);
+  assert.equal(day(),'2026-12-29');
+  assert.equal(day('alle'),'');
+  assert.equal(day('2026-12-30'),'2026-12-30');
+  assert.equal(day('2026-12-17'),'2026-12-17');
+  assert.equal(day('2026-12-23'),'2026-12-29');
+  assert.equal(day('','2026-12-15'),'2026-12-28');
+  assert.equal(day('','2027-01-03'),'2026-12-31');
+});
+
 test('customer subtotals and Excel count only the current delivered quantities across days and rounds',async()=>{
   const {customerGroups}=loader('app/oliebollenshop/business/deliveryTotals.ts');
   const x = require('xlsx');
