@@ -72,6 +72,7 @@ function harness(initial = [state()], options = {}) {
       in: async (_col, keys) => options.snapshotFails ? { error: 'unavailable' } : { data: keys.filter(k => data.has(k)).map(key => ({ key, value: data.get(key) })) },
     }) }) }) };
   }
+  if (options.dashboard) stubs['./business/shopTrips.server']={readTripDashboard:async()=>options.dashboard};
   const api = loader(options.day ? 'app/oliebollenshop/dayReport.server.ts' : options.evening ? 'app/oliebollenshop/eveningSummary.server.ts' : options.large ? 'app/oliebollenshop/largeOrders.server.ts' : 'app/oliebollenshop/reminders.server.ts', stubs, {}, { WORDPRESS_USERNAME: 'local-test', WORDPRESS_APPLICATION_PASSWORD: 'local-test' });
   return { api, data, calls, receipts, get delivered() { return delivered; }, get collisions() { return collisions; }, order: (shop='lent') => data.get(`oliebollen:orders:2026:${shop}`).orders[0], send: (shop='lent', now=sendingTime) => api[options.large ? 'sendLargeOrderAlert' : 'sendOrderReminder'](2026, shop, data.get(`oliebollen:orders:2026:${shop}`).orders[0].id, now) };
 }
@@ -648,9 +649,9 @@ test('Gennep retry uses the same mail ID and only a rechecked round can send a c
 test('the protected cron retries check-offs every five minutes and handles the day report separately',async()=>{
  const schedule=JSON.parse(fs.readFileSync('vercel.json')).crons.find(c=>c.path==='/api/oliebollenshop/dagoverzicht');
  assert.equal(schedule.schedule,'*/5 0-22 28-31 12 *');
- let calls=0, checks=0;
+ let calls=0, checks=0, internal=0;
  const {GET}=loader('app/api/oliebollenshop/dagoverzicht/route.ts',{
-   '../../../oliebollenshop/dayReport.server':{sendDayReport:async()=>{calls++;return 'disabled';},sendDeliveryNotices:async()=>{checks++;return [];}},
+   '../../../oliebollenshop/dayReport.server':{sendStrikDayReport:async()=>{internal++;return 'sent';},sendDayReport:async()=>{calls++;return 'disabled';},sendDeliveryNotices:async()=>{checks++;return [];}},
    '../../../oliebollenshop/server':{json:(body,status=200)=>Response.json(body,{status})}
  },{},{CRON_SECRET:'test'});
  assert.equal((await GET(new Request('https://example.test/'))).status,403);
@@ -658,6 +659,7 @@ test('the protected cron retries check-offs every five minutes and handles the d
  assert.equal((await GET(new Request('https://example.test/',{headers:{authorization:'Bearer test'}}))).status,200);
  assert.equal(calls,1);
  assert.equal(checks,1);
+ assert.equal(internal,1);
 });
 test('both PDFs are frozen with the message and a missing second confirmation does not trigger a repeat',async()=>{
  const h=harness([state()],{evening:true,transport:()=>Response.json({sent:true,cratePdf:'Krattenlijst.pdf'})});
@@ -991,4 +993,38 @@ test('31 December uses four shop deadlines, sums exactly to the crate overview, 
     assert.equal(p.runs.flatMap(r=>r.rows).filter(r=>r.name===row.name).reduce((a,r)=>a+r.amounts[id],0),n);
   }
   assert.deepEqual({...p.total},{...overview.total.amounts});
+});
+
+test('21:00 Strik mail separates actual receipts, outstanding rounds and shop preparation, including 31 December',async()=>{
+ const date='2026-12-31', at=date+'T07:35:00Z', now=new Date(date+'T20:00:00Z');
+ const amounts={naturel:300,rozijnen:540,appelbeignet:270};
+ const base={company:'AH Malden', date, round:1, confirmed:amounts, receipt:{at,amounts,supplies:{bags:2,sugar:1,sticks:0}}};
+ const dashboard={
+   business:{rounds:[{...base, round:2,receipt:{at,amounts:{naturel:15,rozijnen:60,appelbeignet:0}}}, base,
+     {...base,company:'AH Gennep',date:'2026-12-30'},
+     {...base,round:3,receipt:null,prepared:{amounts:{naturel:919,rozijnen:0,appelbeignet:0},supplies:{}}},
+     {...base,company:'R&D <klant>',receipt:null,previousReceipts:[base.receipt]}]},
+   demand:{shops:['Lent','Heyendaal'].map(name=>({name,id:name.toLowerCase(),ordered:{},extra:{rozijnen:990}}))},
+   book:{handoffs:[{shop:'lent',product:'rozijnen',quantity:123},{shop:'lent',product:'naturel',quantity:999,undone:true}],
+     ready:{lent:{rozijnen:{pieces:180}}}},
+   bons:[{id:'4',signature:'v1',company:'Klant B',detail:'Bon 54'}],checks:[],
+ };
+ const h=harness([],{day:true,dashboard});
+ assert.equal(await h.api.sendStrikDayReport(new Date(+now-1)),'skipped');
+ assert.equal(await h.api.sendStrikDayReport(new Date('2026-12-27T20:00:00Z')),'skipped');
+ assert.equal(h.calls.length,0);
+ await Promise.all([h.api.sendStrikDayReport(now),h.api.sendStrikDayReport(now)]);
+ assert.equal(await h.api.sendStrikDayReport(new Date(+now+300000)),'sent');
+ assert.equal(h.delivered,1);
+ const {email,html,template,subject}=h.calls[0];
+ assert.equal(email,'info@strik-patisserie.nl');
+ assert.equal(template,'INTERNAL_CONFIRMATION');
+ assert.match(subject,/dagoverzicht Strik/);
+ assert.match(html,/Ronde 1 · 08:35.*Ronde 2.*Totaal AH Malden.*600.*315.*270/);
+ assert.match(html,/2 dozen oliebolzakken · 1 zak losse poedersuiker/);
+ assert.match(html,/Winkels · klaargezet.*Lent.*180.*Heyendaal.*Geen registratie/);
+ assert.match(html,/AH Malden · ronde 3/);
+ assert.match(html,/R&amp;D &lt;klant&gt;/);
+ assert.match(html,/Klant B · Bon 54 · open/);
+ assert.doesNotMatch(html,/919|990|999|123|Gennep|<klant>|Ruud/);
 });

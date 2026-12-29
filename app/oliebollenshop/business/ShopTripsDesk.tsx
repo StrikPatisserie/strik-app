@@ -9,7 +9,9 @@ import { saveRounds } from './actions';
 import { gennepSupplyQuestion } from './supplyPreferences';
 import { tripDay, type TripBook, type TripDemand } from './shopTrips';
 import { isAH, orderNote, samePackages } from './runStatus';
-import { customerKey, sameAmounts, type BonOrder } from './bon';
+import CustomerIcon from './CustomerIcon';
+import { customerGroups } from './deliveryTotals';
+import { sameAmounts, type BonOrder } from './bon';
 import { isGennep, planned, plannedSupplies, requested, supplyLabels, NO_SUPPLIES, ZERO, type Amounts, type Book, type Change, type Round } from './rounds';
 import { CrateStep, CountCells, Packages, RoundDialog, type Load } from './RunControls';
 import { PrintButton } from './RunPrint';
@@ -40,7 +42,7 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
   const date=demand.date;
   const rounds=book.rounds.filter(r=>r.date===date).sort(byCompany);
   const ah=rounds.filter(r=>isAH(r.company));
-  const done=rounds.filter(r=>r.receipt);
+  const groups=customerGroups(rounds,bons);
   const rows:Row[]=demand.shops.map(s=>{
     const target={...ZERO}, amounts={...ZERO};
     for (const {id} of COLUMNS) {
@@ -121,11 +123,10 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
     const load=active?draft:current;
     const disabled=busy || !!stale || (!!draft && !active);
     const original=r && requested(r);
-    const different=original && COLUMNS.some(p=>original[p.id]!==target[p.id]);
     const packages=r && plannedSupplies(r);
     const complete=COLUMNS.every(p=>load.amounts[p.id]>=target[p.id]) &&
       (!packages || Object.keys(packages).every(k=>load.supplies[k as keyof typeof packages]>=packages[k as keyof typeof packages]));
-    const note=r ? orderNote(r,rounds) : !active && complete && Object.values(target).some(Boolean) ? 'Winkelplanning klaar' : '';
+    const note=r ? orderNote(r,rounds) : '';
     function prepare(){
       const amounts={...load.amounts}, supplies={...load.supplies};
       if(!active){
@@ -136,13 +137,12 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
         {kind:'prepare',key,amounts,supplies} : {kind:'ready',shop:key,amounts});
     }
     return <section className={css.row} aria-label={name+(r?' ronde '+r.round:'')} key={key} data-active={active}>
-      <div className={css.name}><strong>{name}</strong>
+      <div className={css.name}><strong>{r?'Ronde '+r.round:<><CustomerIcon shop/>{name}</>}</strong>
         {r && !locked && <PrintButton rounds={[r]} label={name+' ronde '+r.round}/>}
-        {r && <small>Ronde {r.round} · {r.confirmed?'Besteld':'Prognose'}{r.before && ' · vóór '+r.before}{isGennep(name) && ' · hele kratten'}</small>}
-        {different && <small>Besteld {COLUMNS.map(p=>original[p.id]).join(' / ')} st.</small>}
+        {r && (r.before || isGennep(name)) && <small>{[r.before && 'Vóór '+r.before,isGennep(name) && 'Hele kratten'].filter(Boolean).join(' · ')}</small>}
         {note && <em className={css.orderNote}>{note}</em>}
       </div>
-      <CountCells name={name} half={half} disabled={disabled} draft={load.amounts} ordered={original} target={target} opening={opening}
+      <CountCells name={name} half={half} disabled={disabled} draft={load.amounts} ordered={original} target={target} targetLabel={r?r.confirmed?'Besteld':'Prognose':'Plan'} opening={opening}
         edit={amounts=>edit(row,{...load,amounts})}/>
       <div className={css.actions}>
         {!active && complete ? <span className={css.ready}>✓ Klaargezet</span> :
@@ -153,14 +153,12 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
       {r && <Packages company={name} value={load.supplies} target={packages} disabled={disabled} edit={supplies=>edit(row,{...load,supplies})}/>}
     </section>;
   }
-  function delivered(r:Round) {
+  function delivered(r:Round,latest:boolean) {
     const receipt=r.receipt!;
-    const group=rounds.filter(s=>customerKey(s.company)===customerKey(r.company));
-    const latest=group.every(s=>s.receipt && s.round<=r.round);
     const note=orderNote(r,rounds);
     const packages=supplyLabels(receipt.supplies);
-    return <article className={css.done} key={r.key}>
-      <div><strong>{r.company} · ronde {r.round}</strong> <span className={css.ready}>✓ Geleverd</span>
+    return <article className={css.done} key={r.key} aria-label={r.company+' ronde '+r.round}>
+      <div><strong>Ronde {r.round}</strong> <span className={css.ready}>Geleverd · {new Date(receipt.at).toLocaleTimeString('nl-NL',{timeZone:'Europe/Amsterdam',hour:'2-digit',minute:'2-digit'})}</span>
         {note && <em className={css.orderNote}>{note}</em>}
         <small>{COLUMNS.map(p=>receipt.amounts[p.id]+' '+p.title.toLowerCase()).join(' · ')}{packages.length>0 && ' · '+packages.join(' · ')}</small>
       </div>
@@ -169,6 +167,20 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
         {!locked && <PrintButton rounds={[r]} label={r.company+' ronde '+r.round}/>}
       </div>
     </article>;
+  }
+  function customer(group:typeof groups[number]){
+    const {id,name,ah,delivered:receipts,amounts}=group;
+    return <div key={id} className={css.customer} role="group" aria-label={name}>
+      <div className={css.customerHead}>
+        <h3>{ah && <CustomerIcon/>}{name}</h3>
+        {!!receipts.length && <span>Geleverd · stuks {COLUMNS.map(p=><span key={p.id}><b>{amounts[p.id]}</b> {p.title.toLowerCase()}</span>)}</span>}
+      </div>
+      {group.rounds.map((r,i)=>{
+        if(r.receipt) return delivered(r,i===group.rounds.length-1 && receipts.length===group.rounds.length);
+        return ah ? counters(rows.find(row=>row.round===r)!) : fixedRow(r);
+      })}
+      {group.bons.map(fixedRow)}
+    </div>;
   }
   function fixedRow(item:Round|FixedBon){
     const r='key' in item ? item : undefined;
@@ -182,9 +194,9 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
       else void save(shops.revision,msg,{kind:'packBon',id:item.id,signature:item.signature,ready:!ready});
     }
     return <section className={css.row} key={key} aria-label={item.company}>
-      <div className={css.name}><strong>{item.company}</strong>
+      <div className={css.name}><strong>{r?'Ronde '+r.round:'Bake-it'}</strong>
         {r && !locked && <PrintButton rounds={[r]} label={r.company+' ronde '+r.round}/>}
-        <small>{'key' in item ? 'Ronde '+item.round+(item.before?' · vóór '+item.before:'') : item.detail+' · Bake-it'}</small>
+        <small>{'key' in item ? (item.before?'vóór '+item.before:'') : item.detail}</small>
       </div>
       {COLUMNS.map(({id,title})=><div key={id}><b className={css.mobile}>{title}</b><strong>{amounts[id] || '–'}</strong></div>)}
       <div className={css.actions}>
@@ -216,19 +228,16 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
     {notice && <p role="status" className={css.notice}>{notice}</p>}
     {checks.map((message,i)=><p key={i} className={css.warning}>{message}</p>)}
     <section className={css.board} aria-label="Winkels">
-      {header('Winkels','Klaar / gepland in kratten')}
+      {header('Winkels','Klaar in kratten')}
       {rows.filter(r=>!r.round).map(counters)}
     </section>
-    {ah.length>0 && <section className={css.board} data-kind="ah" aria-label="Albert Heijn">
-      {header('Albert Heijn','Klaar / gepland in kratten')}
-      {rows.filter(r=>r.round).map(counters)}
-      {done.filter(r=>isAH(r.company)).map(delivered)}
+    {groups.some(g=>g.ah) && <section className={css.board} data-kind="ah" aria-label="Albert Heijn">
+      {header('Albert Heijn','Klaar in kratten')}
+      {groups.filter(g=>g.ah).map(customer)}
     </section>}
-    {(fixed.length>0 || bons.length>0) && <section className={css.board} data-kind="fixed" aria-label="Vaste bezorgingen">
+    {groups.some(g=>!g.ah) && <section className={css.board} data-kind="fixed" aria-label="Vaste bezorgingen">
       {header('Vaste bezorgingen','Aantal stuks')}
-      {fixed.filter(r=>!r.receipt).map(fixedRow)}
-      {bons.map(fixedRow)}
-      {fixed.filter(r=>r.receipt).map(delivered)}
+      {groups.filter(g=>!g.ah).map(customer)}
     </section>}
     <div className={css.total}><strong>Nog klaarzetten · stuks{draft && <small> · na opslaan</small>}</strong>
       {COLUMNS.map(({id,title})=><span key={id}><b>{title}</b> {remaining[id]}</span>)}

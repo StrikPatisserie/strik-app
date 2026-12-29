@@ -1,3 +1,4 @@
+import { customerGroups } from './deliveryTotals';
 import type { WorkBook } from 'xlsx';
 import { normalizePlan, PRODUCTS, SUPPLIES, NO_SUPPLIES, type Plan, type Round } from './rounds';
 
@@ -55,19 +56,32 @@ export async function planFromSheet(workbook: WorkBook, sheet: string, year: num
   if (!result.length || result.length > 1000) throw Error('Gebruik 1 tot 1.000 ingevulde regels.');
   return result;
 }
-async function download(rows: (string|number)[][], name: string, sheetName: string) {
+type Sheet = {name:string; rows:(string|number)[][]};
+async function download(name:string, sheets:Sheet[]) {
   const xlsx = await import('xlsx');
   const book = xlsx.utils.book_new();
-  const sheet = xlsx.utils.aoa_to_sheet(rows);
-  sheet['!cols'] = rows[0].map((h,i) => ({wch: Math.max(h.toString().length + 4, i === 0 ? 32 : 16)}));
-  xlsx.utils.book_append_sheet(book, sheet, sheetName);
+  for (const {name, rows} of sheets) {
+    const sheet = xlsx.utils.aoa_to_sheet(rows);
+    sheet['!cols'] = rows[0].map((h,i) => ({wch: Math.max(h.toString().length + 4, i === 0 ? 32 : 20)}));
+    sheet['!autofilter'] = {ref:sheet['!ref']!};
+    xlsx.utils.book_append_sheet(book, sheet, name);
+  }
   xlsx.writeFile(book, name + '.xlsx');
 }
-export const downloadTemplate = () => download([[...HEADERS, ...SUPPLY_HEADERS]], 'Oliebollen-prognosesjabloon', 'Prognoses');
-export function downloadReceipts(rounds: Round[], year: number) {
-  const rows = rounds.flatMap(r => r.receipt ? [[r.company,r.date,r.round,...PRODUCTS.map(({id}) => r.receipt!.amounts[id]),
-    ...SUPPLIES.map(p => r.receipt!.supplies?.[p.id] ?? 0),r.receipt.recipient,
-    new Date(r.receipt.at).toLocaleString('nl-NL',{timeZone:'Europe/Amsterdam'}),r.receipt.by]] : []);
-  return download([['Bedrijf','Leverdatum','Ronde',...PRODUCTS.map(p=>p.name),...SUPPLY_HEADERS,'Ontvangen door','Afgevinkt op','Afgevinkt door'], ...rows],
-    'Oliebollen-geleverde-rondes-' + year, 'Geleverd');
+export const downloadTemplate = () => download('Oliebollen-prognosesjabloon', [{name:'Prognoses',rows:[[...HEADERS, ...SUPPLY_HEADERS]]}]);
+
+export function receiptSheets(rounds:Round[]):Sheet[] {
+  const groups=customerGroups(rounds).filter(g=>g.delivered.length);
+  const fields=[...PRODUCTS.map(p=>p.name),...SUPPLY_HEADERS];
+  const totals=groups.map(g=>[g.name,g.delivered.length,...PRODUCTS.map(p=>g.amounts[p.id]),...SUPPLIES.map(p=>g.supplies[p.id])]);
+  const rows=groups.flatMap(g=>g.delivered.map(({date,round,receipt})=>[g.name,date,round,
+    ...PRODUCTS.map(p=>receipt.amounts[p.id]),...SUPPLIES.map(p=>receipt.supplies?.[p.id] ?? 0),
+    receipt.recipient,new Date(receipt.at).toLocaleString('nl-NL',{timeZone:'Europe/Amsterdam'}),receipt.by]));
+  return [
+    {name:'Klanttotalen',rows:[['Bedrijf','Geleverde rondes',...fields],...totals]},
+    {name:'Geleverd',rows:[['Bedrijf','Leverdatum','Ronde',...fields,'Ontvangen door','Afgevinkt op','Afgevinkt door'],...rows]},
+  ];
+}
+export function downloadReceipts(rounds:Round[], year:number) {
+  return download('Oliebollen-geleverde-rondes-' + year, receiptSheets(rounds));
 }

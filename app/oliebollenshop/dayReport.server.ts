@@ -1,6 +1,9 @@
 import 'server-only';
 import { readOperational } from '../productie/operationalStore.server';
-import { bookKey, emptyBook, hasLoad, NO_SUPPLIES, PRODUCTS, SUPPLIES, supplyLabels, sumAmounts, type Round } from './business/rounds';
+import { bookKey, emptyBook, hasLoad, NO_SUPPLIES, PRODUCTS, SUPPLIES, supplyLabels, sumAmounts, type Round, ZERO, type Amounts } from './business/rounds';
+import { tripDay } from './business/shopTrips';
+import { customerGroups } from './business/deliveryTotals';
+import { COLUMNS } from './crateOverview';
 import { isGennep } from './business/dispatch';
 import { deliverSnapshot } from './eveningSummary.server';
 import { localDate, pickupDateLabel, pickupDates } from './model';
@@ -88,5 +91,51 @@ export async function sendDayReport(now=new Date()) {
   return deliverSnapshot('oliebollen:dagrapport:gennep:'+date,config.email,'CUSTOMER_REMINDER',async()=>{
     const book=await readOperational(bookKey(2026),emptyBook());
     return dayReport(date, book.rounds);
+  });
+}
+
+// Separate job and recipient from both the Gennep confirmation and tomorrow's plan.
+export async function sendStrikDayReport(now=new Date()) {
+  const date=localDate(now), year=Number(date.slice(0,4));
+  if (year<2026 || !pickupDates(year).includes(date) || now<new Date(date+'T21:00:00+01:00')) return 'skipped';
+  return deliverSnapshot('oliebollen:dagrapport:strik:'+date,'info@strik-patisserie.nl','INTERNAL_CONFIRMATION',async()=>{
+    const {readTripDashboard}=await import('./business/shopTrips.server');
+    const {book,demand,business,bons,checks}=await readTripDashboard(year,date);
+    const groups=customerGroups(business.rounds.filter(r=>r.date===date));
+    const shops=demand.shops.map(shop=>{
+      const amounts={...ZERO};
+      for (const {id} of PRODUCTS) amounts[id]=tripDay(shop,id,book).sent;
+      const recorded=!!book.ready?.[shop.id] || book.handoffs.some(h=>!h.undone && h.shop===shop.id);
+      return {name:shop.name,amounts,recorded};
+    });
+    if(!groups.length && !shops.some(s=>s.recorded) && !bons.length) return null;
+    const heading=(name:string)=>'<tr style="background:#c3d3bc"><th align="left">'+safe(name)+'</th>'+
+      COLUMNS.map(p=>'<th align="right">'+p.title+'</th>').join('')+'</tr>';
+    const row=(name:string,amounts:Amounts,extras:string[]=[],total=false)=>
+      '<tr'+(total?' style="background:#eef1ed;font-weight:bold"':'')+'><td>'+safe(name)+'</td>'+
+      COLUMNS.map(p=>'<td align="right">'+amounts[p.id]+'</td>').join('')+'</tr>'+
+      (extras.length?'<tr><td colspan="4" style="font-size:13px">'+(total?'Totaal extra meegegeven · ':'')+safe(extras.join(' · '))+'</td></tr>':'');
+    const delivered=groups.filter(g=>g.delivered.length);
+    const open=groups.flatMap(g=>g.rounds.filter(r=>!r.receipt && hasLoad(r)).map(r=>g.name+' · ronde '+r.round));
+    const fixed=bons.map(b=>b.company+' · '+b.detail+' · '+(book.packedBons?.[b.id]?.signature===b.signature?'klaargezet':'open'));
+    const label=pickupDateLabel(date);
+    return {
+      subject:'Oliebollen · dagoverzicht Strik · '+label,
+      html:'<html lang="nl"><body style="font:15px/1.45 Arial,sans-serif;color:#24382c"><h2>Oliebollen · '+label+'</h2>'+
+        '<p>Stand om '+time.format(now)+' uur · aantallen in stuks</p>'+
+        '<table width="100%" style="max-width:640px" cellspacing="0" cellpadding="6">'+
+        heading('Zakelijk · geleverd')+
+        delivered.map(g=>'<tr><th colspan="4" align="left">'+safe(g.name)+'</th></tr>'+
+          g.delivered.map(({round,receipt})=>row('Ronde '+round+' · '+time.format(new Date(receipt.at)),receipt.amounts,supplyLabels(receipt.supplies))).join('')+
+          row('Totaal '+g.name,g.amounts,supplyLabels(g.supplies),true)).join('')+
+        row('Totaal geleverd',sumAmounts(delivered.map(g=>g.amounts)),[],true)+
+        heading('Winkels · klaargezet')+
+        shops.map(s=>s.recorded?row(s.name,s.amounts):'<tr><td>'+safe(s.name)+'</td><td colspan="3">Geen registratie</td></tr>').join('')+
+        row('Totaal klaargezet',sumAmounts(shops.map(s=>s.amounts)),[],true)+'</table>'+
+        (open.length?'<p><b>Nog niet als geleverd geteld</b><br>'+open.map(safe).join('<br>')+'</p>':'')+
+        (fixed.length?'<p><b>Losse Bake-it-bonnen buiten het levertotaal</b><br>'+fixed.map(safe).join('<br>')+'</p>':'')+
+        (checks.length?'<p>'+checks.map(safe).join('<br>')+'</p>':'')+
+        '<p><a href="https://app.strik-patisserie.nl/feestdagen/oud-en-nieuw/b2b?jaar='+year+'&amp;dag='+date+'">Bekijk de actuele stand voor facturatie</a></p></body></html>',
+    };
   });
 }

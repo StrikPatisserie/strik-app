@@ -3,7 +3,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { COLUMNS } from '../crateOverview';
 import { piecesPerCrate } from '../model';
 import { isGennep, NO_SUPPLIES, planned, plannedSupplies, SUPPLIES, supplyLabels, ZERO, type Amounts, type Round, type Supplies } from './rounds';
-import { loadLabel } from './shopTrips';
 import { sugarPreference } from './supplyPreferences';
 import { isAH, samePackages } from './runStatus';
 import css from './runs.module.css';
@@ -35,12 +34,8 @@ export function CrateStep({half,setHalf}:{half:boolean;setHalf:(half:boolean)=>v
   </div>;
 }
 
-function deltaLabel(id:string,amount:number){
-  const size=piecesPerCrate(id)!;
-  return amount%(size/2) ? loadLabel(id,amount) : asCrates(id,amount)+' '+(amount<=size?'krat':'kratten');
-}
-export function CountCells({name,target,draft,disabled,edit,opening,ordered,half}:{
-  name:string;target?:Amounts;draft:Amounts;disabled:boolean;edit:(amounts:Amounts)=>void;opening?:number|null;ordered?:Amounts;
+export function CountCells({name,target,draft,disabled,edit,opening,ordered,half,targetLabel}:{
+  name:string;target?:Amounts;draft:Amounts;disabled:boolean;edit:(amounts:Amounts)=>void;opening?:number|null;ordered?:Amounts;targetLabel?:string;
   half:boolean;
 }) {
   const [field,setField]=useState<keyof Amounts|null>(null);
@@ -51,19 +46,21 @@ export function CountCells({name,target,draft,disabled,edit,opening,ordered,half
     const left=target ? target[id]-amount : 0;
     const update=(pieces:number)=>edit({...draft,[id]:pieces});
     const label=name+' '+title;
-    return <div key={id} className={css.counter} role="group" aria-label={label}>
+    return <div key={id} className={css.counter} data-complete={!!target && left<=0} role="group" aria-label={label}>
       <b className={css.mobile}>{title}</b>
       <div className={css.steps}>
         <button type="button" disabled={disabled || !amount} aria-label={label+' min '+stepText} onClick={()=>update(Math.max(0,amount-step))}>−</button>
         <button type="button" className={css.number} disabled={disabled} onClick={()=>setField(id)}
           title="Stuks aanpassen" aria-label={label+' '+amount+' stuks aanpassen'}>
-          {asCrates(id,amount)}{target && <span> / {asCrates(id,target[id])}</span>}
+          {asCrates(id,amount)}
         </button>
         <button type="button" disabled={disabled || amount+step>100000} aria-label={label+' plus '+stepText} onClick={()=>update(amount+step)}>+</button>
       </div>
-      <small data-state={left>0?'open':left<0?'extra':'done'}>
-        {!target ? amount+' stuks' : left>0 ? 'Nog '+deltaLabel(id,left) : left<0 ? deltaLabel(id,-left)+' extra' :
-          amount ? '✓ '+amount+' st.' : '–'}
+      <small>
+        {target ? <>{ordered && ordered[id]!==target[id]?'Plan':targetLabel} {asCrates(id,target[id])}
+          {left!==0 && <strong data-state={left>0?'open':'extra'}>{left>0?'Nog '+asCrates(id,left):asCrates(id,-left)+' extra'}</strong>}
+          {ordered && ordered[id]!==target[id] && <span className={css.requested}>Gevraagd {ordered[id]} st.</span>}
+        </> : amount+' stuks'}
       </small>
       {id==='appelbeignet' && opening!==undefined && <small className={css.opening}>{opening===null?'Gisteren niet geteld':opening+' van gisteren'}</small>}
       {field===id && <Modal title={label} close={()=>setField(null)} busy={disabled}>

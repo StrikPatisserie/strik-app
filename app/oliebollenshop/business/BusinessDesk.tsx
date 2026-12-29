@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { localDate, pickupDates, piecesPerCrate } from '../model';
 import { saveRounds } from './actions';
 import { gennepSupplyQuestion, sugarPreference } from './supplyPreferences';
+import CustomerIcon from './CustomerIcon';
+import { billingKey, customerGroups } from './deliveryTotals';
 import ShopPlanningTable from './ShopPlanningTable';
 import type { ShopPlanning } from './shopPlanning';
 import { isAH, orderNote } from './runStatus';
@@ -98,13 +100,13 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
     document.addEventListener('visibilitychange', refresh);
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
   },[router, editor, importOpen, busy]);
-  const companies = Array.from(new Set(book.rounds.map(r=>r.company))).sort((a,b)=>a.localeCompare(b,'nl'));
+  const companies = customerGroups(book.rounds).map(g=>g.rounds[0].company);
   const dates = Array.from(new Set([...book.rounds.map(r=>r.date), ...pickupDates(year), ...(initialDay ? [initialDay] : [])])).sort();
   const today = localDate();
   const startDay = day || dates.find(d=>d>=today) || (today.startsWith(year+'-12-') ? today : year+'-12-28');
-  const selected = book.rounds.filter(r=>(!company || company===r.company) && (!day || day===r.date))
-    .sort((a,b)=>a.date.localeCompare(b.date) || a.round-b.round || a.company.localeCompare(b.company,'nl'));
+  const selected = book.rounds.filter(r=>(!company || billingKey(company)===billingKey(r.company)) && (!day || day===r.date));
   const visible = selected.filter(r=>tab==='plan' || (status==='open' ? !r.receipt : r.receipt));
+  const groups = customerGroups(visible);
   const totals = sumAmounts(visible.map(effective));
   function reset() { setExpanded(null); setPinnedRevision(null); setEditor(null); setImportOpen(false); setWorkbook(null); setPreview([]); setError(''); setNotice(''); }
   function begin(next: Editor) {
@@ -187,7 +189,7 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
   const editing = editor?.round;
   const fixedDelivery = editor?.kind==='deliver' && editing && !isAH(editing.company) ? editing : null;
   const addition = editor?.extraFor;
-  const nextRound = addition ? Math.max(...book.rounds.filter(r=>r.company.toLowerCase()===addition.company.toLowerCase() && r.date===addition.date).map(r=>r.round)) + 1 : 1;
+  const nextRound = addition ? Math.max(...book.rounds.filter(r=>billingKey(r.company)===billingKey(addition.company) && r.date===addition.date).map(r=>r.round)) + 1 : 1;
   const entryAmounts = editing ? (editor?.kind==='forecast' ? editing.forecast ?? ZERO : editor?.kind==='deliver' ? editing.prepared?.amounts ?? planned(editing) : requested(editing)) : ZERO;
   const entrySupplies = editing ? (editor?.kind==='forecast' ? editing.forecastSupplies : editor?.kind==='deliver' && editing.prepared ? editing.prepared.supplies : plannedSupplies(editing)) : NO_SUPPLIES;
   const editorForm = editor && <form className={styles.form} onSubmit={submit} key={editor.kind+(editing?.key ?? 'new')}
@@ -254,56 +256,64 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
     {!visible.length && <p className={styles.empty}>{tab==='plan'?'Geen zakelijke rondes voor deze selectie.':status==='open'?'Geen openstaande leveringen voor deze selectie.':'Er zijn nog geen afgevinkte leveringen voor deze selectie.'}</p>}
     {visible.length>0 && <section className={styles.rounds} aria-label={tab==='plan'?'Prognoses en bestellingen':'Leveringen'}>
       <div className={styles.line + ' ' + styles.headings}>
-        <span>Dag</span><span>Klant</span><span>Ronde</span>
+        <span>Dag</span><span className={styles.customerLabel}>Klant en ronde</span>
         {columns.map(col=><span key={col.id} title={col.name}>{col.label}</span>)}
         <span>{tab==='deliver' && status==='open'?'Actie':'Status'}</span>
       </div>
       <div className={styles.line + ' ' + styles.total}>
-        <strong>{tab==='plan'?'Zakelijk · stuks':status==='open'?'Nog te leveren':'Geleverd'} <small>· {visible.length} {visible.length===1?'ronde':'rondes'}</small></strong>
+        <strong>{tab==='plan'?'Planning incl. geleverd · stuks':status==='open'?'Nog te leveren':'Geleverd'} <small>· {visible.length} {visible.length===1?'ronde':'rondes'}</small></strong>
         <Pieces amounts={totals} />
       </div>
-      {visible.map((r,index)=>{
-        const isEditing = editing?.key===r.key || addition?.key===r.key;
-        const open = isEditing || expanded === r.key;
-        const toDeliver = tab==='deliver' && !r.receipt;
-        const note=orderNote(r,book.rounds);
-        const extras = supplyLabels(r.receipt ? r.receipt.supplies : plannedSupplies(r));
-        const newDay = index>0 && r.date!==visible[index-1].date;
-        const state = r.receipt ? 'Geleverd' : r.prepared && (Object.values(r.prepared.amounts).some(Boolean) || Object.values(r.prepared.supplies).some(Boolean)) ? 'Klaargezet' : r.confirmed ? 'Bevestigd' : 'Prognose';
-        return <article key={r.key} className={newDay ? styles.newDay : undefined}>
-          <button type="button" className={styles.line + ' ' + styles.summary} disabled={busy}
-            aria-expanded={open} onClick={()=>{
-              if (isEditing) reset();
-              else if (toDeliver) begin({kind:'deliver',round:r});
-              else setExpanded(open ? null : r.key);
-            }}>
-            <span className={styles.day}>{dayLabel(r.date)}</span>
-            <span className={styles.company}>{r.company}{r.before && <small>vóór {r.before}</small>}{note && <em className={styles.orderNote}>{note}</em>}</span>
-            <span className={styles.round}><span>Ronde </span>{r.round}</span>
-            <Pieces amounts={effective(r)} />
-            <span className={styles.badge} data-status={toDeliver?'open':state}>{toDeliver?'Afvinken':state}</span>
-            <span aria-hidden="true" className={styles.chevron} />
-            {extras.length>0 && <span className={styles.extras}><b aria-hidden="true">!</b>{extras.join(' · ')}</span>}
-          </button>
-          {open && <div className={styles.details}>
-            <RoundDetails round={r} />
-            {!isEditing && <div className={styles.buttons}>
-              {tab==='plan' && !r.receipt && <>
-                <button disabled={busy} onClick={()=>begin({kind:'forecast',round:r})}>Prognose wijzigen</button>
-                <button className={styles.primary} disabled={busy} onClick={()=>begin({kind:'confirmed',round:r})}>{r.confirmed?'Bestelling wijzigen':'Bestelling bevestigen'}</button>
-              </>}
-              {tab==='plan' && isAH(r.company) && <button disabled={busy} onClick={()=>{
-                if (!r.receipt || window.confirm('Let op, je maakt een nieuwe ronde voor '+r.company+' op '+dayLabel(r.date)+'.')) begin({kind:'confirmed',extraFor:r});
-              }}>+ Bijbestelling</button>}
-              {tab==='plan' && !r.receipt && (pickupDates(year).includes(r.date)
-                ? <Link className={styles.primary} href={'/feestdagen/oud-en-nieuw/b2b/winkelritten?'+trips+'&dag='+r.date}>Naar ritten · {dayLabel(r.date)}</Link>
-                : <button disabled={busy} onClick={()=>begin({kind:'deliver',round:r})}>Levering afvinken</button>)}
-              {r.receipt && <button disabled={busy} onClick={()=>begin({kind:'reopen',round:r})}>Afvinken terugdraaien</button>}
+      {groups.map(group=><section key={group.id} aria-label={group.name} className={styles.customer} data-ah={group.ah}>
+        <div className={styles.line+' '+styles.customerTotal}>
+          <h3>{group.ah && <CustomerIcon/>}{group.name}</h3>
+          {group.delivered.length ? <>
+            <Pieces amounts={group.amounts}/>
+            <span className={styles.received}>Geleverd</span>
+          </> : <span className={styles.pending}>Nog niets geleverd</span>}
+        </div>
+        {group.rounds.map((r,index)=>{
+          const isEditing = editing?.key===r.key || addition?.key===r.key;
+          const open = isEditing || expanded === r.key;
+          const toDeliver = tab==='deliver' && !r.receipt;
+          const note=orderNote(r,book.rounds);
+          const extras = supplyLabels(r.receipt ? r.receipt.supplies : plannedSupplies(r));
+          const newDay = index>0 && r.date!==group.rounds[index-1].date;
+          const state = r.receipt ? 'Geleverd' : r.prepared && (Object.values(r.prepared.amounts).some(Boolean) || Object.values(r.prepared.supplies).some(Boolean)) ? 'Klaargezet' : r.confirmed ? 'Bevestigd' : 'Prognose';
+          return <article key={r.key} className={newDay ? styles.newDay : undefined}>
+            <button type="button" className={styles.line + ' ' + styles.summary} disabled={busy}
+              aria-expanded={open} onClick={()=>{
+                if (isEditing) reset();
+                else if (toDeliver) begin({kind:'deliver',round:r});
+                else setExpanded(open ? null : r.key);
+              }}>
+              <span className={styles.day}>{dayLabel(r.date)}</span>
+              <span className={styles.company}>Ronde {r.round}{r.before && <small>vóór {r.before}</small>}{note && <em className={styles.orderNote}>{note}</em>}</span>
+              <Pieces amounts={effective(r)} />
+              <span className={styles.badge} data-status={toDeliver?'open':state}>{toDeliver?'Afvinken':state}</span>
+              <span aria-hidden="true" className={styles.chevron} />
+              {extras.length>0 && <span className={styles.extras}><b aria-hidden="true">!</b>{extras.join(' · ')}</span>}
+            </button>
+            {open && <div className={styles.details}>
+              <RoundDetails round={r} />
+              {!isEditing && <div className={styles.buttons}>
+                {tab==='plan' && !r.receipt && <>
+                  <button disabled={busy} onClick={()=>begin({kind:'forecast',round:r})}>Prognose wijzigen</button>
+                  <button className={styles.primary} disabled={busy} onClick={()=>begin({kind:'confirmed',round:r})}>{r.confirmed?'Bestelling wijzigen':'Bestelling bevestigen'}</button>
+                </>}
+                {tab==='plan' && isAH(r.company) && <button disabled={busy} onClick={()=>{
+                  if (!r.receipt || window.confirm('Let op, je maakt een nieuwe ronde voor '+r.company+' op '+dayLabel(r.date)+'.')) begin({kind:'confirmed',extraFor:r});
+                }}>+ Bijbestelling</button>}
+                {tab==='plan' && !r.receipt && (pickupDates(year).includes(r.date)
+                  ? <Link className={styles.primary} href={'/feestdagen/oud-en-nieuw/b2b/winkelritten?'+trips+'&dag='+r.date}>Naar ritten · {dayLabel(r.date)}</Link>
+                  : <button disabled={busy} onClick={()=>begin({kind:'deliver',round:r})}>Levering afvinken</button>)}
+                {r.receipt && <button disabled={busy} onClick={()=>begin({kind:'reopen',round:r})}>Afvinken terugdraaien</button>}
+              </div>}
             </div>}
-          </div>}
-          {isEditing && editorForm}
-        </article>;
-      })}
+            {isEditing && editorForm}
+          </article>;
+        })}
+      </section>)}
     </section>}
   </main>;
 }

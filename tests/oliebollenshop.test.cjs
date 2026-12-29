@@ -1795,3 +1795,33 @@ test('management counts distinguish zero, missing, partial and cleared counts pe
   assert.equal(dailyCounts(stores,d29).shops[0].at,undefined);
   assert.equal(initialCountDay(2026,stores,'2027-01-02'),d31);
 });
+
+test('customer subtotals and Excel count only the current delivered quantities across days and rounds',async()=>{
+  const {customerGroups}=loader('app/oliebollenshop/business/deliveryTotals.ts');
+  const x = require('xlsx');
+  let file;
+  const {downloadReceipts}=loader('app/oliebollenshop/business/sheets.ts',{xlsx:{...x,writeFile:book=>{
+    file=x.read(x.write(book,{type:'buffer',bookType:'xlsx'}),{type:'buffer'});
+  }}});
+  const date='2026-12-29', amounts={naturel:300,rozijnen:540,appelbeignet:270};
+  const receipt={amounts,supplies:{sugar:1,bags:2,sticks:0},recipient:'Test',by:'Test',at:date+'T07:30:00Z'};
+  const r={company:'AH Malden',round:1,date,receipt,previousReceipts:[{...receipt,supplies:{sugar:2}}]};
+  const rows=[
+    {...r,round:2,company:'Albert Heijn Malden',receipt:{...receipt,amounts:{naturel:30,rozijnen:60,appelbeignet:0},supplies:undefined}},
+    {...r,round:3,receipt:null,confirmed:amounts,prepared:{amounts}},
+    {...r,date:'2026-12-28',company:'Ah Malden',previousReceipts:[]}, r,
+    {...r,company:'AH Gennep',receipt:null,forecast:amounts}, {...r,company:'UMC'},
+  ];
+  const groups=customerGroups(rows);
+  assert.equal(groups.length,3);
+  assert.equal(groups[0].delivered.length,0);
+  assert.equal(groups[1].rounds.map(r=>r.date+'-'+r.round).join(','),'2026-12-28-1,2026-12-29-1,2026-12-29-2,2026-12-29-3');
+  assert.equal(groups[1].supplies.sugar,2);
+  assert.equal(groups[1].amounts.rozijnen,1140);
+  await downloadReceipts(rows,2026);
+  assert.deepEqual(file.SheetNames,['Klanttotalen','Geleverd']);
+  const totals=x.utils.sheet_to_json(file.Sheets.Klanttotalen,{header:1});
+  assert.equal(totals.length,3);
+  assert.deepEqual(totals[1],['AH Malden',3,630,1140,540,4,2,0]);
+  assert.equal(x.utils.sheet_to_json(file.Sheets.Geleverd).length,4);
+});

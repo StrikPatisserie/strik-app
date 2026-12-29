@@ -1,3 +1,4 @@
+import CustomerIcon from './CustomerIcon';
 import { useState } from 'react';
 import { COLUMNS } from '../crateOverview';
 import { localDate } from '../model';
@@ -27,7 +28,7 @@ export default function ShopPlanningTable({plans,day}:{plans:ShopPlanning|null;d
         <span>{dayLabel.format(new Date(date+'T12:00:00Z'))}</span>
         <Figures counts={sumAmounts(shops.map(s=>s[mode]))}/>
       </summary>
-      {shops.map(shop=><div className={css.planLine} key={shop.id}><span>{shop.name}</span><Figures counts={shop[mode]}/></div>)}
+      {shops.map(shop=><div className={css.planLine} key={shop.id}><span><CustomerIcon shop/>{shop.name}</span><Figures counts={shop[mode]}/></div>)}
     </details>)}
     <p>{mode==='total'?'Inclusief klantbestellingen en afgerond op kratten, zoals in Ritten.':mode==='forecast'?'Vóór afronding en aftrek van de beignets van gisteren.':'Inclusief gratis stuks.'}</p>
   </section>;

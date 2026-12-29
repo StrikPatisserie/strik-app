@@ -100,7 +100,7 @@
 .pieces { font-size: .93rem; line-height: 1.35; }
 .pieces b { font-weight: 800; }
 @container (min-width: 571px) {
-  .pieces span, .round span {
+  .pieces span {
     position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
   }
 }
@@ -118,8 +118,8 @@
   .toolbar button:hover, .business .tabs :is(button,a):hover { filter: brightness(.96); }
 }
 .business .summary:focus-visible { outline-offset: -3px; }
-.day, .round { color: #566450; font-size: .78rem; white-space: nowrap; }
-.company { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; font-weight: 800; overflow-wrap: anywhere; }
+.day { color: #566450; font-size: .78rem; white-space: nowrap; }
+.company { grid-column: 2/4; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; font-weight: 800; overflow-wrap: anywhere; }
 .company small { font-size: .74rem; font-weight: 600; color: #554633; white-space: nowrap; }
 .badge {
   justify-self: center; background: #f1e8ee; color: #654357;
@@ -162,8 +162,8 @@
   .line { grid-template-columns: repeat(3, minmax(0, 1fr)) 14px; gap: 5px 2px; }
   .total { border-radius: 9px 9px 0 0; padding-block: 8px; }
   .total strong { grid-column: 1/-1; }
-  .day, .round { grid-row: 2; justify-self: start; font-size: .73rem; }
-  .round { grid-column: 2; }
+  .day { grid-row: 2; justify-self: start; font-size: .73rem; }
+  .customer .day { grid-column: 1/3; }
   .company { grid-area: 1/1/2/3; }
   .badge { grid-area: 1/3/3/4; justify-self: end; font-size: .69rem; }
   .chevron { grid-area: 1/4/3/5; }
@@ -302,4 +302,20 @@
  .planLine {padding:6px 7px;font-size:.76rem;gap:2px;grid-template-columns:1.65fr repeat(3,1fr)}
  .shopPlan>.planLine {font-size:.64rem}
  .shopPlan details div span:first-child {padding-left:4px}
+}
+
+.customerLabel {grid-column:2/4}
+.headings .customerLabel + span {text-transform:uppercase}
+.customerTotal {background:#f4ecf1;color:#583547;border-top:1px solid #dfced7}
+.customer[data-ah=true] .customerTotal {background:#e1edf6;color:#17486e;border-color:#c4d7e7}
+.customerTotal h3 {grid-column:1/4;text-align:left;font-size:.96rem;font-weight:820;overflow-wrap:anywhere}
+.received,.pending {font-size:.76rem;font-weight:700}
+.pending {grid-column:4/8;text-align:right;font-weight:500}
+@container(max-width:570px) {
+  .customerTotal h3 {grid-column:1/3}
+  .received,.pending {grid-area:1/3/2/5;text-align:right;font-size:.7rem}
+  .customer .company {grid-area:1/1/2/3}
+  .customer .summary .pieces {grid-row:3}
+  .customer .summary .extras {grid-row:4}
+  .planLine img {width:15px;height:13px}
 }
