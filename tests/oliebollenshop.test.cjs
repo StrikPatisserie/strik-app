@@ -1113,6 +1113,7 @@ const logCount = (s,counts,when=d28+'T14:00:00Z',date=d28,id=randomUUID()) =>
 test('only shop management can use the full count form, and the server applies the projection once',async()=>{
   class Clock extends Date { constructor(...args){ super(...(args.length?args:[d28+'T14:00:00Z'])); } }
   const url='https://app.test/api/oliebollenshop/manage?year=2026&winkel=heyendaal&telling='+d28;
+  const overview = new Request('https://app.test/api/oliebollenshop/manage?year=2026&retouren=1');
   let state=heyendaal(), reads=0;
   let profile={active:true,role:'winkel',email:'staff@example.invalid',store:'heyendaal',permissions:{}};
   const api=loader('app/api/oliebollenshop/manage/route.ts',{
@@ -1120,12 +1121,14 @@ test('only shop management can use the full count form, and the server applies t
     '../../../lib/auth/session':{getCurrentProfile:async()=>profile},
     '../../../oliebollenshop/shopDelivery.server':{readShopDelivery:async()=>{reads++;return {appelbeignet:{source:'Winkelritten',pieces:90}};}},
     '../../../oliebollenshop/server':{readConfig:async()=>config(),json:(body,status=200)=>Response.json(body,{status}),
+      readStoreSnapshot:async()=>[state],
       errorResponse:e=>Response.json({message:e.message},{status:e.status||503}),requestBody:r=>r.json(),
       mutateStore:async(_year,_store,_actor,apply)=>{state=apply(state);return state;}},
   });
   const request={year:2026,store:state.store,date:d28,revision:0,action:'telling',id:randomUUID(),
     counts:{appelbeignet:{delivered:90,returned:50,short:0}}};
   const write=()=>api.POST(new Request(url,{method:'POST',body:JSON.stringify(request)}));
+  assert.equal((await api.GET(overview)).status,403);
   assert.equal((await api.GET(new Request(url))).status,403);
   assert.equal((await write()).status,403);
   assert.equal(reads,0);
@@ -1134,6 +1137,13 @@ test('only shop management can use the full count form, and the server applies t
   assert.equal((await write()).status,200);
   assert.equal((await write()).status,200);
   assert.equal(state.revision,1); assert.equal(state.extraByDate[d29].appelbeignet,144);
+  state.orders[0].email='private@example.invalid';
+  const summary=await (await api.GET(overview)).json();
+  assert.equal(summary.manager,true);
+  assert.equal(summary.states[0].feedback.days[d28].appelbeignet.returned,50);
+  assert.equal(summary.states[0].events.length,1);
+  assert.doesNotMatch(JSON.stringify(summary),/private@example|actor|fingerprint|phone/);
+  assert.equal(JSON.stringify(forecast.countRows(summary.states[0],d28)),JSON.stringify(forecast.countRows(state,d28)));
 });
 test('shop and ice iPads share one local count per day, with no access to other stores or customer details', async () => {
   let now = d28+'T14:30:00Z', profile = null, state, pieces = 90, reads = 0;
@@ -1755,4 +1765,33 @@ test('a corrected definitive slip cannot reuse a stale preparation status or cha
   assert.ok((await save('current')).error);
   assert.equal((await save('corrected')).book.packedBons['bon:3'].signature,'corrected');
   assert.equal((await save('corrected',false)).book.packedBons['bon:3'],undefined);
+});
+
+test('management counts distinguish zero, missing, partial and cleared counts per shop and day',()=>{
+  const {dailyCounts,initialCountDay}=loader('app/oliebollenshop/countOverview.ts');
+  const stores=m.SHOPS.map(s=>m.emptyStore(2026,s.id));
+  const zero={delivered:60,returned:0,short:0};
+  const all={naturel:zero,rozijnen:zero,appelbeignet:zero};
+  const count=(i,day,counts,when)=>{stores[i]=forecast.saveCounts(stores[i],day,counts,{},stores[i].revision,randomUUID(),when,'Test')};
+  assert.equal(dailyCounts(stores,d28).complete,0);
+  assert.equal(initialCountDay(2026,stores,d28),d28);
+  count(0,d28,all,'2026-12-28T15:00:00Z');
+  count(1,d28,{naturel:zero},'2026-12-28T15:10:00Z');
+  const summary=dailyCounts(stores,d28);
+  assert.equal(summary.complete,1);
+  assert.equal(summary.shops[0].counts.naturel.short,0);
+  assert.equal(summary.shops[1].filled,1);
+  assert.equal(summary.shops[1].counts.rozijnen,undefined);
+  assert.equal(summary.shops[2].filled,0);
+  for(const i of [1,2,3])count(i,d28,all,'2026-12-28T16:11:00Z');
+  assert.equal(dailyCounts(stores,d28).complete,4);
+  assert.equal(dailyCounts(stores,d28).shops[1].at,'2026-12-28T16:11:00Z');
+  assert.equal(initialCountDay(2026,stores,d29),d28);
+  count(0,d29,{naturel:zero},'2026-12-29T13:00:00Z');
+  assert.equal(initialCountDay(2026,stores,d29),d29);
+  assert.equal(dailyCounts(stores,d28).shops[0].at,'2026-12-28T15:00:00Z');
+  count(0,d29,{naturel:null},'2026-12-29T13:10:00Z');
+  assert.equal(initialCountDay(2026,stores,d29),d28);
+  assert.equal(dailyCounts(stores,d29).shops[0].at,undefined);
+  assert.equal(initialCountDay(2026,stores,'2027-01-02'),d31);
 });

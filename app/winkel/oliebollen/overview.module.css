@@ -1,0 +1,34 @@
+.overview {max-width:970px;margin:12px auto;font-variant-numeric:tabular-nums;color:#3e312c}
+.overview header,.caption,.overview nav {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.overview h1 {font-size:clamp(22px,3vw,30px);font-weight:800;letter-spacing:-.03em}
+.overview nav {gap:6px}
+.overview button {font-size:14px;font-weight:750;background:white;border:1px solid #c3d3bc;border-radius:9px;padding:7px 12px;min-height:44px;cursor:pointer}
+.overview button:focus-visible {outline:3px solid #a27a8e;outline-offset:1px}
+.overview button:disabled {opacity:.55;cursor:default}
+.overview button[aria-pressed=true] {background:#354a39;color:white;border-color:#354a39}
+.overview small {display:block;font-size:12px;font-weight:500;line-height:1.5}
+.list {overflow:hidden;border:1px solid #c3d3bc;border-radius:14px;background:#fffdf8;margin-top:16px}
+.caption {background:#c3d3bc;padding:12px 18px;font-size:14px;gap:3px 12px}
+.caption h2,.row h3 {font-weight:800;font-size:17px}
+.row {display:grid;grid-template-columns: minmax(160px,1fr) minmax(315px,2.4fr) 108px;align-items:center;gap:14px;padding:12px 18px;border-top:1px solid #deded3}
+.labels,.values {grid-column:2;display:grid;grid-template-columns:76px repeat(3,minmax(0,1fr));text-align:center;align-items:center}
+.labels {font-size:12px;font-weight:800}
+.figures {display:grid;line-height:1.45;font-weight:750;font-size:17px}
+.figures span+span {color:#766d64;font-weight:500}
+.labels span:first-child,.values .figures:first-child {text-align:left}
+.values .figures:first-child {font-size:13px;font-weight:600;line-height:1.9}
+.figures span.warning {color:#983727;font-weight:800}
+.store small {color:#80501f}
+.store .done {color:#285c45}
+.list>div:last-child {background:#e8edde}
+@media(max-width:720px) {
+  .overview nav {display:grid;width:100%;grid-template-columns:repeat(4,1fr);gap:4px}
+  .overview button {padding:6px;font-size:13px}
+  .overview small {font-size:11px}
+  .row {grid-template-columns:1fr 98px;gap:6px;padding:9px 12px}
+  .row button {grid-area:1 / 2}
+  .labels,.values {grid-column:1 / -1;grid-template-columns:60px repeat(3,minmax(0,1fr))}
+  .labels {font-size:11px}
+  .caption {padding:9px 12px;font-size:12px}
+  .row h3 {font-size:16px}
+}

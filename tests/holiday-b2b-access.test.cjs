@@ -18,6 +18,7 @@ const pickupModel = {
   ...load('app/oliebollenshop/model.ts', {'../lettershop/shops':load('app/lettershop/shops.ts')}),
   localDate: () => '2026-12-28',
 };
+const shopAccess = load('app/oliebollenshop/access.ts',{'../lib/auth/access':access,'./model':pickupModel});
 const bakery = {
   active: true, role: 'bakkerij', email: 'strikpatisserie1937@gmail.com',
   permissions: { 'bakkerij.data': true, 'productie.manage': true, 'sinterklaas.view': true,
@@ -50,7 +51,7 @@ test('Oud & Nieuw links directly to the shop desk and limits both the business m
   const session = { requireCurrentProfile: async () => profile };
   const page = load('app/feestdagen/[season]/page.tsx', {
     'next/link': {default:'link'}, 'next/navigation':{}, '../../StrikUI':{StrikShell:'shell',strikIcons:{logistiek:'/aoo-logistiek.svg'}},
-    '../../oliebollenshop/model':pickupModel,
+    '../../oliebollenshop/model':pickupModel, '../../oliebollenshop/access':shopAccess,
     '../../lib/auth/session':session, '../../lib/auth/access':access, '../server':{getSeason:async()=>null},
     '../visibility.server':{getHolidaySelection:async()=>({ids:['oud-en-nieuw']})},
     '../model':{holiday:()=>({id:'oud-en-nieuw',name:'Oud & Nieuw'})}, '../Feestdagen.module.css':{default:{}},
@@ -67,12 +68,14 @@ test('Oud & Nieuw links directly to the shop desk and limits both the business m
     '../../../oliebollenshop/model':{pickupDates:year=>[year+'-12-28']}, '../../../oliebollenshop/business/BusinessDesk':{default:'desk'},
   });
   const params={params:Promise.resolve({season:'oud-en-nieuw'}),searchParams:Promise.resolve({jaar:'2026'})};
-  for (const [user,allowed] of [[bakery,true],[{active:true,role:'management'},true],[{active:true,role:'winkel',email:'strikpatisserielent@gmail.com'},false],
+  for (const [user,allowed] of [[bakery,true],[{active:true,role:'management',email:'feline@strik-patisserie.nl'},true],[{active:true,role:'management'},true],[{active:true,role:'winkel',email:'strikpatisserielent@gmail.com'},false],
     [{...bakery,email:'zakelijk@strik-patisserie.nl'},false]]) {
     profile=user;
     const menu=await page.default(params);
     assert.equal(menu.props.backHref, '/feestdagen?jaar=2026');
     assert.equal(nodes(menu,n=>n.props?.href==='/winkel/oliebollen?jaar=2026&van=oud-en-nieuw').length,1);
+    const counts = nodes(menu,n=>n.props?.href==='/winkel/oliebollen?jaar=2026&van=oud-en-nieuw&retouren=1');
+    assert.equal(counts.length,Number(user.email==='feline@strik-patisserie.nl'));
     const logisticsLinks = nodes(menu,n=>n.props?.href==='/feestdagen/oud-en-nieuw/b2b?jaar=2026');
     assert.equal(logisticsLinks.length,Number(allowed));
     if (allowed) {
@@ -143,7 +146,7 @@ test('the bakery sees the Christmas B2B link and the shared page opens the Chris
     '../Feestdagen.module.css': { default: {} },
   };
   const seasonPage = load('app/feestdagen/[season]/page.tsx', { ...common,
-    '../../oliebollenshop/model':pickupModel,
+    '../../oliebollenshop/model':pickupModel, '../../oliebollenshop/access':shopAccess,
     'next/navigation': { notFound: () => assert.fail('Existing season should be visible') },
     '../server': { getSeason: async () => seasons[1] },
     '../visibility.server': { getHolidaySelection: async () => ({ ids: ['kerst'] }) },
@@ -270,7 +273,7 @@ test('a published Vierdaagse opens the stall tools without setup or a personal g
   let published = true;
   const page = load('app/feestdagen/[season]/page.tsx', {
     'next/link': { default: 'link' }, 'next/navigation': {notFound: () => { throw Error('404'); }},
-    '../../oliebollenshop/model':pickupModel,
+    '../../oliebollenshop/model':pickupModel, '../../oliebollenshop/access':shopAccess,
     '../../StrikUI': {StrikShell: 'shell'}, '../../lib/auth/access': access,
     '../../lib/auth/session': { requireCurrentProfile: async () => ({ active: true, role: 'medewerker' }) },
     '../server': {getSeason: async () => null}, '../model': model, '../Feestdagen.module.css': {default:{}},
@@ -412,4 +415,21 @@ test('only fixed iPads have the daily count shortcut and it returns to the origi
   assert.equal(shortcut({profile}),null);
   await assert.rejects(render('start','','1'),/redirect/);
   await assert.rejects(render(),/redirect/);
+});
+
+test('the cross-shop count screen requires shop management, even through a direct URL', async () => {
+  let profile = bakery;
+  const shop = load('app/winkel/oliebollen/page.tsx', {
+    '../../lib/auth/access':access, '../../oliebollenshop/access':shopAccess,
+    'next/navigation':{redirect(){throw Error('geen toegang')}}, '../../lib/auth/session':{getCurrentProfile:async()=>profile},
+    '../../oliebollenshop/model':pickupModel, './OrderDesk':{default:'desk'},
+  }).default;
+  const params={searchParams:{jaar:'2026',van:'oud-en-nieuw',retouren:'1',datum:'2026-12-28'}};
+  await assert.rejects(shop(params),/geen toegang/);
+  profile={active:true,role:'management',email:'feline@strik-patisserie.nl'};
+  const tree = await shop(params);
+  assert.equal(tree.props.countsOnly,true);
+  assert.equal(tree.props.fromHoliday,true);
+  assert.equal(tree.props.initialStore,'alle');
+  assert.equal(tree.props.initialDate,'2026-12-28');
 });

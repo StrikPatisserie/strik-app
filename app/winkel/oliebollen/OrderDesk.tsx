@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { addOrder, applyCommand, configurationProblems, emptyConfig, emptyStore, estimatedReservedCrates, inventory, pickupDates, pickupDateLabel, localDate, slotsForDate, storeForDate, shopPlanForDate, shopCrateLabel, matchesOrder, money, SHOPS, SLOTS, type Command, type OrderInput, type Order, type ShopConfig, type StoreState } from '../../oliebollenshop/model';
 import EditOrderForm from './EditOrderForm';
 import ShopCount from './ShopCount';
+import CountOverview from './CountOverview';
+import { initialCountDay } from '../../oliebollenshop/countOverview';
 import NewOrderEntry from './NewOrderEntry';
 import { dayProduction, type BusinessByDate } from '../../oliebollenshop/dayProduction';
 import { editedStates } from '../../oliebollenshop/edits';
@@ -35,11 +37,11 @@ function Modal({ title, children, onClose, closeDisabled = false }: { title: str
   }, []);
   return <dialog ref={ref} className={styles.dialog} onCancel={e => { e.preventDefault(); if (!closeDisabled) onClose(); }} aria-label={title}><header><h2>{title}</h2><button type="button" disabled={closeDisabled} onClick={onClose} aria-label="Sluiten">×</button></header>{children}</dialog>;
 }
-export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = false, initialDate = '', previewOnly = false, previewStore, initialStore = '', startNewOrder = false, initialEntryStore = '' }: { year: number; pickupOnly?: 'start' | 'winkel' | 'ijs'; countStore?: string; fromHoliday?: boolean; initialDate?: string; previewOnly?: boolean; previewStore?: string; initialStore?: string; startNewOrder?: boolean; initialEntryStore?: string }) {
+export default function OrderDesk({ year, countsOnly = false, pickupOnly, countStore, fromHoliday = false, initialDate = '', previewOnly = false, previewStore, initialStore = '', startNewOrder = false, initialEntryStore = '' }: { year: number; countsOnly?: boolean; pickupOnly?: 'start' | 'winkel' | 'ijs'; countStore?: string; fromHoliday?: boolean; initialDate?: string; previewOnly?: boolean; previewStore?: string; initialStore?: string; startNewOrder?: boolean; initialEntryStore?: string }) {
   const [data, setData] = useState<Data | null>(() => previewOnly ? demoData(year, previewStore) : null);
   const demo = previewOnly;
   const dates = pickupDates(year);
-  const [selectedDate, setDate] = useState(() => dates.includes(initialDate) ? initialDate : dates.includes(localDate()) ? localDate() : `${year}-12-31`);
+  const [selectedDate, setDate] = useState(() => dates.includes(initialDate) ? initialDate : countsOnly ? '' : dates.includes(localDate()) ? localDate() : `${year}-12-31`);
   const [store, setStore] = useState(previewOnly ? previewStore || 'ziekerstraat' : initialStore), [query, setQuery] = useState(''), [slot, setSlot] = useState(''), [status, setStatus] = useState('open');
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [fresh, setFresh] = useState(previewOnly), [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<'extra' | 'telling' | 'settings' | 'edit' | 'delete' | 'new' | 'evening-test' | null>(startNewOrder ? 'new' : null), [shown, setShown] = useState(60);
@@ -54,7 +56,7 @@ export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = 
   function rememberPending(value: Record<string, unknown> | null) { pending.current = value; setHasPending(Boolean(value)); }
   const busyRef = useRef(false), lastRead = useRef(0);
   const invalidateReads = useCallback(() => { ++lastRead.current; }, []);
-  const requestAllShops = !pickupOnly && store === 'alle';
+  const requestAllShops = !pickupOnly && (countsOnly || store === 'alle');
   const pickupDay = useRef(initialDate);
   const date = pickupOnly && data?.date ? data.date : selectedDate;
   const endpoint = pickupOnly ? '/api/oliebollenshop/afhalen' : '/api/oliebollenshop/manage';
@@ -62,11 +64,11 @@ export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = 
     if (demo) return;
     const request = ++lastRead.current;
     try {
-      const response = await fetch(pickupOnly ? endpoint : `${endpoint}?year=${year}${requestAllShops ? '&winkel=alle' : ''}`, { cache: 'no-store' });
+      const response = await fetch(pickupOnly ? endpoint : `${endpoint}?year=${year}${countsOnly ? '&retouren=1' : requestAllShops ? '&winkel=alle' : ''}`, { cache: 'no-store' });
       const body = await response.json();
       if (request !== lastRead.current) return;
       if (!response.ok) {
-        if (pickupOnly && [401, 403].includes(response.status)) setData(null);
+        if ((pickupOnly || countsOnly) && [401, 403].includes(response.status)) setData(null);
         throw new Error(body.message || 'Laden is niet gelukt.');
       }
       if (pickupOnly && body.stores?.[0] !== initialStore) {
@@ -78,13 +80,17 @@ export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = 
         setQuery(''); setStatus('open'); setSlot(''); setShown(60);
         setLastCollected(null); setNotice('');
       }
+      if (countsOnly) {
+        if (!body.manager) { setData(null); throw new Error('Geen toegang tot de winkeltellingen.'); }
+        setDate(current => current || initialCountDay(year, body.states, localDate()));
+      }
       setData(body); setFresh(true);
       setStore(current => {
         if (current === 'alle' && SHOPS.every(shop => body.stores.includes(shop.id))) return current;
         return body.stores.includes(current) ? current : body.stores[0] || '';
       });
     } catch (e) { if (request === lastRead.current) { setFresh(false); setError(e instanceof Error ? e.message : 'De verbinding is onderbroken.'); } }
-  }, [demo, year, requestAllShops, pickupOnly, endpoint, initialStore]);
+  }, [demo, year, requestAllShops, pickupOnly, endpoint, initialStore, countsOnly]);
   useEffect(() => {
     if (demo) return;
     void load(); const interval = setInterval(() => { if (!document.hidden && !busyRef.current) void load(); }, 10000);
@@ -92,6 +98,11 @@ export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = 
     document.addEventListener('visibilitychange', focus);
     return () => { clearInterval(interval); document.removeEventListener('visibilitychange', focus); invalidateReads(); };
   }, [demo, year, load, invalidateReads]);
+  const canSeeAll = !!data && SHOPS.every(shop => data.stores.includes(shop.id));
+  const allShops = requestAllShops && canSeeAll;
+  const selectedStates = !data || countsOnly ? [] : data.states.filter(s => allShops || s.store === store).map(s => shopPlanForDate(s, date));
+  const storeOrders = selectedStates.flatMap(s => s.orders.filter(o => !o.movedTo).map(o => ({ ...o, store: s.store })));
+  const cancelledOrders = storeOrders.filter(o => o.status === 'cancelled' && !o.soldInStoreAt);
   async function mutate(action: Action, retry = false) {
     if (!data || busyRef.current || !fresh) return false;
     if (pending.current && !retry && action.id !== pending.current.id) throw new Error('Controleer eerst de vorige actie met Opnieuw controleren.');
@@ -150,22 +161,32 @@ export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = 
     : <Link href="/winkel" className={styles.back}>← Winkel</Link>;
   const countOrigin = (pickupOnly ? 'afhalen' : 'overzicht') + (fromHoliday ? '-oud-en-nieuw' : pickupOnly === 'start' ? '-start' : '');
   const countHref = '/winkel/oliebollen/afhalen?telling=1&van=' + countOrigin;
-  if (!data) return <div data-app-background="sand" className={`${styles.page} ${styles.compactDesk}`}>{back}<h1>Oliebollen · {pickupDateLabel(date, false)}</h1><p>{error || 'Bestellingen ophalen…'}</p><button onClick={() => void load()}>Opnieuw laden</button></div>;
-  const canSeeAll = SHOPS.every(shop => data.stores.includes(shop.id));
-  const allShops = requestAllShops && canSeeAll;
+  if (!data) return <div data-app-background="sand" className={`${styles.page} ${styles.compactDesk}`}>{back}<h1>{countsOnly ? 'Retouren & tekorten' : 'Oliebollen · '+pickupDateLabel(date, false)}</h1><p>{error || (countsOnly ? 'Tellingen ophalen…' : 'Bestellingen ophalen…')}</p><button onClick={() => void load()}>Opnieuw laden</button></div>;
+  const ready = fresh && !busy && !hasPending;
+  const countDialog = data.manager && !demo && dialog === 'telling' && <Modal title="Retouren & tekorten" closeDisabled={busy || hasPending} onClose={() => setDialog(null)}>
+      <ShopCount states={data.states} date={date} initialStore={store} ready={ready} busy={busy || hasPending}
+        onSave={(shop,counts,revision) => run({action:'telling',store:shop,date,counts,revision})} />
+      {error && <p className={shopStyles.error} role="alert">{error}</p>}
+      {hasPending && <button disabled={busy || !fresh} onClick={() => { void mutate({ action: '' }, true).catch(() => undefined); }}>Opnieuw controleren</button>}
+    </Modal>;
+  if (countsOnly) return <div data-app-background="sand" className={styles.page}>
+    {back}
+    <CountOverview states={data.states} year={year} date={date} ready={ready}
+      selectDay={day => { setDate(day); setNotice(''); }}
+      edit={shop => { setStore(shop); setError(''); setNotice(''); setDialog('telling'); }} />
+    {!fresh && <p className={shopStyles.error} role="alert">Tellingen mogelijk verouderd. <button onClick={()=>void load()}>Opnieuw laden</button></p>}
+    {notice && <p role="status" className={styles.notice}>{notice}</p>}
+    {countDialog}
+  </div>;
   const showProduction = allShops && data.manager;
   const overviewDates = showProduction ? [...new Set([...dates, date, ...Object.keys(data.businessByDate || {})])].sort() : dates;
-  const selectedStates = data.states.filter(s => allShops || s.store === store).map(s => shopPlanForDate(s, date));
   const rows = selectedStates.flatMap(s => inventory(s, data.config.products));
   const totals = data.config.products.map(p => ({ product: p, ordered: rows.filter(r => r.id === p.id).reduce((n, r) => n + r.ordered, 0), reserved: rows.filter(r => r.id === p.id).reduce((n, r) => n + r.reserved, 0), collected: rows.filter(r => r.id === p.id).reduce((n, r) => n + r.collected, 0), extra: rows.filter(r => r.id === p.id).reduce((n, r) => n + r.extra, 0) }));
   const production = showProduction && data.businessByDate ? dayProduction(totals, data.businessByDate[date]) : null;
-  const storeOrders = selectedStates.flatMap(s => s.orders.filter(o => !o.movedTo).map(o => ({ ...o, store: s.store })));
   const orders = storeOrders.filter(o => (!status || (o.soldInStoreAt ? 'uncollected' : o.status) === status) && (!slot || o.slot === slot) && matchesOrder(o, query)).sort((a, b) => SLOTS.findIndex(s => s.id === a.slot) - SLOTS.findIndex(s => s.id === b.slot) || a.name.localeCompare(b.name, 'nl'));
   const allowedShops = SHOPS.filter(s => data.stores.includes(s.id));
-  const ready = fresh && !busy && !hasPending;
   const activeOrders = storeOrders.filter(o => o.status === 'open');
   const collectedOrders = storeOrders.filter(o => o.status === 'collected');
-  const cancelledOrders = storeOrders.filter(o => o.status === 'cancelled' && !o.soldInStoreAt);
   const uncollected = storeOrders.filter(o => o.soldInStoreAt);
   const undoOrder = storeOrders.find(o => o.id === lastCollected?.id && o.store === lastCollected.store && o.status === 'collected');
   const selectedShop = SHOPS.find(s => s.id === store);
@@ -278,12 +299,7 @@ export default function OrderDesk({ year, pickupOnly, countStore, fromHoliday = 
       {error && <p className={shopStyles.error} role="alert">{error}</p>}
       {hasPending && !busy && <button onClick={() => { void mutate({ action: '' }, true).catch(() => undefined); }}>Dezelfde wijziging opnieuw controleren</button>}
     </Modal>}
-    {data.manager && !demo && dialog === 'telling' && <Modal title="Retouren & tekorten" closeDisabled={busy || hasPending} onClose={() => setDialog(null)}>
-      <ShopCount states={data.states} date={date} initialStore={store} ready={ready} busy={busy || hasPending}
-        onSave={(shop,counts,revision) => run({action:'telling',store:shop,date,counts,revision})} />
-      {error && <p className={shopStyles.error} role="alert">{error}</p>}
-      {hasPending && <button disabled={busy || !fresh} onClick={() => { void mutate({ action: '' }, true).catch(() => undefined); }}>Opnieuw controleren</button>}
-    </Modal>}
+    {countDialog}
     {data.manager && !demo && dialog === 'evening-test' && <Modal title="Avondmail testen" closeDisabled={busy} onClose={() => setDialog(null)}>
       <p>Stuur de krattenlijst en de verdeelvellen voor <strong>{pickupDateLabel(date)}</strong> als twee pdf’s naar <strong>info@strik-patisserie.nl</strong>.</p>
       <p>De proefmail krijgt het label TEST. De automatische avondmail staat gepland om 21.00 uur op de avond vóór het afhalen.</p>

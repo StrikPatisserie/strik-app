@@ -5,6 +5,7 @@ import {StrikShell,strikIcons} from "../../StrikUI";
 import {requireCurrentProfile} from "../../lib/auth/session";
 import {hasFullAccess,canAccessPath,canAccessOliebollenB2B,getPickupIpadStoreId} from "../../lib/auth/access";
 import {localDate,pickupDates,pickupDateLabel,SHOPS} from "../../oliebollenshop/model";
+import {canManageShop} from "../../oliebollenshop/access";
 import {getHolidaySelection} from "../visibility.server";
 import {getSeason,getActiveSeason} from "../server";
 import {amsterdamYear,holiday} from "../model";
@@ -51,6 +52,10 @@ export default async function SeasonPage({params,searchParams}:{params:Promise<{
    {canAccessOliebollenB2B(profile) && <Link className={styles.oliebollenButton} href={`/feestdagen/oud-en-nieuw/b2b?jaar=${year}`}>
      <Image src={strikIcons.logistiek} width={52} height={52} alt="" />
      <span>Oliebollen</span><strong>Logistiek</strong>
+   </Link>}
+   {canManageShop(profile) && <Link className={styles.oliebollenButton} href={`/winkel/oliebollen?jaar=${year}&van=oud-en-nieuw&retouren=1`}>
+     <Image src={strikIcons.afsluitplan} width={52} height={52} alt="" />
+     <span>Alle winkels</span><strong>Retouren &amp; tekorten</strong>
    </Link>}
  </nav>}
  {manager&&<details className={styles.managementTools}><summary>Beheer</summary><nav aria-label="Seizoensbeheer">

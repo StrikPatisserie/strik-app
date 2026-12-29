@@ -17,6 +17,19 @@ export async function GET(request: Request) {
     const year = validYear(Number(params.get('year') || yearNow()));
     const allShops = params.get('winkel') === 'alle' && SHOPS.every(shop => stores.includes(shop.id));
     const manager = canManageShop(profile);
+    if (params.get('retouren') === '1') {
+      if (!manager || !SHOPS.every(shop=>stores.includes(shop.id))) throw new ShopError('Geen toegang tot de winkeltellingen.',403);
+      // The forecast preview needs reserved and reassigned pieces, never contact data or payment details.
+      const states = (await readStoreSnapshot(year)).map(state => ({
+        year, store:state.store, revision:state.revision, feedback:state.feedback,
+        extra:state.extra, extraByDate:state.extraByDate,
+        events:state.events.filter(e=>e.kind==='telling').map(({kind,at,description})=>({kind,at,description})),
+        orders:state.orders.filter(o=>!o.movedTo && (o.status!=='cancelled' || o.soldInStoreAt))
+          .map(({pickupDate,status,soldInStoreAt,lines})=>({pickupDate,status,soldInStoreAt,
+            lines:lines.map(({productId,name,quantity,freeQuantity})=>({productId,name,quantity,freeQuantity}))})),
+      }));
+      return json({manager,stores,states});
+    }
     if (params.has('telling')) {
       if (!manager) throw new ShopError('Alleen beheer kan de winkeltelling openen.',403);
       const store = validStore(params.get('winkel') ?? '');
