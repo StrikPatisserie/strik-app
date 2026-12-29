@@ -18,6 +18,13 @@
 - Vanaf veertien dagen na bevestigde klantmail wordt één interne waarschuwing naar info@strik-patisserie.nl verstuurd, uitsluitend na een verse geslaagde Mollie-controle die nog geen betaling toont. De klant wordt alleen herinnerd na een expliciete klik. Het overzicht bewaart alle bevestigde verzendmomenten. Een reeds verstuurde klantherinnering maakt de oorspronkelijke veertiendagenwaarschuwing overbodig.
 - De bestaande bruidstaartbetaalverzoeken en andere Mollie-betalingen worden niet geïmporteerd of gewijzigd.
 
+## Tweede, derde en vierde herinnering
+
+- De volgende stap verschijnt bij het openstaande verzoek. Na de eerste en tweede herinnering geldt telkens een week wachttijd. Herinneringen 2 t/m 4 vereisen per keer een voorbeeld en bevestiging door een beheerder. Controleer zelf de inbox, bank en kassa op reacties en deelbetalingen. De app controleert Mollie opnieuw.
+- De tweede mail kondigt de kosten aan. De derde geeft 14 kosteloze dagen vanaf de dag na ontvangst. Vul bij de vierde de onderbouwde datum van ontvangst in. De termijn wordt zo nodig verlengd tot de eerstvolgende werkdag. Controleer na 2028 de extra gelijkgestelde dagen in de Staatscourant en vul `extraDays` aan.
+- Na bevestiging van de vierde stap vervangt de app de link en verhoogt deze het te betalen bedrag eenmalig met € 25. De hoofdsom blijft apart bewaard. Bij een mislukte mail kan de vervanging al verwerkt zijn. Gebruik dan dezelfde herinnering opnieuw. Bij een onzekere linkaanmaak die langer dan 50 minuten geleden is, moet de beheerder die eerst bij Mollie controleren.
+- De migratie `20261229134837_payment_reminder_stages.sql` bewaart de nieuwe verzendbewijzen en kosten. De test `payment_reminder_stages_smoke.sql` controleert de volgorde, tijdgrens en eenmalige verhoging met een fictief verzoek en draait de test terug.
+
 ## Verificatie
 
 `tests/management-payment-requests.test.cjs` controleert centen, validatie, gelijktijdige aanvragen, behoud bij onzekere aanmaak, stabiele mail-ID’s, de veertiendagengrens, betaalde en oncontroleerbare verzoeken, HTML-escaping, beheertoegang, webhook en cron-authenticatie. `app/supabase/tests/management_payment_requests_smoke.sql` controleert de live opslagbeveiliging met rollback.

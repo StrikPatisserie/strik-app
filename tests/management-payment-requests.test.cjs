@@ -20,6 +20,39 @@ test('only managers can read or send and create requires same origin and valid J
 test('webhook rejects a bad token and re-reads Mollie instead of trusting the reported paid status',async()=>{const ids=[];const route=loader({'@/app/management/betaalverzoeken/paymentServer':{validPaymentWebhook:(id,t)=>t==='valid',paymentService:{sync:async id=>ids.push(id)}},'@/app/management/betaalverzoeken/paymentRequests':rules})('app/api/management-payment-requests/webhook/route.ts');for(const token of ['invalid','valid']){const response=await route.POST(new Request(`https://app.test/api/management-payment-requests/webhook?request=${id}&token=${token}`,{method:'POST',body:JSON.stringify({paidAt:'forged'})}));assert.equal(response.status,token==='valid'?200:401);}assert.deepEqual(ids,[id]);});
 test('cron does not process or send anything without its secret',async()=>{let calls=0;const route=loader({'@/app/management/betaalverzoeken/paymentServer':{processPaymentRequests:async()=>{calls++;return{checked:0,failed:0};}}},{process:{env:{CRON_SECRET:'test-secret'}}})('app/api/management-payment-requests/cron/route.ts');assert.equal((await route.GET(new Request('https://app.test/api/management-payment-requests/cron'))).status,403);assert.equal(calls,0);assert.equal((await route.GET(new Request('https://app.test/api/management-payment-requests/cron',{headers:{authorization:'Bearer test-secret'}}))).status,200);assert.equal(calls,1);});
 
+test('payment link swap blocks in-flight, paid and unverified attempts and shows only the active total',async()=>{
+ const f=fixture();await f.service.create(actor,input);const original=await f.store.get(id);
+ let list={_embedded:{payments:[]},_links:{next:null}},archived=false;
+ const server=loader({
+  '../../lib/supabase/admin':{createAdminClient:()=>({})},
+  '../../lib/supabase/config':{getSiteUrl:()=> 'https://app.test'},
+  '../../lib/weddingServer':{},
+  '../../api/bruidstaart-payment-request/mollieServer':{getMollieApiKey:()=> 'test_fixture'},
+  './paymentService':{...load(base+'paymentService.ts'),createPaymentService:deps=>({deps})},
+ },{fetch:async(url,options)=>{
+  assert.equal(options.method,'GET');
+  if(url.endsWith('/pl_Test123/payments?limit=250'))return Response.json(list);
+  assert.match(url,/\/pl_Test123$/);
+  return Response.json({id:'pl_Test123',mode:'test',amount:{currency:'EUR',value:'25.50'},reusable:false,paidAt:null,archived});
+ }})(base+'paymentServer.ts');
+ const deps=server.paymentService.deps;
+ await assert.rejects(()=>deps.checkOriginal(original,true),/staat nog open/);
+ for(const status of ['open','pending','authorized','paid','unknown']){
+  list._embedded.payments=[{status}];
+  await assert.rejects(()=>deps.checkOriginal(original,false),/loopt mogelijk/);
+ }
+ list._embedded.payments=[{status:'failed'},{status:'canceled'},{status:'expired'}];
+ list._links.next={href:'more'};
+ await assert.rejects(()=>deps.checkOriginal(original,false),/loopt mogelijk/);
+ list._links.next=null;archived=true;
+ assert.equal((await deps.checkOriginal(original,true)).archived,true);
+ const interim={...original,fee_link_id:'pl_new',fee_checkout_url:'https://example.invalid/new'};
+ assert.equal(server.paymentSummary(interim).checkout_url,null);
+ const active={...interim,fee_applied_at:new Date().toISOString(),fee_cents:2500};
+ assert.equal(server.paymentSummary(active).amount_cents,5050);
+ assert.equal(server.paymentSummary(active).checkout_url,interim.fee_checkout_url);
+ assert.equal(server.paymentSummary({...active,paid_at:new Date().toISOString()}).checkout_url,null);
+});
 test('real Mollie adapter validates identity, amount and checkout host and signs a request-scoped webhook',async()=>{
  const f=fixture();await f.service.create(actor,input);const row=await f.store.get(id);const calls=[],mails=[];
  let reply={id:'pl_Test123',mode:'test',amount:{currency:'EUR',value:'25.50'},reusable:false,paidAt:null,_links:{paymentLink:{href:'https://payment-links.mollie.com/payment/Test123'}}};
@@ -90,4 +123,151 @@ test('version-one payloads remain byte-identical to the original durable mail re
  const row={id,recipient_email:'fixture@example.invalid',amount_cents:2550,description:'Test <&>',checkout_url:'https://payment-links.mollie.com/payment/Fixture',created_at:'2026-10-29T08:00:00.000Z',sent_at:'2026-10-29T08:05:00.000Z',mail_version:1};
  const digest=internal=>require('node:crypto').createHash('sha256').update(JSON.stringify(rules.paymentMail(row,internal))).digest('hex');
  assert.equal(digest(false),'7e614605a80ba9b282148a20e4916f2392a424b0ea5aa705fd52d37ec19b9c51');assert.equal(digest(true),'4c3f04aee597ed56baf0b964c8df6e81afa03f3c82988143ba38a57c946fbe00');
+});
+const schedule=load(base+'reminderSchedule.ts');
+async function afterFirst(){
+ const f=fixture();
+ await f.service.create(actor,input);
+ const saved=f.rows.get(id);
+ Object.assign(saved,{fee_cents:0,fee_checkout_url:null,fee_link_id:null,fee_applied_at:null,fee_notice_received_on:null});
+ for(const stage of ['second','third','fourth']){
+  Object.assign(saved,{[stage+'_mail_state']:'pending',[stage+'_mail_id']:stage+'-receipt',[stage+'_sent_at']:null});
+ }
+ const claim=f.store.claimMail.bind(f.store);
+ f.store.claimMail=async(row,kind,now,by,received)=>{
+  const claimed=await claim(row,kind,now);
+  if(!claimed||!by)return claimed;
+  return f.store.update(id,{[kind+'_requested_by']:by,...kind==='fourth'?{fee_notice_received_on:received}:{}});
+ };
+ f.store.saveFeeStep=async(row,values)=>{
+  assert.equal(saved.fourth_mail_state,'sending');
+  assert.equal(saved.fourth_mail_attempt_at,row.fourth_mail_attempt_at);
+  if(saved.paid_at&&!values.fee_link_id)return f.store.get(id);
+  return f.store.update(id,values);
+ };
+ f.deps.checkOriginal=async()=>({paidAt:f.settings.paidAt||null,archived:!!f.settings.archived});
+ f.deps.createLink=async(row,key)=>{
+  assert.equal(key,saved.fourth_mail_id);
+  assert.equal(row.amount_cents,5050);
+  f.links.push(key);
+  if(f.settings.linkFails)throw Error('timeout');
+  return {mollie_link_id:'pl_New',mode:'test',checkout_url:'https://payment-links.mollie.com/payment/New'};
+ };
+ f.advance(14);await f.service.remindCustomer(id,actor);
+ return f;
+}
+async function afterThird(){
+ const f=await afterFirst();f.advance(7);await f.service.remindAgain(id,actor,'second');
+ f.advance(7);await f.service.remindAgain(id,actor,'third');
+ f.received=schedule.localDay(f.rows.get(id).third_sent_at);
+ return f;
+}
+test('earlier reminders retain their full terms, require manager action, and cannot be skipped or repeated',async()=>{
+ const f=await afterFirst();
+ await assert.rejects(()=>f.service.remindAgain(id,actor,'second'));
+ f.advance(7);
+ await f.service.process(id);
+ assert.equal(f.sent.filter(m=>m.kind==='second').length,0);
+ await assert.rejects(()=>f.service.remindAgain(id,actor,'third'));
+ await assert.rejects(()=>f.service.sendMail(id,'fourth'));
+ await Promise.all([f.service.remindAgain(id,actor,'second'),f.service.remindAgain(id,actor,'second')]);
+ const second=await f.store.get(id);
+ assert.equal(second.second_requested_by,actor);
+ assert.equal(second.fee_cents,0);
+ assert.equal(f.sent.filter(m=>m.kind==='second').length,1);
+ assert.match(rules.paymentMail(second,'second').html,/€ 25,00/);
+ assert.equal(f.links.length,1);
+ f.advance(6.999);
+ await assert.rejects(()=>f.service.remindAgain(id,actor,'third'));
+ f.advance(.001);
+ const third=await f.service.remindAgain(id,actor,'third');
+ assert.match(rules.paymentMail(third,'third').html,/14 dagen.*dag nadat je deze e-mail hebt ontvangen/);
+ assert.equal(third.fee_cents,0);assert.equal(third.third_requested_by,actor);
+ f.advance(40);
+ await f.service.process(id);await f.service.remindAgain(id,actor,'third');
+ assert.equal(f.sent.filter(m=>m.kind==='third').length,1);
+ assert.equal(f.links.length,1);
+});
+test('14 full Amsterdam calendar days after receipt, including DST, holidays, weekend and additional days',()=>{
+ assert.equal(schedule.lastFreeDay('2026-12-11'),'2026-12-28');
+ assert.equal(schedule.lastFreeDay('2026-12-18'),'2027-01-04');
+ assert.equal(schedule.lastFreeDay('2027-04-22'),'2027-05-10');
+ assert.equal(schedule.lastFreeDay('2027-03-12'),'2027-03-30');
+ assert.equal(schedule.lastFreeDay('2026-02-31'),null);
+ const sent='2027-03-10T12:00Z';
+ assert.equal(schedule.feeEligible(sent,'2027-03-12',Date.parse('2027-03-30T21:59:59Z')),false);
+ assert.equal(schedule.feeEligible(sent,'2027-03-12',Date.parse('2027-03-30T22:00:00Z')),true);
+ assert.equal(schedule.feeEligible(sent,'2027-03-09',Date.parse('2027-05-01')),false);
+});
+test('fourth charges 25 once via a new verified link, preserving earlier previews, even after mail failure',async()=>{
+ const f=await afterThird();
+ const original=rules.paymentMail(await f.store.get(id),'customer');
+ f.advance(14);
+ await assert.rejects(()=>f.service.remindAgain(id,actor,'fourth',f.received));
+ f.advance(1);
+ for(const d of [undefined,'2026-11-25','2026-11-27','nonsense'])await assert.rejects(()=>f.service.remindAgain(id,actor,'fourth',d));
+ assert.equal(f.links.length,1);
+ f.settings.mailFails=true;
+ await Promise.all([1,2].map(()=>f.service.remindAgain(id,actor,'fourth',f.received)));
+ const attempt=await f.store.get(id);
+ assert.equal(attempt.fourth_mail_state,'failed');assert.equal(attempt.fee_cents,2500);
+ assert.equal(attempt.amount_cents,2550);assert.equal(attempt.fee_notice_received_on,f.received);
+ assert.equal(f.settings.archived,1);assert.equal(f.links.length,2);
+ const preview=rules.paymentMail(attempt,'fourth');
+ assert.match(preview.html,/50,50/);assert.match(preview.html,/25,50/);
+ assert.ok(preview.html.includes(attempt.fee_checkout_url));assert.ok(!preview.html.includes(attempt.checkout_url));
+ assert.equal(rules.paymentMail(attempt,'customer').html,original.html);
+ f.settings.mailFails=false;await f.service.process(id);
+ assert.equal(f.sent.filter(m=>m.kind==='fourth').length,1);
+ await f.service.remindAgain(id,actor,'fourth',f.received);
+ const row=await f.service.remindAgain(id,actor,'fourth',f.received);
+ assert(row.fourth_sent_at);assert.equal(f.links.length,2);
+ assert.equal(f.settings.archived,1);
+ assert.deepEqual(f.sent.filter(m=>m.kind==='fourth').map(m=>m.id),['fourth-receipt','fourth-receipt']);
+ assert.equal(rules.paymentMail(row,'fourth').html,preview.html);
+ await assert.rejects(()=>f.service.markPaid(id,actor,'store','',2550));
+ f.deps.archiveLink=async r=>{assert.equal(r.mollie_link_id,'pl_New');assert.equal(r.amount_cents,5050);};
+ assert.equal((await f.service.markPaid(id,actor,'store','',5050)).settlement_method,'store');
+});
+test('a concurrent payment on the old link closes the unused replacement, sends nothing and adds no fee',async()=>{
+ const f=await afterThird();f.advance(18);
+ const create=f.deps.createLink;
+ f.deps.createLink=async(...args)=>{f.settings.paidAt='2026-12-14T08:00:00Z';return create(...args);};
+ f.deps.archiveLink=async row=>{assert.equal(row.mollie_link_id,'pl_New');};
+ const row=await f.service.remindAgain(id,actor,'fourth',f.received);
+ assert(row.paid_at&&row.unused_link_closed_at);
+ assert.equal(row.fee_cents,0);assert(!f.sent.some(m=>m.kind==='fourth'));
+});
+test('failed archive or unconfirmed creation never sends a fee notice and only safe retries are allowed',async()=>{
+ const f=await afterThird();f.advance(20);
+ f.settings.archiveFails=true;
+ let row=await f.service.remindAgain(id,actor,'fourth',f.received);
+ assert.equal(row.fee_cents,0);assert(!row.fourth_sent_at);assert.equal(f.links.length,2);
+ f.settings.archiveFails=false;
+ row=await f.service.remindAgain(id,actor,'fourth',f.received);
+ assert.equal(row.fee_cents,2500);assert(row.fourth_sent_at);assert.equal(f.links.length,2);
+ const g=await afterThird();g.advance(20);g.settings.linkFails=true;
+ await g.service.remindAgain(id,actor,'fourth',g.received);g.advance(1);
+ const result=await g.service.remindAgain(id,actor,'fourth',g.received);
+ assert.equal(g.links.length,2);assert.equal(result.fee_cents,0);assert(!g.settings.archived);assert(!result.fourth_sent_at);
+});
+test('already paid, failed provider verification, or active old payment stop escalation',async()=>{
+ const f=await afterFirst();f.advance(9);f.settings.readFails=true;
+ await assert.rejects(()=>f.service.remindAgain(id,actor,'second'));
+ f.settings.readFails=false;f.settings.paidAt='2026-11-20T08:00:00Z';
+ assert((await f.service.remindAgain(id,actor,'second')).paid_at);
+ assert(!f.sent.some(m=>m.kind==='second'));
+ const g=await afterThird();g.advance(18);
+ g.deps.checkOriginal=async()=>{throw Error('pending payment');};
+ const result=await g.service.remindAgain(id,actor,'fourth',g.received);
+ assert.equal(result.fee_cents,0);assert.equal(g.links.length,1);assert(!g.settings.archived);assert(!result.fourth_sent_at);
+});
+test('new API requires an explicit stage, checks and actor, and ignores forged amounts',async()=>{
+ const calls=[];
+ const route=loader({'@/app/lib/auth/session':{getCurrentProfile:async()=>({id:actor})},'@/app/lib/auth/access':{hasFullAccess:()=>true},'@/app/management/betaalverzoeken/paymentServer':{paymentSummary:r=>r,paymentService:{remindAgain:async(...args)=>{calls.push(args);return {id};}}}})('app/api/management-payment-requests/route.ts');
+ const req=data=>route.POST(new Request('https://app.test/api/management-payment-requests',{method:'POST',headers:{origin:'https://app.test','content-type':'application/json'},body:JSON.stringify({id,action:'remind_again',...data})}));
+ for(const body of [{stage:'foo',noReply:true},{stage:'second'},{stage:'fourth',noReply:true},{stage:'fourth',confirmFee:true,received:'2026-11-26'}])assert.equal((await req(body)).status,400);
+ assert.equal(calls.length,0);
+ assert.equal((await req({stage:'fourth',noReply:true,confirmFee:true,received:'2026-11-26',amount:3,actor:'wrong'})).status,200);
+ assert.deepEqual(calls,[[id,actor,'fourth','2026-11-26']]);
 });
