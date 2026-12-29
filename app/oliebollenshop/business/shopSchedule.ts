@@ -1,4 +1,4 @@
-import type { Product, StoreState } from '../model';
+import { piecesPerCrate, wholeShopCrates, type Product, type StoreState } from '../model';
 import { PRODUCTS, ZERO, sumAmounts } from './rounds';
 import { looseStock, tripDemand, type TripBook } from './shopTrips';
 
@@ -9,10 +9,18 @@ export function shopSchedule(states: StoreState[], products: Product[], date: st
   const shops = demand.shops.map(shop => ({
     shop, stock: PRODUCTS.map(({id}) => ({ id, loose: looseStock(shop, id, demand, book) })),
   }));
-  const runs = demand.windows.map(({start,arrival}) => {
+  // Round cumulative deadlines, not separate windows. A crate already on site
+  // can cover the next pickup too. The final cumulative total is the day plan.
+  const runs = demand.windows.map(({start,arrival},index) => {
     const rows = shops.map(({shop,stock}) => {
       const amounts = { ...ZERO };
-      for (const {id,loose} of stock) amounts[id] = (shop.ordered[start]?.[id] ?? 0) + (loose[start] ?? 0);
+      for (const {id,loose} of stock) {
+        const size = piecesPerCrate(id)!;
+        const target = (slot:string) => (shop.ordered[slot]?.[id] ?? 0) + (loose[slot] ?? 0);
+        const prior = demand.windows.slice(0,index).reduce((n,w)=>n+target(w.start),0);
+        amounts[id] = wholeShopCrates(date) ?
+          (Math.ceil((prior+target(start))/size) - Math.ceil(prior/size))*size : target(start);
+      }
       return { name:shop.name, amounts };
     }).filter(row => PRODUCTS.some(({id})=>row.amounts[id] > 0));
     return { start, arrival, rows, total:sumAmounts(rows.map(r=>r.amounts)) };

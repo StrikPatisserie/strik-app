@@ -63,7 +63,7 @@ function CountForm({state,date,ready,busy,onSave}: Props & {state:StoreState}) {
     const short = entry?.short ?? String(saved?.short ?? '');
     if (returned || short) counts[id] = {delivered:delivered === '' ? NaN : Number(delivered), returned:Number(returned), short:Number(short)};
     else if (saved) counts[id] = null;
-    const loose = Number(delivered) - ordered;
+    const loose = Number(delivered) - ordered + row.opening;
     const buffer = Math.max(0, loose - (row.base ?? loose));
     return {...row,delivered,returned,short,loose,buffer};
   });
@@ -80,7 +80,7 @@ function CountForm({state,date,ready,busy,onSave}: Props & {state:StoreState}) {
   }
   return <>
     <p>{future ? 'Je kunt op de leverdag tellen.' : 'Vul de eindstand in stuks in. Leeg is nog niet geteld. Vul 0 in als alles precies opging.'}</p>
-    {rows.map(({id,name,ordered,delivered,returned,short,loose,buffer}) => {
+    {rows.map(({id,name,ordered,delivered,returned,short,loose,buffer,opening}) => {
       const feedback = preview?.next.feedback ?? state.feedback;
       const trend = feedback && shopTrend(feedback,id);
       const source = delivery[id]?.source ?? (state.feedback?.days[date]?.[id] ? 'Telling' : 'Planning');
@@ -91,7 +91,7 @@ function CountForm({state,date,ready,busy,onSave}: Props & {state:StoreState}) {
           {field(id,name,'returned','Retour',returned)}
           {field(id,name,'short','Tekort',short)}
         </div>
-        <small>{source} · {ordered} besteld · {Math.max(0,loose)} los{buffer > 0 && ' (waarvan '+buffer+' extra)'}</small>
+        <small>{source}{opening > 0 && ' · '+opening+' van gisteren'} · {ordered} besteld · {Math.max(0,loose)} los{buffer > 0 && ' (waarvan '+buffer+' extra)'}</small>
       </section>;
     })}
     {rows.some(r => !delivery[r.id]) && <p>Controleer het meegegeven aantal waar de planning is ingevuld.</p>}

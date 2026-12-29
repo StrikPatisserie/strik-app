@@ -181,11 +181,28 @@ export function fillToHalfCrate(productId: string, pieces: number) {
   return Math.ceil(pieces / half) * half - pieces;
 }
 
-// Keep the editable forecast independent of the current mix of orders.
-// Only the loose stock absorbs the difference to the next half crate.
+// The packing lists up to and including 29 December have already been used.
+export const wholeShopCrates = (date: string) => date >= '2026-12-30';
+
+export function beignetStock(state: StoreState, date: string) {
+  const days = pickupDates(state.year);
+  const previous = days[days.indexOf(date)-1];
+  if (!previous) return 0;
+  const frozen = state.feedback?.opening?.[date];
+  return frozen !== undefined ? frozen : state.feedback?.days[previous]?.appelbeignet?.returned ?? null;
+}
+
+export function stockNote(stock: number | null) {
+  return stock === null ? 'Beignets gisteren nog niet geteld' : stock + ' beignets van gisteren in de winkel';
+}
+
+// Keep the original sales forecast. Only loose sales use yesterday's stock.
 export function shopPlanForDate(state: StoreState, date: string): StoreState {
   const day = storeForDate(state, date);
   const extra = { ...day.extra };
+  if (wholeShopCrates(date) && extra.appelbeignet !== undefined) {
+    extra.appelbeignet = Math.max(0, extra.appelbeignet - (beignetStock(state, date) ?? 0));
+  }
   const ordered = new Map<string, number>();
   for (const order of day.orders) {
     if (order.movedTo) continue;
@@ -200,11 +217,14 @@ export function shopPlanForDate(state: StoreState, date: string): StoreState {
       ordered.set(productId, (ordered.get(productId) ?? 0) + quantity);
     }
   }
-  // Only top up products that had a forecast in the first place.
-  for (const id of Object.keys(day.extra)) {
-    const forecast = extra[id];
+  const whole = wholeShopCrates(date);
+  const ids = whole ? new Set([...Object.keys(extra), ...ordered.keys()]) : Object.keys(day.extra);
+  for (const id of ids) {
+    const forecast = extra[id] ?? 0;
     const reserved = ordered.get(id) ?? 0;
-    extra[id] = forecast + fillToHalfCrate(id, reserved + forecast);
+    const size = piecesPerCrate(id);
+    extra[id] = whole && size ? Math.ceil((reserved + forecast) / size) * size - reserved
+      : forecast + fillToHalfCrate(id, reserved + forecast);
   }
   return { ...day, extra };
 }

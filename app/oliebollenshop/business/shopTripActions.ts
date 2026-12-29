@@ -10,7 +10,7 @@ import { readShopTrips } from './shopTrips.server';
 
 export async function saveShopTrip(year: number, date: string, revision: number, change: TripChange) {
   const profile = await getCurrentProfile();
-  if (!profile || !(await canOpenBusinessDesk(profile))) return { error: 'Je hebt geen toegang tot Winkelritten.' };
+  if (!profile || !(await canOpenBusinessDesk(profile))) return { error: 'Je hebt geen toegang tot Ritten.' };
   const conflict = 'De ritten zijn intussen bijgewerkt. Controleer de nieuwe aantallen.';
   try {
     const key = tripBookKey(year, date);

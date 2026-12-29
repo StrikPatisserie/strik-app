@@ -341,13 +341,13 @@ test('winkelritten returns to the selected date and only carries known navigatio
     '../../../../lib/auth/session':{requireCurrentProfile:async()=>bakery},
     '../../../../oliebollenshop/business/access.server':{canOpenBusinessDesk:async()=>true},
     '../../../../oliebollenshop/model':{pickupDates:()=>['2026-12-28','2026-12-29'],localDate:()=> '2026-12-27'},
-    '../../../../oliebollenshop/business/shopTrips.server':{readShopTrips:async()=>({})},
+    '../../../../oliebollenshop/business/shopTrips.server':{readTripDashboard:async()=>({})},
     '../../../../oliebollenshop/business/ShopTripsDesk':{default:'desk'},
   }).default;
   const render = (van,tab)=>trips({params:Promise.resolve({season:'oud-en-nieuw'}),
     searchParams:Promise.resolve({jaar:'2026',dag:'2026-12-29',van,tab})});
   assert.equal((await render('dagstart','deliver')).props.backHref,
-    '/feestdagen/oud-en-nieuw/b2b?jaar=2026&van=dagstart&tab=deliver&dag=2026-12-29');
+    '/bakkerij/logistiek/dagstart?date=2026-12-29');
   assert.equal((await render('https://example.invalid','other')).props.backHref,
     '/feestdagen/oud-en-nieuw/b2b?jaar=2026&dag=2026-12-29');
 });

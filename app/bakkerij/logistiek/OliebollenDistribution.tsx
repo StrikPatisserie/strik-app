@@ -32,7 +32,7 @@ function Actions({ date }: { date: string }) {
     <div>
       <a href={'/api/bakkerij-logistiek/oliebollen?pdf=1&date='+date}>Krattenlijst (PDF)</a>
       <a href={'/api/bakkerij-logistiek/oliebollen?pdf=verdeelvellen&date='+date}>Verdeelvellen (PDF)</a>
-      <a href={businessUrl(date)}>Levering afvinken</a>
+      <a href={'/feestdagen/oud-en-nieuw/b2b/winkelritten?jaar='+date.slice(0,4)+'&van=dagstart'}>Ritten</a>
     </div>
   </details>;
 }
@@ -56,10 +56,11 @@ function ShopTable({ data }: { data: Day }) {
         <th scope="row">
           <div className={styles.customer}>
             <span>{row.name}{row.round !== null && ' · ronde '+row.round}</span>
+            {'note' in row && typeof row.note==='string' && <small>{row.note}</small>}
             {row.extras.length > 0 && <span className={styles.extra}>
               <b aria-hidden="true">!</b>{row.extras.join(' · ')}
             </span>}
-            {row.missingAddress && <a className={styles.warning} href={businessUrl(data.date)}
+            {row.missingAddress && <a className={styles.warning} href={businessUrl(data.date)+'&tab=plan'}
               title="Deze levering staat zonder adres niet in de route">Adres ontbreekt</a>}
           </div>
         </th>

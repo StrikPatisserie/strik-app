@@ -1511,3 +1511,123 @@ test('daily handoffs cover multiple windows once while extra and older registrat
   apply({...cmd,kind:'restore'});
   assert.equal(day().sent,270);
 });
+
+test('returns only offset retail beignets starting on the 30th, before whole crates, including the 21:00 cutoff', () => {
+  const f=loader('app/oliebollenshop/shopForecast.ts');
+  const date='2026-12-29',tomorrow='2026-12-30';
+  const s=orderState({pickupDate:tomorrow,quantities:{appelbeignet:10},bonusProductId:''});
+  s.extraByDate={[date]:{appelbeignet:100,naturel:65},[tomorrow]:{appelbeignet:130,naturel:65,rozijnen:91}};
+  s.extra={appelbeignet:100};
+  s.feedback={days:{'2026-12-28':{appelbeignet:{ordered:0,returned:70,delivered:105,base:33,short:0}}},adjustments:{}};
+  assert.equal(m.shopPlanForDate(s,date).extra.appelbeignet,135);
+  const count=(state,n,hour='18')=>f.projectCounts(state,date,{appelbeignet:{ordered:0,returned:n,short:0,delivered:135}},
+    {},new Date(date+'T'+hour+':01:00+01:00')).next;
+  const first=count(s,65);
+  assert.equal(first.feedback.days[date].appelbeignet.opening,70);
+  assert.equal(m.shopPlanForDate(first,tomorrow).extra.appelbeignet,80); // 10 reserved + 65 retail -> 90 fresh
+  assert.equal(m.shopPlanForDate(first,tomorrow).extra.naturel,120);
+  assert.equal(m.shopPlanForDate(first,tomorrow).extra.rozijnen,120);
+  assert.equal(m.shopPlanForDate(first,'2026-12-31').extra.appelbeignet,180);
+  assert.equal(m.beignetStock(count(first,0),tomorrow),0);
+  assert.equal(m.beignetStock(count(first,1,'21'),tomorrow),65);
+  assert.equal(m.beignetStock(count(s,65,'21'),tomorrow),null);
+  const corrected=count(first,136);
+  assert.equal(m.beignetStock(corrected,tomorrow),136);
+  assert.equal(m.shopPlanForDate(corrected,tomorrow).extra.appelbeignet,80);
+  assert.equal(m.shopPlanForDate(corrected,tomorrow).orders[0].lines[0].quantity,10);
+  assert.throws(()=>count(s,206),/205/);
+  const next=f.projectCounts(first,tomorrow,{appelbeignet:{returned:120,short:0,delivered:90}},
+    {},new Date(tomorrow+'T17:00:00+01:00')).next;
+  assert.equal(m.beignetStock(next,'2026-12-31'),120);
+  assert.equal(m.shopPlanForDate(next,'2026-12-31').extra.appelbeignet,0);
+  assert.equal(first.extraByDate[tomorrow].appelbeignet,130);
+});
+
+test('one prepared total replaces earlier entries, can decrease to zero and never rewrites those entries',async()=>{
+  const t=loader('app/oliebollenshop/business/shopTrips.ts');
+  const stores=m.SHOPS.map(s=>m.emptyStore(2026,s.id)), date='2026-12-30';
+  stores[0].extraByDate={[date]:{rozijnen:155}};
+  const shop=stores[0].store;
+  let b=t.emptyTripBook();
+  b.handoffs.push({id:randomUUID(),shop,product:'rozijnen',quantity:60,start:'day'});
+  const demand=t.tripDemand(stores,config().products,date,b);
+  const current=()=>t.tripDay(demand.shops[0],'rozijnen',b);
+  assert.equal(current().sent,60);
+  const set=n=>{b=t.applyTripChange(b,demand,{kind:'ready',shop,amounts:{rozijnen:n}},'A',at)};
+  set(240);assert.equal(current().extra,60);
+  set(120);assert.equal(current().remaining,60);assert.equal(current().planned,180);
+  set(0);assert.equal(current().sent,0);assert.equal(current().remaining,180);
+  assert.equal(b.handoffs.length,1);assert.equal(b.handoffs[0].quantity,60);
+  for (const n of [-1,0.5,NaN,100001]) assert.throws(()=>set(n),/stuks/);
+  const d=loader('app/oliebollenshop/shopDelivery.server.ts',{
+    '../lib/bakeryLogisticsStorage':{getLogisticsBatchForDate:async()=>null},
+    '../bakkerij/logistiek/receiptDelivery':{},'../productie/operationalStore.server':{readOperational:async()=>b}});
+  assert.equal((await d.readShopDelivery(2026,date,shop)).rozijnen.pieces,0);
+});
+
+test('a prepared AH order is editable, stays out of receipts, and opens exactly one new round after delivery', async()=>{
+  const b=loader('app/oliebollenshop/business/rounds.ts');
+  const {businessTotalsByDate}=loader('app/oliebollenshop/dayProduction.ts');
+  const date='2026-12-29', amounts={...b.ZERO,naturel:120}, supplies={...b.NO_SUPPLIES,bags:1};
+  const action=(book,cmd)=>b.changeBook(book,2026,cmd,'Test',at);
+  let book=action(b.emptyBook(),{kind:'confirmed',rows:[{company:'AH Gennep',date,round:1,amounts,supplies}]});
+  const key=book.rounds[0].key;
+  const more={kind:'additional',key,amounts,supplies};
+  const prep={kind:'prepare',key,amounts:{...amounts,naturel:60},supplies};
+  assert.throws(()=>action(book,more),/ronde open/);
+  assert.throws(()=>action(book,{...prep,amounts:{...amounts,naturel:61}}),/hele kratten/);
+  book=action(book,prep);
+  assert.equal(book.rounds[0].receipt,null);
+  assert.equal(b.effective(book.rounds[0]).naturel,120);
+  assert.equal(book.rounds[0].prepared.amounts.naturel,60);
+  book=action(book,{...prep,amounts});
+  book=action(book,{kind:'deliver',key,amounts,supplies,recipient:'Team'});
+  const first=book.rounds[0];
+  assert.throws(()=>action(book,prep),/geleverd/);
+  book=action(book,more);
+  assert.throws(()=>action(book,more),/ronde open/);
+  const second=book.rounds[1];
+  assert.equal(second.round,2);assert.equal(second.receipt,null);
+  assert.equal(second.prepared.supplies.bags,1);
+  book=action(book,{...prep,key:second.key});
+  assert.equal(book.rounds[0],first);
+  assert.equal(book.rounds[1].prepared.amounts.naturel,60);
+  assert.equal(book.rounds[1].confirmed.naturel,120);
+  assert.equal(businessTotalsByDate(book.rounds)[date].delivered.naturel,120);
+  book=action(book,{...prep,kind:'deliver',key:second.key,recipient:'Team',carryRemainder:true});
+  assert.equal(book.rounds[2].round,3);
+  assert.equal(book.rounds[2].confirmed.naturel,60);
+  book=action(book,{...prep,key:book.rounds[2].key});
+  assert.throws(()=>action(book,{kind:'reopen',key:second.key}),/vervolgronde/);
+});
+
+test('shop windows use outstanding quantities including free pieces and the actual Amsterdam pickup start',()=>{
+  const {pickupWindows}=loader('app/oliebollenshop/pickupWindows.ts');
+  const o=orderState().orders[0];
+  const orders=[o,{...o,slot:'12-14'},{...o,status:'collected'},{...o,status:'cancelled'},{...o,movedTo:'daalseweg'}];
+  const read=time=>pickupWindows(orders,'2026-12-31',new Date('2026-12-31T'+time+':00+01:00'));
+  const r=read('11:59');
+  assert.equal(r.length,2);assert.equal(r[0].amounts.rozijnen,6);
+  assert.equal(r[0].due,true);assert.equal(r[1].due,false);
+  assert.equal(read('12:00')[1].due,true);
+});
+
+test('preparing, adjusting and opening the next Gennep round never trigger a delivery notice', async()=>{
+  const b=loader('app/oliebollenshop/business/rounds.ts');
+  const amounts={...b.ZERO,rozijnen:60},supplies={...b.NO_SUPPLIES,bags:1};
+  let saved=b.changeBook(b.emptyBook(),2026,{kind:'confirmed',rows:[{company:'AH Gennep',date:'2026-12-29',round:1,amounts,supplies}]},'Test',at);
+  let jobs=0;
+  const api=loader('app/oliebollenshop/business/actions.ts',{
+    'next/server':{after:()=>{jobs++}},'../dayReport.server':{},
+    '../../lib/auth/session':{getCurrentProfile:async()=>({active:true,role:'manager',full_name:'Test'})},
+    '../../feestdagen/visibility.server':{getHolidaySelection:async()=>({ids:['oud-en-nieuw']})},
+    '../../productie/documents.server':{ProductionStoreError:class extends Error{}},
+    '../../productie/operationalStore.server':{readOperational:async()=>saved,saveOperational:async(k,v,next)=>{saved=next}},
+  });
+  const save=async(kind,i=0)=>assert.equal((await api.saveRounds(2026,saved.revision,{kind,key:saved.rounds[i].key,amounts,supplies,recipient:'Team'})).error,undefined);
+  await save('prepare');assert.equal(jobs,0);
+  await save('deliver');assert.equal(jobs,1);
+  await save('additional');assert.equal(jobs,1);
+  await save('prepare',1);assert.equal(jobs,1);
+  assert.equal(saved.rounds[1].receipt,null);
+});

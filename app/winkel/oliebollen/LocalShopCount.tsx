@@ -87,7 +87,7 @@ export default function LocalShopCount({ store, date, back }: { store: string; d
         </div>
         {rows.map(row => <div key={row.id} className={styles.countGrid}>
           <div><strong>{row.id === 'naturel' ? 'Zonder rozijnen' : row.name}</strong>
-            <small>{row.delivered} {row.source === 'Planning' ? 'gepland' : 'mee'}</small>
+            <small>{row.delivered} {row.source === 'Planning' ? 'gepland' : row.source === 'Klaargezet' ? 'klaargezet' : 'mee'}{row.opening ? ' + '+row.opening+' van gisteren' : ''}</small>
           </div>
           {(['returned', 'short'] as const).map(field => <input key={field}
             type="number" inputMode="numeric" min={0} step={1} max={100000} disabled={busy || stale}

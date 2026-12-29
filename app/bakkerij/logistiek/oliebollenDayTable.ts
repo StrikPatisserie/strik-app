@@ -24,11 +24,11 @@ export function oliebollenDayTable(data: DistributionDay) {
     };
   });
   const shops = data.stores.map(store => {
-    // The shop plan already includes the adjustment to half crates.
+    // The shop plan already includes stock and crate rounding.
     const pieces = new Map(store.lines.map(line => [line.id, line.ordered + line.extra]));
     return {
       id: store.id, name: store.name.replace(/^Strik /, ''), round: null,
-      extras: [], missingAddress: false, quantities: ids.map(id => pieces.get(id) ?? 0),
+      extras: [], note: store.note, missingAddress: false, quantities: ids.map(id => pieces.get(id) ?? 0),
     };
   });
   const receipts = (data.bonOrders ?? []).map(bon => {

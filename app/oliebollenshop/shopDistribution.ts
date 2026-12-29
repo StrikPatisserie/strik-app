@@ -1,4 +1,4 @@
-import { SHOPS, shopPlanForDate, type Product, type StoreState } from './model';
+import { SHOPS, shopPlanForDate, beignetStock, stockNote, wholeShopCrates, type Product, type StoreState } from './model';
 
 export function shopDistribution(states: StoreState[], products: Product[], date: string) {
   const productNames = new Map(products.filter(p => p.active).map(p => [p.id, p.name]));
@@ -17,12 +17,13 @@ export function shopDistribution(states: StoreState[], products: Product[], date
     for (const id of Object.keys(extra)) {
       if (!productNames.has(id)) productNames.set(id, products.find(p => p.id === id)?.name ?? id);
     }
-    return { shop, ordered, extra };
+    return { shop, ordered, extra, note: wholeShopCrates(date) ? stockNote(beignetStock(state,date)) : '' };
   });
   const columns = Array.from(productNames, ([id, name]) => ({ id, name }));
   return {
     date, products: columns,
-    stores: shops.map(({ shop, ordered, extra }) => ({
+    stores: shops.map(({ shop, ordered, extra, note }) => ({
+      ...(note ? {note} : {}),
       id: shop.id, name: shop.name,
       lines: columns.map(({ id }) => ({ id, ordered: ordered.get(id) ?? 0, extra: extra[id] ?? 0 })),
     })),

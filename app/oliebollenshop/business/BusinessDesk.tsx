@@ -56,6 +56,7 @@ function RoundDetails({ round: r }: { round: Round }) {
     {r.deliveryAddress && <p>{r.deliveryAddress}</p>}
     {r.forecast && (r.confirmed || r.receipt || isGennep(r.company)) && <p><b>Prognose</b> {amountLabel(r.forecast, r.forecastSupplies)}</p>}
     {r.confirmed && (r.receipt || isGennep(r.company)) && <p><b>Besteld</b> {amountLabel(r.confirmed, r.confirmedSupplies)}</p>}
+    {!r.receipt && r.prepared && <p><b>Klaargezet</b> {amountLabel(r.prepared.amounts, r.prepared.supplies)}</p>}
     {r.receipt && <p>Ontvangen door <b>{r.receipt.recipient}</b> · {new Date(r.receipt.at).toLocaleString('nl-NL',{timeZone:'Europe/Amsterdam',dateStyle:'short',timeStyle:'short'})} · Afgevinkt door {r.receipt.by}</p>}
   </>;
 }
@@ -171,9 +172,9 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
   }
   const editing = editor?.round;
   const addition = editor?.extraFor;
-  const nextRound = addition ? Math.max(...book.rounds.filter(r=>r.company===addition.company && r.date===addition.date).map(r=>r.round)) + 1 : 1;
-  const entryAmounts = editing ? (editor?.kind==='forecast' ? editing.forecast ?? ZERO : editor?.kind==='deliver' ? planned(editing) : requested(editing)) : ZERO;
-  const entrySupplies = editing ? (editor?.kind==='forecast' ? editing.forecastSupplies : plannedSupplies(editing)) : NO_SUPPLIES;
+  const nextRound = addition ? Math.max(...book.rounds.filter(r=>r.company.toLowerCase()===addition.company.toLowerCase() && r.date===addition.date).map(r=>r.round)) + 1 : 1;
+  const entryAmounts = editing ? (editor?.kind==='forecast' ? editing.forecast ?? ZERO : editor?.kind==='deliver' ? editing.prepared?.amounts ?? planned(editing) : requested(editing)) : ZERO;
+  const entrySupplies = editing ? (editor?.kind==='forecast' ? editing.forecastSupplies : editor?.kind==='deliver' && editing.prepared ? editing.prepared.supplies : plannedSupplies(editing)) : NO_SUPPLIES;
   const editorForm = editor && <form className={styles.form} onSubmit={submit} key={editor.kind+(editing?.key ?? 'new')}
     onChange={event => {
       const data = new FormData(event.currentTarget);
@@ -195,16 +196,14 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
     <div className={styles.buttons}><button className={styles.primary} disabled={busy}>{editor.kind==='deliver'?'Geleverde aantallen afvinken':editor.kind==='reopen'?'Ja, heropenen':'Opslaan'}</button>
       <button type="button" onClick={reset} disabled={busy}>Annuleren</button></div>
   </form>;
-  const trips = new URLSearchParams({ jaar: String(year), tab });
-  if (pickupDates(year).includes(day)) trips.set('dag', day);
+  const trips = new URLSearchParams({ jaar: String(year), tab:'plan' });
   if (fromDayStart) trips.set('van', 'dagstart');
   return <main className={styles.page + ' ' + styles.business} aria-busy={busy}>
     <header className={styles.top}>
       <h1>Logistiek</h1>
       <nav className={styles.tabs} aria-label="Oliebollenlogistiek">
         <button aria-pressed={tab==='plan'} disabled={busy} onClick={()=>{reset();setTab('plan')}}>Planning</button>
-        <button aria-pressed={tab==='deliver'} disabled={busy} onClick={()=>{reset();setTab('deliver')}}>Afvinken</button>
-        <Link href={'/feestdagen/oud-en-nieuw/b2b/winkelritten?'+trips}>Winkelritten</Link>
+        <Link prefetch={false} href={'/feestdagen/oud-en-nieuw/b2b/winkelritten?'+trips}>Ritten</Link>
       </nav>
     </header>
     <div className={styles.toolbar}>
@@ -223,6 +222,7 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
         <button className={styles.primary} disabled={busy} onClick={()=>begin({kind:'confirmed'})}>+ Bestelling</button>
         <button disabled={busy} onClick={()=>begin({kind:'forecast'})}>+ Prognose</button>
         <button disabled={busy} onClick={()=>{reset();setPinnedRevision(book.revision);setImportOpen(true)}} title="Prognoses inladen">Inladen</button>
+        {visible.some(r=>r.receipt) && <button onClick={()=>void downloadReceipts(visible.filter(r=>r.receipt),year)}>Leveringen downloaden</button>}
       </div> : status==='done' && visible.length>0 &&
         <button onClick={()=>void downloadReceipts(visible,year)}>Leveringen downloaden</button>}
     </div>
@@ -252,7 +252,7 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
         const toDeliver = tab==='deliver' && !r.receipt;
         const extras = supplyLabels(r.receipt ? r.receipt.supplies : plannedSupplies(r));
         const newDay = index>0 && r.date!==visible[index-1].date;
-        const state = r.receipt ? 'Geleverd' : r.confirmed ? 'Bevestigd' : 'Prognose';
+        const state = r.receipt ? 'Geleverd' : r.prepared && (Object.values(r.prepared.amounts).some(Boolean) || Object.values(r.prepared.supplies).some(Boolean)) ? 'Klaargezet' : r.confirmed ? 'Bevestigd' : 'Prognose';
         return <article key={r.key} className={newDay ? styles.newDay : undefined}>
           <button type="button" className={styles.line + ' ' + styles.summary} disabled={busy}
             aria-expanded={open} onClick={()=>{
@@ -275,8 +275,13 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
                 <button disabled={busy} onClick={()=>begin({kind:'forecast',round:r})}>Prognose wijzigen</button>
                 <button className={styles.primary} disabled={busy} onClick={()=>begin({kind:'confirmed',round:r})}>{r.confirmed?'Bestelling wijzigen':'Bestelling bevestigen'}</button>
               </>}
-              {tab==='plan' && <button disabled={busy} onClick={()=>begin({kind:'confirmed',extraFor:r})}>+ Bijbestelling</button>}
-              {tab==='deliver' && r.receipt && <button disabled={busy} onClick={()=>begin({kind:'reopen',round:r})}>Afvinken terugdraaien</button>}
+              {tab==='plan' && <button disabled={busy} onClick={()=>{
+                if (!r.receipt || window.confirm('Let op, je maakt een nieuwe ronde voor '+r.company+' op '+dayLabel(r.date)+'.')) begin({kind:'confirmed',extraFor:r});
+              }}>+ Bijbestelling</button>}
+              {tab==='plan' && !r.receipt && (pickupDates(year).includes(r.date)
+                ? <Link className={styles.primary} href={'/feestdagen/oud-en-nieuw/b2b/winkelritten?'+trips+'&dag='+r.date}>Naar ritten · {dayLabel(r.date)}</Link>
+                : <button disabled={busy} onClick={()=>begin({kind:'deliver',round:r})}>Levering afvinken</button>)}
+              {r.receipt && <button disabled={busy} onClick={()=>begin({kind:'reopen',round:r})}>Afvinken terugdraaien</button>}
             </div>}
           </div>}
           {isEditing && editorForm}

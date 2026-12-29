@@ -1,11 +1,12 @@
 import { PRODUCTS } from './business/rounds';
-import { inventory, localDate, pickupDates, ShopError, shopPlanForDate, storeForDate, type StoreState } from './model';
+import { beignetStock, inventory, localDate, pickupDates, ShopError, shopPlanForDate, storeForDate, wholeShopCrates, type StoreState } from './model';
 import type { ShopDelivery } from './shopDelivery.server';
 
 type Count = { delivered: number; returned: number; short: number };
-type Result = Count & { ordered: number; base: number };
+type Result = Count & { ordered: number; base: number; opening?: number };
 export type CountInput = Partial<Record<string, Count | null>>;
 export type ShopFeedback = {
+  opening?: Record<string, number | null>;
   days: Record<string, Record<string, Result>>;
   adjustments: Record<string, Record<string, { base: number; applied: number }>>;
 };
@@ -18,7 +19,7 @@ export function shopTrend(feedback: ShopFeedback, product: string) {
     if (!row) continue;
     // The top-up to a half crate isn't ordinary demand. Returning those
     // extra pieces is neutral, selling them isn't a reported shortage either.
-    const loose = row.delivered - row.ordered;
+    const loose = row.delivered - row.ordered + (row.opening ?? 0);
     const surplus = Math.max(0, loose - row.base);
     base += row.base;
     difference += row.short - Math.max(0, row.returned - surplus);
@@ -44,14 +45,15 @@ export function countRows(state: StoreState, date: string) {
     // A previous reduction can itself cause a new half-crate top-up.
     // Never use those top-up pieces as evidence for another reduction.
     const base = earlier && earlier.applied === extra[id] ? Math.min(earlier.base,earlier.applied) : extra[id];
-    return { id, name, ordered, base, planned: ordered + (plan.extra[id] ?? 0), saved: state.feedback?.days[date]?.[id] };
+    const opening = id === 'appelbeignet' ? beignetStock(state,date) ?? 0 : 0;
+    return { id, name, ordered, base, opening, planned: ordered + (plan.extra[id] ?? 0), saved: state.feedback?.days[date]?.[id] };
   });
 }
 
 // A shared shop/ice iPad needs only the current day's totals, never customer data or forecasts.
 export function shopCountSheet(state: StoreState, date: string, delivery: ShopDelivery) {
-  const rows = countRows(state, date).map(({ id, name, planned, saved }) => ({
-    id, name,
+  const rows = countRows(state, date).map(({ id, name, planned, opening, saved }) => ({
+    id, name, ...(opening ? { opening } : {}),
     delivered: delivery[id]?.pieces ?? saved?.delivered ?? planned,
     source: delivery[id] ? delivery[id].source : saved ? 'Telling' : 'Planning',
     returned: saved?.returned ?? null,
@@ -71,9 +73,14 @@ export function projectCounts(state: StoreState, date: string, input: CountInput
   const next = { ...state, feedback, extra: {...state.extra}, extraByDate: {...state.extraByDate} };
   const dates = openForecastDates(state.year, now);
   const changes = [];
-  for (const { id, name, ordered, base } of countRows(state, date)) {
+  for (const { id, name, ordered, base, opening } of countRows(state, date)) {
     const count = input[id];
     if (count === undefined) continue;
+    // A correction after the mail cutoff must not change an issued packing list.
+    const tomorrow = pickupDates(state.year).find(d=>d>date);
+    if (id === 'appelbeignet' && tomorrow && wholeShopCrates(tomorrow) && !dates.includes(tomorrow)) {
+      (feedback.opening ??= {})[tomorrow] = beignetStock(state,tomorrow);
+    }
     if (count === null) {
       delete day[id];
     } else {
@@ -83,8 +90,9 @@ export function projectCounts(state: StoreState, date: string, input: CountInput
       if (delivery[id] && delivery[id].pieces !== delivered)
         throw new ShopError('De levering van ' + name + ' is gewijzigd. Controleer het meegegeven aantal.',409);
       if (delivered < ordered) throw new ShopError(name + ' heeft minder meegegeven stuks dan klantbestellingen. Controleer de levering.');
-      if (returned > delivered - ordered) throw new ShopError(name + ' heeft maar ' + (delivered-ordered) + ' stuks voor losse verkoop.');
-      day[id] = { delivered, ordered, returned, short, base: base || delivered - ordered };
+      const available = delivered - ordered + opening;
+      if (returned > available) throw new ShopError(name + ' heeft maar ' + available + ' stuks voor losse verkoop.');
+      day[id] = { delivered, ordered, returned, short, base: base || available, ...(opening ? { opening } : {}) };
     }
     const trend = shopTrend(feedback,id);
     for (const target of dates) {

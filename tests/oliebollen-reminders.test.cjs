@@ -262,7 +262,7 @@ test('day logistics reports the load by destination and pickup date, including c
   assert.deepEqual(lines(data, 'lent'), [[10, 80], [12, 0], [8, 0]]);
   assert.deepEqual(lines(data, 'daalseweg'), [[5, 0], [6, 0], [4, 0]]);
   assert.deepEqual(lines(data, 'ziekerstraat'), [[0, 0], [0, 0], [0, 0]]);
-  assert.deepEqual(lines(shopDistribution(states, config.products, '2026-12-31'), 'lent'), [[5, 115], [6, 0], [4, 0]]);
+  assert.deepEqual(lines(shopDistribution(states, config.products, '2026-12-31'), 'lent'), [[5, 115], [6, 54], [4, 86]]);
   assert(!JSON.stringify(data).includes('Testklant'));
 });
 
@@ -342,7 +342,8 @@ test('no evening mail with incomplete data; lost response is retried using the o
   assert.equal(await h.api.sendEveningSummary(now),'failed');
   h.order().status='cancelled';
   assert.equal(await h.api.sendEveningSummary(now),'sent'); assert.equal(h.delivered,1);
-  assert.deepEqual(h.calls[0],h.calls[1]); assert.equal(readTable(h.calls[0].html).find(([s])=>s === 'Lent')[2], '5 1 krat');
+  assert.deepEqual(h.calls[0],h.calls[1]); assert.equal(readTable(h.calls[0].html).find(([s])=>s.startsWith('Lent'))[2], '60 1 krat');
+  assert.match(h.calls[0].html,/Beignets gisteren nog niet geteld/);
 });
 
 test('email shows exact pickup address, slot, physical quantities, free item, amount and escaped name', () => {
@@ -976,12 +977,14 @@ test('31 December uses four shop deadlines, sums exactly to the crate overview, 
   const plan=()=>shopSchedule(stores,config.products,date,book);
   assert.equal(plan().runs.length,0);
   for(const s of stores){
-    s.extra={appelbeignet:161,rozijnen:11,naturel:240};
+    s.extra={appelbeignet:161,rozijnen:200,naturel:240};
     for(const slot of ['08-10','10-12','12-14','after14']) s.orders.push({slot,status:'open',
       lines:[{productId:'appelbeignet',quantity:1},{productId:'rozijnen',quantity:3}]});
   }
   const p=plan();
   assert.deepEqual(Array.from(p.runs,r=>r.arrival),['07:00','09:00','11:00','13:00']);
+  for (const run of p.runs) for (const row of run.rows) for (const [id,n] of Object.entries(row.amounts))
+    assert.equal(n % m.piecesPerCrate(id),0);
   const {crateOverview}=loader('app/oliebollenshop/crateOverview.ts');
   const overview=crateOverview(stores,config.products,date,[]);
   for (const row of overview.rows) for(const [id,n] of Object.entries(row.amounts)){

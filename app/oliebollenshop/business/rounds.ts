@@ -22,6 +22,7 @@ export function supplyLabels(input: Supplies = NO_SUPPLIES) {
 export type Plan = { supplies?: Supplies; deliveryAddress?: string; before?: string; company: string; date: string; round: number; amounts: Amounts };
 type Receipt = { supplies?: Supplies; amounts: Amounts; recipient: string; at: string; by: string; remainderKey?: string };
 export type Round = Omit<Plan, 'amounts' | 'supplies'> & {
+  prepared?: { amounts: Amounts; supplies: Supplies; at: string; by: string };
   forecastSupplies?: Supplies; confirmedSupplies?: Supplies;
   key: string; forecast: Amounts | null; confirmed: Amounts | null; receipt: Receipt | null;
   previousReceipts: Receipt[];
@@ -30,6 +31,7 @@ export type Book = { revision: number; rounds: Round[] };
 export const emptyBook = (): Book => ({ revision: 0, rounds: [] });
 export const bookKey = (year: number) => 'oliebollen:b2b:' + validYear(year);
 export type Change =
+  | { kind: 'prepare' | 'additional'; key: string; amounts: Amounts; supplies: Supplies }
   | { kind: 'forecast' | 'confirmed'; rows: Plan[] }
   | { kind: 'deliver'; key: string; supplies?: Supplies; amounts: Amounts; recipient: string; carryRemainder?: boolean }
   | { kind: 'reopen'; key: string };
@@ -94,9 +96,21 @@ export function deliveryAmounts(company: string, amounts: Amounts): Amounts {
 export const requested = (r: Round) => r.confirmed ?? r.forecast ?? ZERO;
 export const planned = (r: Round) => deliveryAmounts(r.company, requested(r));
 export const plannedSupplies = (r: Round) => (r.confirmed ? r.confirmedSupplies : r.forecastSupplies) ?? NO_SUPPLIES;
-export const hasLoad = (r: Round) => PRODUCTS.some(p => requested(r)[p.id] > 0) || SUPPLIES.some(p => plannedSupplies(r)[p.id] > 0);
+export const hasLoad = (r: Round) => {
+  const load=pendingLoad(r);
+  return PRODUCTS.some(p => load.amounts[p.id] > 0) || SUPPLIES.some(p => load.supplies[p.id] > 0);
+};
 const sameSupplies = (a = NO_SUPPLIES, b = NO_SUPPLIES) => SUPPLIES.every(({id}) => a[id] === b[id]);
-export const effective = (r: Round) => r.receipt?.amounts ?? planned(r);
+// Partial preparation never reduces demand. Keep additions visible until delivery.
+export function pendingLoad(r: Round) {
+  const amounts = {...planned(r)}, supplies = {...plannedSupplies(r)};
+  if (!r.receipt && r.prepared) {
+    for (const {id} of PRODUCTS) amounts[id] = Math.max(amounts[id],r.prepared.amounts[id]);
+    for (const {id} of SUPPLIES) supplies[id] = Math.max(supplies[id],r.prepared.supplies[id]);
+  }
+  return {amounts,supplies};
+}
+export const effective = (r: Round) => r.receipt?.amounts ?? pendingLoad(r).amounts;
 export function sumAmounts(values: Amounts[]) {
   const result = { ...ZERO };
   for (const value of values) for (const { id } of PRODUCTS) result[id] += value[id];
@@ -119,7 +133,31 @@ export function changeBook(book: Book, year: number, change: Change, actor: stri
   const records = new Map(book.rounds.map(r => [r.key, r]));
   const companyNames = new Map(book.rounds.map(r => [r.company.normalize('NFC').toLocaleLowerCase('nl-NL'), r.company]));
   let modified = false;
-  if (change?.kind === 'forecast' || change?.kind === 'confirmed') {
+  if (change?.kind === 'prepare' || change?.kind === 'additional') {
+    const round = records.get(change.key);
+    if (!round) throw new InputError('Deze ronde bestaat niet meer.');
+    const amounts = validateAmounts(change.amounts), supplies = validateSupplies(change.supplies);
+    if (!same(amounts,deliveryAmounts(round.company,amounts))) throw new InputError('Gebruik voor AH Gennep hele kratten.');
+    const prepared = { amounts, supplies, at, by:actor };
+    if (change.kind === 'additional') {
+      const related = book.rounds.filter(r=>r.date===round.date && r.company.toLowerCase()===round.company.toLowerCase());
+      const number = Math.max(...related.map(r=>r.round))+1;
+      if (!round.receipt || round.round !== number-1 || related.some(r=>!r.receipt))
+        throw new InputError('Er is al een ronde open. Controleer de laatste aantallen.');
+      if (same(amounts,ZERO) && sameSupplies(supplies)) throw new InputError('Vul de bijbestelling in.');
+      const row = normalizePlan({ company:round.company, date:round.date, round:number,
+        deliveryAddress:round.deliveryAddress, amounts, supplies },year);
+      const key = roundKey(row);
+      if (records.has(key)) throw new InputError('Deze ronde bestaat al.');
+      records.set(key,{ key, company:row.company, date:row.date, round:number, deliveryAddress:row.deliveryAddress,
+        forecast:null, confirmed:amounts, confirmedSupplies:supplies, prepared, receipt:null, previousReceipts:[] });
+    } else {
+      if (round.receipt) throw new InputError('Al geleverd. Gebruik een nieuwe ronde.');
+      if (round.prepared && same(round.prepared.amounts,amounts) && sameSupplies(round.prepared.supplies,supplies)) return book;
+      records.set(round.key, { ...round, prepared });
+    }
+    modified = true;
+  } else if (change?.kind === 'forecast' || change?.kind === 'confirmed') {
     if (!Array.isArray(change.rows) || !change.rows.length || change.rows.length > 1000) throw new InputError('Voer 1 tot 1.000 leverrondes tegelijk in.');
     const seen = new Set<string>();
     for (const raw of change.rows) {
@@ -148,6 +186,11 @@ export function changeBook(book: Book, year: number, change: Change, actor: stri
     if (!round) throw new InputError('Deze bezorgronde bestaat niet.');
     if (change.kind === 'deliver') {
       if (round.receipt) throw new InputError('Deze levering is al afgevinkt.');
+      if (round.prepared) {
+        const amounts=validateAmounts(change.amounts);
+        if (!same(amounts,deliveryAmounts(round.company,amounts))) throw new InputError('Gebruik voor AH Gennep hele kratten.');
+        if (same(amounts,ZERO) && sameSupplies(change.supplies)) throw new InputError('Vul de werkelijke levering in.');
+      }
       if (change.supplies === undefined && !sameSupplies(plannedSupplies(round))) {
         throw new InputError('Ververs de pagina en controleer ook de oliebolzakken en poedersuiker.');
       }
@@ -157,7 +200,7 @@ export function changeBook(book: Book, year: number, change: Change, actor: stri
         const remainder = remainderOf(round, receipt.amounts);
         const rest = remainingSupplies(round, supplies);
         if (PRODUCTS.some(({id}) => remainder[id] > 0) || !sameSupplies(rest)) {
-          const number = Math.max(...book.rounds.filter(r=>r.company===round.company && r.date===round.date).map(r=>r.round)) + 1;
+          const number = Math.max(...book.rounds.filter(r=>r.company.toLowerCase()===round.company.toLowerCase() && r.date===round.date).map(r=>r.round)) + 1;
           const row = normalizePlan({ company: round.company, date: round.date, round: number, amounts: remainder }, year);
           const key = roundKey(row);
           records.set(key, { key, company: row.company, deliveryAddress: round.deliveryAddress, date: row.date, round: number, confirmed: round.confirmed ? remainder : null,
@@ -176,7 +219,7 @@ export function changeBook(book: Book, year: number, change: Change, actor: stri
           ? follow.forecast === null && same(follow.confirmed, expected)
           : follow.confirmed === null && same(follow.forecast, expected));
         if (!intact || !sameSupplies(plannedSupplies(follow), remainingSupplies(round, round.receipt.supplies))
-          || follow.receipt || follow.previousReceipts.length)
+          || follow.receipt || follow.prepared || follow.previousReceipts.length)
           throw new InputError('De vervolgronde is intussen gewijzigd. De bestaande leveringen zijn behouden.');
         records.delete(follow.key);
       }

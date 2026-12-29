@@ -1,7 +1,7 @@
 import type { LogisticsReceipt } from '../../bakkerij/logistiek/logisticsTypes';
 import { piecesPerCrate } from '../model';
 import { bonLoad, customerKey, sameLoad } from './bon';
-import { PRODUCTS, SUPPLIES, deliveryAmounts, hasLoad, isGennep, planned, plannedSupplies, requested, supplyLabels, type Amounts, type Round } from './rounds';
+import { PRODUCTS, SUPPLIES, deliveryAmounts, hasLoad, isGennep, pendingLoad, requested, supplyLabels, type Amounts, type Round } from './rounds';
 export { isGennep };
 
 export function packing(id: string, count: number) {
@@ -22,9 +22,9 @@ export function dispatchRows(rounds: Round[], date: string) {
     .map(r => ({
       id: 'olie-' + date + '-' + encodeURIComponent(r.company.toLowerCase()) + '-' + r.round,
       company: isGennep(r.company) ? 'AH Gennep' : r.company,
-      ...(isGennep(r.company) && { requested: requested(r) }),
+      ...((isGennep(r.company) || r.prepared) && { requested: requested(r) }),
       address: r.deliveryAddress || (isGennep(r.company) ? 'Wilhelminaplein 4, 6591 GX Gennep' : ''),
-      before: r.before || '', round: r.round, confirmed: !!r.confirmed, amounts: planned(r), supplies: plannedSupplies(r),
+      before: r.before || '', round: r.round, confirmed: !!r.confirmed, ...pendingLoad(r),
     }));
 }
 export type Dispatch = ReturnType<typeof dispatchRows>[number];

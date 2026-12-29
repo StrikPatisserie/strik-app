@@ -1,4 +1,4 @@
-import { fillToHalfCrate, pickupDates, piecesPerCrate, SHOPS, ShopError, slotsForDate, shopPlanForDate, type Product, type StoreState } from '../model';
+import { beignetStock, fillToHalfCrate, pickupDates, piecesPerCrate, SHOPS, ShopError, slotsForDate, shopPlanForDate, wholeShopCrates, type Product, type StoreState } from '../model';
 import { PICKUP_STARTS } from '../reminders';
 
 type Counts = Record<string, number>;
@@ -7,7 +7,8 @@ export type Handoff = {
   id: string; shop: string; product: string; start: string; quantity: number; crates?: number;
   by: string; at: string; undone?: { by: string; at: string }; edited?: { by: string; at: string };
 };
-export type TripBook = { revision: number; plans: ShopPlan[]; handoffs: Handoff[] };
+type Prepared = { pieces: number; by: string; at: string };
+export type TripBook = { revision: number; plans: ShopPlan[]; handoffs: Handoff[]; ready?: Record<string,Record<string,Prepared>> };
 // Neither kind of day registration creates or changes a pickup window.
 export const EXTRA_RUN = 'extra';
 export const DAY_RUN = 'day';
@@ -46,7 +47,7 @@ export function tripBookKey(year: number, date: string) {
     throw new ShopError('Kies een afhaaldag van de oliebollenshop.');
   return 'oliebollen:winkelritten:' + date;
 }
-export type TripChange = { kind: 'extra'; shop: string; lines: ExtraLine[] } | { kind: 'day'; shop: string; lines: ExtraLine[] } | ({ shop: string; product: string } & (
+export type TripChange = {kind:'ready'; shop:string; amounts:Counts} | { kind: 'extra'; shop: string; lines: ExtraLine[] } | { kind: 'day'; shop: string; lines: ExtraLine[] } | ({ shop: string; product: string } & (
   { kind: 'dispatch' | 'edit'; id: string; start: string; crates?: number; pieces?: number } |
   { kind: 'undo' | 'restore'; id: string } |
   { kind: 'plan'; quantities: Counts }
@@ -74,7 +75,8 @@ export function tripDemand(states: StoreState[], products: Product[], date: stri
       }
     }
     for (const id of Object.keys(extra)) if (extra[id] > 0) productIds.add(id);
-    return { id: shop.id, name: shop.name.replace(/^Strik /, ''), extra, ordered };
+    return { id: shop.id, name: shop.name.replace(/^Strik /, ''), extra, ordered,
+      opening: wholeShopCrates(date) ? beignetStock(state,date) : undefined };
   });
   for (const plan of book.plans) {
     productIds.add(plan.product);
@@ -104,6 +106,12 @@ export function tripDay(shop: TripShop, product: string, book: TripBook) {
     else if (entry.start === DAY_RUN) daily += entry.quantity;
     else bySlot.set(entry.start, (bySlot.get(entry.start) ?? 0) + entry.quantity);
   }
+  const ready = book.ready?.[shop.id]?.[product];
+  if (ready) {
+    const sent = ready.pieces;
+    return { planned, sent, retail:Math.max(0,sent-reserved), extra:Math.max(0,sent-planned),
+      total:Math.max(sent,planned), remaining:Math.max(0,planned-sent) };
+  }
   // Keep the reservation split of older timed entries. A day run can cover
   // any outstanding reservations, whereas extras are always for retail.
   let covered = daily;
@@ -122,7 +130,8 @@ export function looseStock(shop: TripShop, product: string, demand: TripDemand, 
   const counts: Counts = {};
   for (const { start } of demand.windows.slice(1)) {
     const orders = shop.ordered[start]?.[product] ?? 0;
-    const topUp = fillToHalfCrate(product, orders);
+    const size = piecesPerCrate(product);
+    const topUp = wholeShopCrates(demand.date) && size ? Math.ceil(orders/size)*size-orders : fillToHalfCrate(product, orders);
     const qty = plan ? Math.min(unassigned, plan.later[start] ?? 0) : topUp <= unassigned ? topUp : 0;
     counts[start] = qty;
     unassigned -= qty;
@@ -173,6 +182,20 @@ function addRun(book: TripBook, demand: TripDemand, shop: TripShop, start: typeo
 export function applyTripChange(book: TripBook, demand: TripDemand, change: TripChange, by: string, at: string): TripBook {
   const shop = demand.shops.find(s => s.id === change?.shop);
   if (!shop) throw new ShopError('Kies een geldige winkel.');
+  if (change.kind === 'ready') {
+    const rows = Object.entries(change.amounts ?? {});
+    if (!rows.length) throw new ShopError('Kies een product.');
+    const ready = { ...book.ready?.[shop.id] };
+    for (const [product,pieces] of rows) {
+      if (!demand.products.some(p => p.id===product) || !piecesPerCrate(product) ||
+        !Number.isSafeInteger(pieces) || pieces < 0 || pieces > 100000)
+        throw new ShopError('Controleer de klaargezette stuks.');
+      ready[product] = { pieces, by, at };
+    }
+    return { ...book, revision:book.revision+1, ready:{ ...book.ready, [shop.id]:ready } };
+  }
+  if (book.ready && Object.keys(book.ready).length)
+    throw new ShopError('Open Ritten opnieuw om de actuele aantallen te wijzigen.');
   if (change.kind === 'extra' || change.kind === 'day') return addRun(book, demand, shop, change.kind, change.lines, by, at);
   if (!demand.products.some(p => p.id === change.product)) throw new ShopError('Kies een geldige winkel en een product.');
   const next = { ...book, revision: book.revision + 1 };

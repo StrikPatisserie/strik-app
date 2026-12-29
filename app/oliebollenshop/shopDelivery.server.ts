@@ -7,7 +7,7 @@ import { PRODUCTS } from './business/rounds';
 import { emptyTripBook, tripBookKey } from './business/shopTrips';
 import { SHOPS, ShopError } from './model';
 
-export type ShopDelivery = Record<string, { pieces: number; source: 'Dagbon' | 'Winkelritten' }>;
+export type ShopDelivery = Record<string, { pieces: number; source: 'Dagbon' | 'Winkelritten' | 'Klaargezet' }>;
 
 // Use one source per product. A shop receipt and its handoffs describe the same delivery.
 export async function readShopDelivery(year: number, date: string, store: string) {
@@ -35,6 +35,9 @@ export async function readShopDelivery(year: number, date: string, store: string
   for (const entry of book.handoffs) {
     if (entry.undone || entry.shop !== store || delivery[entry.product]?.source === 'Dagbon') continue;
     (delivery[entry.product] ??= { pieces: 0, source: 'Winkelritten' }).pieces += entry.quantity;
+  }
+  for (const [id,entry] of Object.entries(book.ready?.[store] ?? {})) {
+    if (delivery[id]?.source !== 'Dagbon') delivery[id] = {pieces:entry.pieces, source:'Klaargezet'};
   }
   return delivery;
 }

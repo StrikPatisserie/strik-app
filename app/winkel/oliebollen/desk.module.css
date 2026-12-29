@@ -117,3 +117,23 @@
 @media (max-width: 600px) {
   .dayProduction .tableScroll th, .dayProduction .tableScroll td { padding: 6px; font-size: 12px; }
 }
+
+.pickupWindows {margin-bottom:14px; border:1px solid #c5d0bf; background:white; border-radius:12px; overflow:hidden}
+.pickupWindows h2 {padding:10px 14px 4px; font-size:16px; font-weight:800}
+.pickupWindows table {width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.pickupWindows :is(th,td) {text-align:right;padding:7px 14px;white-space:nowrap}
+.pickupWindows thead {color:#53634f;font-size:12px}
+.pickupWindows :is(th,td):nth-child(-n+2) {text-align:left}
+.pickupWindows tbody tr {border-top:1px solid #dfe6dc}
+.pickupWindows [data-due=true] {background:#e2edde;color:#204532}
+.pickupWindows td {font-weight:800;font-size:17px}
+.pickupWindows td:nth-child(2) {font-size:14px}
+.pickupWindows small {font-weight:550}
+@media (max-width:620px) {
+  .pickupWindows :is(th,td) {padding:6px 4px;font-size:12px}
+  .pickupWindows th:first-child {padding-left:7px}
+  .pickupWindows small {display:none}
+  .pickupWindows td:nth-child(2) {font-size:12px;white-space:normal}
+  .pickupWindows thead th {font-size:10px}
+}
+@media print {.pickupWindows{display:none}}

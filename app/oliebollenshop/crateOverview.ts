@@ -53,7 +53,7 @@ export function crateOverview(states: StoreState[], products: Product[], date: s
     }
     const amounts = sumAmounts([ordered, extra]);
     rows.push({
-      kind: 'shop', name: store.name.replace(/^Strik /, ''), detail: '', extras: [],
+      kind: 'shop', name: store.name.replace(/^Strik /, ''), detail: store.note ?? '', extras: [],
       amounts, crates: cratesFor(amounts),
       reserved: COLUMNS.some(p => ordered[p.id]) ? ordered : undefined,
       stock: COLUMNS.some(p => extra[p.id]) ? extra : undefined,
