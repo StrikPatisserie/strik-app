@@ -57,7 +57,10 @@
 .steps button:not(.number) {background:transparent;color:#536756;font-weight:600}
 .steps .number {display:block;color:#233e2e;font-size:1.22rem;font-weight:850;letter-spacing:-.02em;overflow-wrap:anywhere}
 .counter small {font-weight:650;font-size:.71rem}
-.counter [data-state=extra],.orderNote {color:#a44108;font-style:italic}
+.counter .complete {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0 5px;min-height:18px;color:#167342}
+.complete svg {flex:none}
+.counter .complete strong {color:#713576;margin:0;font-size:.8rem;white-space:nowrap;line-height:1.2}
+.orderNote {color:#a44108;font-style:italic}
 .orderNote {display:block;font-size:.73rem;font-weight:580;line-height:1.2;margin-top:2px}
 .ready {color:#2c6548}
 .ready {font-size:.76rem;font-weight:750}
@@ -128,6 +131,7 @@
   .row .steps {margin:0}
   .row .counter .opening {grid-column:1/-1}
   .row .counter small {text-align:right}
+  .row .counter .complete {justify-content:flex-end}
   .counter small strong {display:block}
   .board[data-kind=fixed] .row {grid-template-columns:repeat(3,minmax(0,1fr))}
   .dialogGrid {grid-template-columns:minmax(0,1fr)}

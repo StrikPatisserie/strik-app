@@ -56,12 +56,18 @@ export function CountCells({name,target,draft,disabled,edit,opening,ordered,half
         </button>
         <button type="button" disabled={disabled || amount+step>100000} aria-label={label+' plus '+stepText} onClick={()=>update(amount+step)}>+</button>
       </div>
-      <small>
-        {target ? <>{ordered && ordered[id]!==target[id]?'Plan':targetLabel} {asCrates(id,target[id])}
-          {left!==0 && <strong data-state={left>0?'open':'extra'}>{left>0?'Nog '+asCrates(id,left):asCrates(id,-left)+' extra'}</strong>}
-          {ordered && ordered[id]!==target[id] && <span className={css.requested}>Gevraagd {ordered[id]} st.</span>}
-        </> : amount+' stuks'}
-      </small>
+      {!target ? <small>{amount} stuks</small> : left>0 ? <small>
+        {ordered && ordered[id]!==target[id]?'Plan':targetLabel} {asCrates(id,target[id])}
+        <strong data-state="open">Nog {asCrates(id,left)}</strong>
+        {ordered && ordered[id]!==target[id] && <span className={css.requested}>Gevraagd {ordered[id]} st.</span>}
+      </small> : <small className={css.complete}>
+        {amount>0 ? <>
+          <svg width="20" height="18" viewBox="0 0 20 18" role="img" aria-label="Klaargezet">
+            <path d="M3 9.5 7.5 14 17 4" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"/>
+          </svg>
+          {left<0 && <strong data-state="extra" aria-label={-left+' stuks extra'}>+{-left} extra</strong>}
+        </> : '–'}
+      </small>}
       {id==='appelbeignet' && opening!==undefined && <small className={css.opening}>{opening===null?'Gisteren niet geteld':opening+' van gisteren'}</small>}
       {field===id && <Modal title={label} close={()=>setField(null)} busy={disabled}>
         <form onSubmit={e=>{e.preventDefault();update(Number(new FormData(e.currentTarget).get('pieces')));setField(null);}}>
