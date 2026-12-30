@@ -35,6 +35,8 @@
 .preview { overflow: auto; max-height: 300px; }.preview table { border-collapse: collapse; width: 100%; background: white; }
 .preview th, .preview td { padding: 6px 10px; text-align: left; border-bottom: 1px solid #d5dacd; }
 .preview caption { font-weight: 700; text-align: left; margin-bottom: 6px; }
+.splitTable input { width: 5.5em; }
+.splitTable th small { display: block; font-weight: 400; }
 @media (max-width: 620px) {
   .page { padding: 15px; }.page button { font-size: .92rem; }
   .fields label { flex-basis: 100px; }.form { padding: 13px; }

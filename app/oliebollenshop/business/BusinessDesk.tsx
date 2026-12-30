@@ -8,9 +8,10 @@ import { gennepSupplyQuestion, sugarPreference } from './supplyPreferences';
 import CustomerIcon from './CustomerIcon';
 import { billingKey, customerGroups } from './deliveryTotals';
 import ShopPlanningTable from './ShopPlanningTable';
+import SplitRoundForm from './SplitRoundForm';
 import { planningDay, type ShopPlanning } from './shopPlanning';
 import { isAH, orderNote } from './runStatus';
-import { changeBook, deliveryAmounts, effective, isGennep, planned, plannedSupplies, requested, roundKey, normalizePlan, SUPPLIES, NO_SUPPLIES, supplyLabels, type Supplies, sumAmounts, ZERO, type Amounts, type Book, type Change, type Plan, type Round } from './rounds';
+import { canSplitRound, changeBook, deliveryAmounts, effective, isGennep, planned, plannedSupplies, requested, roundKey, normalizePlan, SUPPLIES, NO_SUPPLIES, supplyLabels, type Supplies, sumAmounts, ZERO, type Amounts, type Book, type Change, type Plan, type Round } from './rounds';
 import { downloadReceipts, downloadTemplate, planFromSheet } from './sheets';
 import type { WorkBook } from 'xlsx';
 import styles from './business.module.css';
@@ -70,7 +71,7 @@ function RoundDetails({ round: r }: { round: Round }) {
   </>;
 }
 
-type Editor = { kind: 'forecast'|'confirmed'|'deliver'|'reopen'; round?: Round; extraFor?: Round };
+type Editor = { kind: 'forecast'|'confirmed'|'deliver'|'reopen'|'split'; round?: Round; extraFor?: Round };
 export default function BusinessDesk({year, initial, initialDay, initialTab, fromDayStart, plans}: {
   plans: ShopPlanning | null;
   year: number; initial: Book; initialDay: string; initialTab: 'plan'|'deliver'; fromDayStart: boolean;
@@ -193,7 +194,10 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
   const nextRound = addition ? Math.max(...book.rounds.filter(r=>billingKey(r.company)===billingKey(addition.company) && r.date===addition.date).map(r=>r.round)) + 1 : 1;
   const entryAmounts = editing ? (editor?.kind==='forecast' ? editing.forecast ?? ZERO : editor?.kind==='deliver' ? editing.prepared?.amounts ?? planned(editing) : requested(editing)) : ZERO;
   const entrySupplies = editing ? (editor?.kind==='forecast' ? editing.forecastSupplies : editor?.kind==='deliver' && editing.prepared ? editing.prepared.supplies : plannedSupplies(editing)) : NO_SUPPLIES;
-  const editorForm = editor && <form className={styles.form} onSubmit={submit} key={editor.kind+(editing?.key ?? 'new')}
+  const splitNumber = editing ? Math.max(...book.rounds.filter(r=>r.date===editing.date &&
+    r.company.normalize('NFC').toLocaleLowerCase('nl-NL')===editing.company.normalize('NFC').toLocaleLowerCase('nl-NL')).map(r=>r.round)) + 1 : 1;
+  const editorForm = editor?.kind==='split' && editing ? <SplitRoundForm key={editing.key} round={editing} newRound={splitNumber} busy={busy} close={reset}
+    save={amounts=>void save({kind:'split',key:editing.key,amounts},'Ronde opgesplitst. Het totaal is behouden.')} /> : editor && <form className={styles.form} onSubmit={submit} key={editor.kind+(editing?.key ?? 'new')}
     onChange={event => {
       const data = new FormData(event.currentTarget);
       setDraftLoad({company:editing?.company ?? String(data.get('company')), amounts:formAmounts(data)});
@@ -313,6 +317,7 @@ export default function BusinessDesk({year, initial, initialDay, initialTab, fro
                 {tab==='plan' && !r.receipt && <>
                   <button disabled={busy} onClick={()=>begin({kind:'forecast',round:r})}>Prognose wijzigen</button>
                   <button className={styles.primary} disabled={busy} onClick={()=>begin({kind:'confirmed',round:r})}>{r.confirmed?'Bestelling wijzigen':'Bestelling bevestigen'}</button>
+                  {canSplitRound(r) && <button disabled={busy} onClick={()=>begin({kind:'split',round:r})}>Ronde opsplitsen</button>}
                 </>}
                 {tab==='plan' && isAH(r.company) && <button disabled={busy} onClick={()=>{
                   if (!r.receipt || window.confirm('Let op, je maakt een nieuwe ronde voor '+r.company+' op '+dayLabel(r.date)+'.')) begin({kind:'confirmed',extraFor:r});

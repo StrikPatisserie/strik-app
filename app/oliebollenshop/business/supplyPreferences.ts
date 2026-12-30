@@ -17,7 +17,7 @@ function firstPlanned(rounds: Round[]) {
 // Check the full year, even when the desk is filtered by day. A plan or a
 // prepared load is not proof of delivery. The first actual check-off wins.
 export function gennepSupplyQuestion(book: Book, year: number, change: Change): string | null {
-  if (year < 2027 || change.kind === 'reopen' || change.kind === 'additional') return null;
+  if (year < 2027 || change.kind === 'reopen' || change.kind === 'additional' || change.kind === 'split') return null;
   const gennep = (r: Round) => r.date.startsWith(year+'-') && gennepBranch(r.company);
   const rounds = book.rounds.filter(gennep);
   if (rounds.some(r=>r.receipt)) return null;

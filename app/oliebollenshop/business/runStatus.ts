@@ -11,7 +11,7 @@ export function samePackages(a:Supplies=NO_SUPPLIES,b:Supplies=NO_SUPPLIES) {
 
 // Non-AH delivery quantities can only be changed by editing the order in Planning.
 export function validFixedAction(round:Round, change:Change) {
-  if(isAH(round.company) || 'rows' in change || change.kind==='reopen') return true;
+  if(isAH(round.company) || 'rows' in change || change.kind==='reopen' || change.kind==='split') return true;
   if(change.kind==='additional') return false;
   const supplies=change.supplies ?? NO_SUPPLIES;
   if(change.kind==='prepare' && sameAmounts(change.amounts,ZERO) && samePackages(supplies)) return true;

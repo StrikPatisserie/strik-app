@@ -35,6 +35,7 @@ export type Change =
   | { kind: 'prepare' | 'additional'; key: string; amounts: Amounts; supplies: Supplies }
   | { kind: 'forecast' | 'confirmed'; rows: Plan[] }
   | { kind: 'deliver'; key: string; supplies?: Supplies; amounts: Amounts; recipient: string; carryRemainder?: boolean }
+  | { kind: 'split'; key: string; amounts: Amounts }
   | { kind: 'reopen'; key: string };
 
 export class InputError extends Error {}
@@ -130,11 +131,53 @@ function remainderOf(round: Round, delivered: Amounts): Amounts {
 }
 const same = (a: Amounts | null,b: Amounts) => a && PRODUCTS.every(({id}) => a[id] === b[id]);
 
+export function canSplitRound(round: Round) {
+  return !round.receipt && !round.prepared && !round.previousReceipts.length &&
+    !!(round.confirmed ?? round.forecast) && PRODUCTS.some(({id}) => requested(round)[id] > 0);
+}
+
+// The input is the load retained in the original round. Whole crate boundaries
+// let Gennep's exact request and its rounded load both survive the split.
+export function splitRoundAmounts(round: Round, input: Amounts) {
+  if (!canSplitRound(round)) throw new InputError('Alleen een open ronde die nog niet is klaargezet of geleverd kan worden opgesplitst.');
+  const amounts = validateAmounts(input);
+  if (!same(amounts,deliveryAmounts(round.company,amounts))) throw new InputError('Gebruik voor AH Gennep hele kratten.');
+  const target = planned(round), source = requested(round);
+  const retained = {...ZERO}, remainder = {...ZERO};
+  for (const {id} of PRODUCTS) {
+    if (amounts[id] > target[id]) throw new InputError('In de bestaande ronde kan niet meer blijven dan het huidige aantal.');
+    retained[id] = Math.min(amounts[id],source[id]);
+    remainder[id] = source[id] - retained[id];
+  }
+  if (!PRODUCTS.some(({id}) => retained[id] > 0) || !PRODUCTS.some(({id}) => remainder[id] > 0))
+    throw new InputError('Verdeel de producten over twee rondes met allebei een positief aantal.');
+  return {retained,remainder};
+}
+
 export function changeBook(book: Book, year: number, change: Change, actor: string, at: string): Book {
   const records = new Map(book.rounds.map(r => [r.key, r]));
   const companyNames = new Map(book.rounds.map(r => [r.company.normalize('NFC').toLocaleLowerCase('nl-NL'), r.company]));
   let modified = false;
-  if (change?.kind === 'prepare' || change?.kind === 'additional') {
+  if (change?.kind === 'split') {
+    const round = records.get(change.key);
+    if (!round) throw new InputError('Deze ronde bestaat niet meer.');
+    const {retained,remainder} = splitRoundAmounts(round,change.amounts);
+    const companyId = round.company.normalize('NFC').toLocaleLowerCase('nl-NL');
+    const number = Math.max(...book.rounds.filter(r=>r.date===round.date &&
+      r.company.normalize('NFC').toLocaleLowerCase('nl-NL')===companyId).map(r=>r.round)) + 1;
+    const row = normalizePlan({company:round.company,date:round.date,round:number,amounts:remainder,
+      deliveryAddress:round.deliveryAddress,before:round.before},year);
+    const key = roundKey(row);
+    if (records.has(key)) throw new InputError('Deze ronde bestaat al. Controleer de nieuwe aantallen.');
+    const field = round.confirmed ? 'confirmed' : 'forecast';
+    // Keep an older forecast and all packaging on the original round. The new
+    // round receives only its share of the active source, without a receipt.
+    records.set(round.key,{...round,[field]:retained});
+    records.set(key,{key,company:row.company,date:row.date,round:number,deliveryAddress:row.deliveryAddress,before:row.before,
+      ...(round.additional && {additional:true}),forecast:null,confirmed:null,[field]:remainder,
+      [round.confirmed ? 'confirmedSupplies' : 'forecastSupplies']:{...NO_SUPPLIES},receipt:null,previousReceipts:[]});
+    modified = true;
+  } else if (change?.kind === 'prepare' || change?.kind === 'additional') {
     const round = records.get(change.key);
     if (!round) throw new InputError('Deze ronde bestaat niet meer.');
     const amounts = validateAmounts(change.amounts), supplies = validateSupplies(change.supplies);
