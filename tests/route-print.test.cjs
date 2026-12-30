@@ -108,7 +108,7 @@ test('Oudjaarsdag shows four named vehicles with separate departure controls and
   selectedPlan:{date},routePrintBlockedReason:'',
  }));
  for(const vehicle of ['A','B','C','D'])assert.match(html,new RegExp(`aria-label="Vertrektijd Bus ${vehicle}"`));
- assert.match(html,/Elektrische Strik bus/);assert.match(html,/Oscar XL/);assert.match(html,/Caddy/);assert.match(html,/Oude Strik bus/);
+ assert.match(html,/Elektrische Strik bus/);assert.match(html,/Oscar bakwagen · voorlopig ±100 kratten/);assert.match(html,/Caddy/);assert.match(html,/Oude Strik bus/);
  assert.match(html,/aria-label="Vertrektijd Bus D" value="05:30"/);
  const d={...routes.find(route=>route.vehicle==='Bus D'),stops:[stop('Winkel Heyendaalseweg','manual:hey')]};
  const print=render({plan:{date},routeGroup:{vehicle:'Bus D',routes:[d]}});

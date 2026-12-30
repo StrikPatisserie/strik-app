@@ -76,7 +76,7 @@ export function newYearVehicleLabel(date: string, vehicle: string) {
   if (date !== "2026-12-31") return "";
   const labels: Record<string, string> = {
     "Bus A": "Bus A · Elektrische Strik bus · 75 kratten",
-    "Bus B": "Bus B · Oscar XL · 75 kratten",
+    "Bus B": "Bus B · Oscar bakwagen · voorlopig ±100 kratten",
     "Bus C": "Bus C · Caddy · 24 kratten",
     "Bus D": "Bus D · Oude Strik bus · 48 brood + 8 gebak",
   };
