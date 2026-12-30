@@ -7,7 +7,7 @@ import { COLUMNS } from '../crateOverview';
 import { saveShopTrip, type PackBon } from './shopTripActions';
 import { saveRounds } from './actions';
 import { gennepSupplyQuestion } from './supplyPreferences';
-import { tripDay, type TripBook, type TripDemand } from './shopTrips';
+import { tripDay, type PickupLabels, type TripBook, type TripDemand } from './shopTrips';
 import { isAH, orderNote, samePackages } from './runStatus';
 import CustomerIcon from './CustomerIcon';
 import { customerGroups } from './deliveryTotals';
@@ -24,7 +24,8 @@ type Row = { key:string; name:string; target:Amounts; current:Load; revision:num
 type FixedBon = BonOrder & {signature:string};
 const byCompany=(a:Round,b:Round)=>a.company.localeCompare(b.company,'nl',{sensitivity:'base'}) || a.round-b.round;
 
-export default function ShopTripsDesk({ year, dates, demand, initial, initialBusiness, navigation, today, bons=[], checks=[] }: {
+export default function ShopTripsDesk({ year, dates, demand, initial, initialBusiness, navigation, today, labels, bons=[], checks=[] }: {
+  labels:PickupLabels|null;
   bons?:FixedBon[]; checks?:string[];
   year:number; dates:string[]; demand:TripDemand; initial:TripBook; initialBusiness:Book; navigation:string; today:string;
 }) {
@@ -151,7 +152,7 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
         {active ? <button type="button" disabled={busy} onClick={clear}>Annuleren</button> :
           r && <button type="button" disabled={locked} onClick={()=>show(r)}>Geleverd</button>}
       </div>
-      {row.pickups && <ShopPickups shop={name} windows={row.pickups}/>}
+      {row.pickups && <ShopPickups shop={name} shopId={key} year={year} date={date} windows={row.pickups} initial={labels}/>}
       {r && <Packages company={name} value={load.supplies} target={packages} disabled={disabled} edit={supplies=>edit(row,{...load,supplies})}/>}
     </section>;
   }

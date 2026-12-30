@@ -2,10 +2,20 @@ import 'server-only';
 
 import { readOperational } from '../../productie/operationalStore.server';
 import { readConfig, readStoreSnapshot } from '../server';
-import { emptyTripBook, tripBookKey, tripDemand } from './shopTrips';
+import { emptyTripBook, tripBookKey, tripDemand, type PickupLabels } from './shopTrips';
+import { pickupDates, ShopError, validYear } from '../model';
 import { bookKey, emptyBook } from './rounds';
 import { packingOrders } from '../logistics.server';
 import { createHash } from 'node:crypto';
+
+export function pickupLabelsKey(year:number, date:string, userId:string) {
+  if (!pickupDates(validYear(year)).includes(date)) throw new ShopError('Kies een geldige afhaaldag.');
+  return 'oliebollen:besteld-labels:'+date+':'+userId;
+}
+
+export function readPickupLabels(year:number, date:string, userId:string) {
+  return readOperational<PickupLabels>(pickupLabelsKey(year,date,userId),{revision:0,checked:[]});
+}
 
 export async function readTripDashboard(year:number, date:string) {
   const [book, stores, config, business] = await Promise.all([

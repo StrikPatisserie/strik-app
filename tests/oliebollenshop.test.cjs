@@ -1640,6 +1640,59 @@ test('Ritten separates open pickups by store, date and real slot without changin
   assert.equal(t.tripDay(later,'rozijnen',book).sent,240);
 });
 
+test('Ritten keeps BESTELD ticks personal and separate from quantities, pickups, receipts and other time slots',async()=>{
+  const date='2026-12-30', docs=new Map();
+  let profile={id:'a',active:true,role:'winkel'},writes=0,conflict=false;
+  class ProductionStoreError extends Error { status=409 }
+  const stubs={
+    '../../lib/auth/session':{getCurrentProfile:async()=>profile},
+    '../../feestdagen/visibility.server':{getHolidaySelection:async()=>({ids:['oud-en-nieuw']})},
+    '../../productie/documents.server':{ProductionStoreError},
+    '../server':{},'../logistics.server':{},
+    '../../productie/operationalStore.server':{
+      readOperational:async(key,empty)=>{assert.match(key,/^oliebollen:besteld-labels:/);return docs.get(key)??empty},
+      saveOperational:async(key,revision,next,actor)=>{
+        assert.equal(key,'oliebollen:besteld-labels:'+date+':a');
+        assert.equal(actor,profile.id);
+        assert.equal(revision,docs.get(key)?.revision??0);
+        assert.deepEqual(Object.keys(next).sort(),['checked','revision']);
+        if(conflict){
+          conflict=false;
+          docs.set(key,{revision:revision+1,checked:[...docs.get(key).checked,'lent:after14']});
+          throw new ProductionStoreError();
+        }
+        writes++;docs.set(key,next);
+      }
+    }
+  };
+  const {savePickupLabel}=loader('app/oliebollenshop/business/shopTripActions.ts',stubs);
+  const {readPickupLabels}=loader('app/oliebollenshop/business/shopTrips.server.ts',stubs);
+  const tick=(shop,slot,value=true,day=date)=>savePickupLabel(2026,day,shop,slot,value);
+  const read=async(day=date)=>Array.from((await readPickupLabels(2026,day,profile.id)).checked);
+  assert.match((await tick('lent','10-12')).error,/geen toegang/);
+  profile.role='bakkerij';
+  for(const args of [['onbekend','10-12'],['lent','12:00'],['lent','10-12',1],['lent','10-12',true,'2026-11-30']]){
+    assert.ok((await tick(...args)).error);
+  }
+  assert.equal(writes,0);
+  await tick('lent','10-12');
+  await tick('lent','10-12');
+  assert.equal(writes,1);
+  assert.deepEqual(await read(),['lent:10-12']);
+  assert.deepEqual(await read('2026-12-31'),[]);
+  profile.id='b';
+  assert.deepEqual(await read(),[]);
+  profile.id='a';
+  await tick('daalseweg','10-12');
+  await tick('lent','after12');
+  await tick('lent','12-14');
+  conflict=true;
+  await tick('lent','10-12',false);
+  assert.deepEqual(await read(),['daalseweg:10-12','lent:after12','lent:12-14','lent:after14']);
+  assert.equal(writes,5);
+  assert.equal(docs.size,1);
+});
+
 test('shop windows use outstanding quantities including free pieces and the actual Amsterdam pickup start',()=>{
   const {pickupWindows}=loader('app/oliebollenshop/pickupWindows.ts');
   const o=orderState().orders[0];

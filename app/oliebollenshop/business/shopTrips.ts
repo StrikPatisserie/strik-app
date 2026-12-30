@@ -11,6 +11,9 @@ export type Handoff = {
 type Prepared = { pieces: number; by: string; at: string };
 export type TripBook = { revision: number; plans: ShopPlan[]; handoffs: Handoff[]; ready?: Record<string,Record<string,Prepared>>;
   packedBons?: Record<string,{signature:string; by:string; at:string}> };
+// Personal checklist, independent of the shared shop quantities and deliveries.
+export type PickupLabels = { revision: number; checked: string[] };
+export const pickupLabelId = (shop:string, slot:string) => shop+':'+slot;
 // Neither kind of day registration creates or changes a pickup window.
 export const EXTRA_RUN = 'extra';
 export const DAY_RUN = 'day';

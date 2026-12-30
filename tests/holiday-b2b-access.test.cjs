@@ -346,7 +346,7 @@ test('winkelritten returns to the selected date and only carries known navigatio
     '../../../../lib/auth/session':{requireCurrentProfile:async()=>bakery},
     '../../../../oliebollenshop/business/access.server':{canOpenBusinessDesk:async()=>true},
     '../../../../oliebollenshop/model':{pickupDates:()=>['2026-12-28','2026-12-29'],localDate:()=> '2026-12-27'},
-    '../../../../oliebollenshop/business/shopTrips.server':{readTripDashboard:async()=>({})},
+    '../../../../oliebollenshop/business/shopTrips.server':{readTripDashboard:async()=>({}),readPickupLabels:async()=>({revision:0,checked:[]})},
     '../../../../oliebollenshop/business/ShopTripsDesk':{default:'desk'},
   }).default;
   const render = (van,tab)=>trips({params:Promise.resolve({season:'oud-en-nieuw'}),

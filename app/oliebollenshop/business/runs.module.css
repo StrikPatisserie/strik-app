@@ -78,15 +78,20 @@
 .pickupToggle {justify-content:center}
 .pickups[open] .pickupToggle svg {transform:rotate(180deg)}
 .pickupCount b {font-weight:800;font-size:.82rem}
-.pickupCount span,.pickups th small {display:none}
+.pickupCount span {display:none}
 .pickups table {border-collapse:collapse;table-layout:fixed;width:100%;background:#fff;font-size:.78rem;color:var(--ink)}
 .pickups :is(th,td) {text-align:center;padding:5px 3px;border-bottom:1px solid var(--edge)}
 .pickups thead th {font-size:.68rem;color:var(--muted)}
 .pickups th:first-child {text-align:left;padding-left:8px;width:22%}
 .pickups :is(td,th):last-child {width:15%}
 .pickups td b {font-size:.95rem;font-weight:800}
-.pickups td strong {display:inline-block;background:var(--active);color:white;padding:3px 7px;border-radius:5px;font-size:.77rem}
+.pickups tr[data-labelled=true] {background:#eff6ed}
+.pickups td:last-child {padding:0}
+.pickupCheck {display:flex;align-items:center;justify-content:center;min-height:40px;cursor:pointer;touch-action:manipulation}
+.desk .pickupCheck input {appearance:auto;display:block;width:18px;height:18px;min-height:0;margin:0;padding:0;accent-color:#286043}
+.pickupCheck input:disabled {opacity:.55;cursor:wait}
 .pickups>small {text-align:left;padding:5px 8px;font-size:.69rem}
+.pickups>small[role=alert] {color:#812c1f}
 .stepChoice {display:flex;align-items:center;gap:3px;padding:3px;border-radius:9px;background:#e6ecdf}
 .stepChoice span {font-weight:700;padding:0 5px}
 .stepChoice button {background:transparent;border:none;min-height:30px;font-size:.82rem;padding:3px 9px}
@@ -137,8 +142,8 @@
   .pickupToggle {grid-column:3;grid-row:1;justify-content:flex-end;padding-right:6px}
   .pickupCount span {display:inline}
   .pickups th:first-child {width:27%;padding-left:5px}
-  .pickups :is(th,td):last-child {display:none}
-  .pickups th small {display:block;color:#365439;font-weight:750}
+  .pickups :is(th,td):last-child {width:40px}
+  .pickups td small {font-size:.67rem}
   .pickups :is(th,td) {font-size:.72rem}
   .pickups thead th {font-size:.63rem}
   .head {display:block}
