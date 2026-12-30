@@ -13,7 +13,7 @@ function run(bus,driver,state={}) {
 }
 function load(file,imports,globals={}) {
  const exports={};
- const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{fileName:file,compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
  vm.runInNewContext(code,{exports,require:name=>imports[name]||{},Date,Map,Set,URL,Intl,structuredClone,...globals});
  return exports;
 }
@@ -84,4 +84,33 @@ test('reading the whole vehicle chain internally never authorizes writing anothe
  const first=run('bus-D-1',drivers[0]);
  const response=await post([first],drivers[1],first.bus,'start');
  assert.equal(response.status,403);
+});
+
+test('driver display uses Oudjaarsdag vehicle names even for saved assignments, keeping route IDs and other dates intact',async()=>{
+ const model=await import('../app/bezorgers/ritmodel.mjs');
+ const runs=['A-1','A-2','B-1','C-1','D-1'].map(id=>({
+  ...run('bus-'+id,drivers[0]),title:'Ronde '+id[2]+' · Bus '+id[0],
+ }));
+ runs[0].events=[{id:'one',at:now,kind:'assign',message:'Bus A (ronde 1 en 2) toegewezen aan Sam.'}];
+ const ui={react:require('react'),'react/jsx-runtime':require('react/jsx-runtime'),'./ritten.module.css':{default:{}}};
+ const view=load('app/bezorgers/Ritten.tsx',{
+  ...ui,'./useRitten':{useRitten:()=>({runs,data:{},pending:[]})},'../StrikUI':{strikIcons:{kratten:'/kratten.svg'}},
+  './RitMeter':load('app/bezorgers/RitMeter.tsx',ui),
+  './rondes':load('app/bezorgers/rondes.ts',{'./ritmodel.mjs':model}),'./ritmodel.mjs':model,
+  '../bakkerij/logistiek/shopRoutes':load('app/bakkerij/logistiek/shopRoutes.ts',{}),
+  '../bakkerij/logistiek/roadRouting':load('app/bakkerij/logistiek/roadRouting.ts',{}),
+ }).default;
+ const render=date=>require('react-dom/server').renderToStaticMarkup(ui.react.createElement(view,{day:date,name:'Sam',actor:drivers[0]}));
+ const html=render(day);
+ assert.match(html,/Ronde 1 · Elektrische bus/);
+ assert.match(html,/Elektrische bus · ronde 1 en 2/);
+ assert.match(html,/Elektrische bus \(ronde 1 en 2\) toegewezen aan Sam/);
+ assert.doesNotMatch(html,/Bus [A-D]\b/);
+ for(const [letter,label] of [['B','Oscar bus'],['C','Caddy'],['D','Oude Strik bus']]){
+  assert.ok(html.includes('value="bus-'+letter+'-1">Ronde 1 · '+label));
+ }
+ const other=render('2026-12-30');
+ assert.match(other,/Bus A · ronde 1 en 2/);
+ assert.match(other,/Ronde 1 · Bus B/);
+ assert.match(other,/Bus A \(ronde 1 en 2\) toegewezen aan Sam/);
 });

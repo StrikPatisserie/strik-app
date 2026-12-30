@@ -93,7 +93,7 @@ test('screen print buttons stay disabled until the latest order data has loaded'
   assert.equal(festive.match(/<option[^>]*disabled=""[^>]*>Lent<\/option>/g)?.length, 1);
   assert.match(festive, /Oliebollen · Lent/);
 });
-test('Oudjaarsdag shows four named vehicles with separate departure controls and prints the D vehicle',()=>{
+test('Oudjaarsdag uses real vehicle names on every departure control, preview and printout',()=>{
  const React=require('react');
  const {renderToStaticMarkup}=require('react-dom/server');
  const {Panel}=load(dashboard,{react:React,'react/jsx-runtime':require('react/jsx-runtime')},{},'exports.Panel=RoutesPanel;');
@@ -107,13 +107,30 @@ test('Oudjaarsdag shows four named vehicles with separate departure controls and
   routeCanSave:false,routeSaveMessage:'',routeSaveState:'idle',routesEdited:false,routeRounds:routes,
   selectedPlan:{date},routePrintBlockedReason:'',
  }));
- for(const vehicle of ['A','B','C','D'])assert.match(html,new RegExp(`aria-label="Vertrektijd Bus ${vehicle}"`));
- assert.match(html,/Elektrische Strik bus/);assert.match(html,/Oscar bakwagen · voorlopig ±100 kratten/);assert.match(html,/Caddy/);assert.match(html,/Oude Strik bus/);
- assert.match(html,/aria-label="Vertrektijd Bus D" value="05:30"/);
- const d={...routes.find(route=>route.vehicle==='Bus D'),stops:[stop('Winkel Heyendaalseweg','manual:hey')]};
- const print=render({plan:{date},routeGroup:{vehicle:'Bus D',routes:[d]}});
- assert.match(print,/class="bus-letter">D</);
- assert.match(print,/Oude Strik bus/);assert.match(print,/05:30/);assert.match(print,/Winkel Heyendaalseweg/);
+ assert.doesNotMatch(html,/\bBus [A-D]\b/);
+ for(const [index,name] of ['Elektrische bus','Oscar bus','Caddy','Oude Strik bus'].entries()){
+  const route={...routes[index],stops:[stop('Winkel Heyendaalseweg','manual:hey')]};
+  assert.equal(route.vehicle,'Bus '+String.fromCharCode(65+index));
+  assert(html.includes(`aria-label="Vertrektijd ${name}"`));
+  assert(html.includes(`aria-label="Bekijk ${name} als bezorger"`));
+  const print=render({plan:{date},routeGroup:{vehicle:route.vehicle,routes:[route]}});
+  assert.doesNotMatch(print,/class="bus-letter"|\bBus [A-D]\b/);
+  assert(print.includes(`<h1>${name} · `));
+  assert.match(print,/Winkel Heyendaalseweg/);
+ }
+ assert.match(html,/Oscar bus · voorlopig ±100 kratten/);
+ assert.match(html,/aria-label="Vertrektijd Oude Strik bus" value="05:30"/);
+ assert.match(render(routeInput()),/<h1>Bus A · Stadroute<\/h1>/);
+});
+test('shop receipts follow the assigned vehicle on Oudjaarsdag, even outside the regular city route',()=>{
+ const {assigned}=load(dashboard,{
+  './specialSchoolDelivery':{isSpecialSchoolSourceReceipt:()=>false},
+  './specialProCollegeDelivery':{isSpecialProCollegeSourceReceipt:()=>false},
+ }, {},'exports.assigned=receiptBusForRoutes;');
+ const receipt={id:'123',customer:'Winkel Heyendaalseweg',tags:[]};
+ const routes=[{vehicle:'Bus D',stops:[{sourceId:'shop:heyendaalseweg'}]}];
+ assert.equal(assigned(receipt,routes,'2026-12-31'),'D');
+ assert.equal(assigned(receipt,routes,'2026-12-30'),'B');
 });
 test('all ten screen stops, including the four business addresses, appear on the route print', () => {
   const input = routeInput();

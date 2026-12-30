@@ -4,7 +4,7 @@ import {useEffect,useRef,useState} from 'react';
 import {strikIcons} from '../StrikUI';
 import {oliebollenLoadFromDetail} from '../bakkerij/logistiek/roadRouting';
 import {OliebollenNote} from '../bakkerij/logistiek/SupplyNotice';
-import {isOliebollenShopStop} from '../bakkerij/logistiek/shopRoutes';
+import {isOliebollenShopStop,newYearVehicleName} from '../bakkerij/logistiek/shopRoutes';
 import {assignedDriverName,assignmentGroups,previousRound,scheduledRound,waitingForPreviousRound} from './rondes';
 import {dateOf,depotReturn,duration,runStatus,schedule,shops,stopInfo,timeOf} from './ritmodel.mjs';
 import type {Action,Counts,Stop} from './types';
@@ -23,6 +23,9 @@ export default function Ritten({day,planner,actor,name,previewRound}:Props){
  const [confirmed,setConfirmed]=useState(''),[feedback,setFeedback]=useState('');
  const popup=useRef<HTMLDialogElement>(null);
  const groups=assignmentGroups(runs);
+ // Saved and offline runs keep the vehicle key in the title and assignment log.
+ const routeTitle=(title:string)=>title.replace(/\bBus [A-D]$/,vehicle=>newYearVehicleName(day,vehicle));
+ const pairedVehicle=newYearVehicleName(day,'Bus A');
  const selected=runs.find(r=>r.bus===chosen);
  const group=groups.find(items=>selected && items.includes(selected))||(preview?undefined:groups[0])||[];
  const active=selected || group.find(r=>!r.state.returnedAt && r.state.stops.length)||group.findLast(r=>r.state.returnedAt) || group[0];
@@ -74,14 +77,14 @@ export default function Ritten({day,planner,actor,name,previewRound}:Props){
   {data&&!run&&<section className={styles.card}><h2>{preview?'Nog geen opgeslagen rit':'Nog geen rit toegewezen'}</h2><p>{preview?'Sla deze ronde eerst op in Dagstart.':'Je rit verschijnt hier zodra Logistiek die aan je koppelt.'}</p></section>}
   {run&&<>
   {groups.length>1&&<label>Kies rit<select value={group[0].bus} onChange={e=>selectRound(e.target.value)}>
-    {groups.map(items=><option key={items[0].bus} value={items[0].bus}>{items.length===2?'Bus A · ronde 1 en 2':items[0].title}</option>)}
+    {groups.map(items=><option key={items[0].bus} value={items[0].bus}>{items.length===2?pairedVehicle+' · ronde 1 en 2':routeTitle(items[0].title)}</option>)}
   </select></label>}
-  {group.length===2&&<div role="group" aria-label="Rondes van Bus A" className={styles.rounds}>
+  {group.length===2&&<div role="group" aria-label={'Rondes van '+pairedVehicle} className={styles.rounds}>
     {group.map((r,i)=><button type="button" key={r.bus} aria-pressed={r.bus===run.bus} onClick={()=>selectRound(r.bus)}>
       <strong>Ronde {i+1}</strong><small>{r.state.returnedAt?'Terug in Malden':r.state.stops.length?r.state.stops.length+(r.state.stops.length===1?' stop':' stops'):'Nog geen stops'}</small>
     </button>)}
   </div>}
-  <RitMeter title={run.title} done={run.state.stops.length-open.length} total={run.state.stops.length} status={first?.arr?'Op locatie':runStatus(run)}/>
+  <RitMeter title={routeTitle(run.title)} done={run.state.stops.length-open.length} total={run.state.stops.length} status={first?.arr?'Op locatie':runStatus(run)}/>
   {run.roundNote&&<p className={styles.note}><strong>Opmerking voor deze ronde</strong><br/>{run.roundNote}</p>}
   {run.state.returnedAt?<section className={styles.card}><p className={styles.kicker}>Ronde afgerond</p><h2>Terug in Malden</h2><p>{shops.basis.address} · {timeOf(run.state.returnedAt)}</p>
     {group[0]?.bus===run.bus && group[1]&&<button onClick={()=>selectRound(group[1].bus)}>Bekijk ronde 2</button>}
@@ -116,7 +119,7 @@ export default function Ritten({day,planner,actor,name,previewRound}:Props){
   <article className={styles.depot}><strong>Terugkomst · Bakkerij Malden</strong><p>{shops.basis.address}</p>
     <p>{run.state.returnedAt?'Terug om '+timeOf(run.state.returnedAt):run.state.stops.length?'Verwacht '+timeOf(depotReturn(run,data?.stats||{},now).eta):'Tijd volgt na het inplannen van stops.'}</p>
   </article></details>
-  <details className={styles.card}><summary>Ritlogboek</summary>{run.events.length?[...run.events].reverse().map(e=><p key={e.id}>{timeOf(e.at)} · {e.message} <small>{e.name}</small></p>):<p>Nog geen handelingen.</p>}</details>
+  <details className={styles.card}><summary>Ritlogboek</summary>{run.events.length?[...run.events].reverse().map(e=><p key={e.id}>{timeOf(e.at)} · {e.kind==='assign'?e.message.replace(/^Bus A\b/,pairedVehicle):e.message} <small>{e.name}</small></p>):<p>Nog geen handelingen.</p>}</details>
   </>}
   <dialog ref={popup} className={styles.dialog} onCancel={e=>{e.preventDefault();acknowledge();}} aria-labelledby="stop-title"><p className={styles.kicker}>Bericht van de planning</p><h2 id="stop-title">{info?.name}</h2><p>{first?.note}</p><button className={styles.primary} onClick={acknowledge}>Begrepen</button></dialog>
   {crateStop&&<CrateDialog preview={preview} key={crateStop.id} stop={crateStop} close={()=>setCrate('')} save={saveCrates}/>}

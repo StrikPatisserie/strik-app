@@ -11,7 +11,7 @@ import {isMaartenskliniekCustomer,maartenskliniekLocation,oliebollenLoadFromDeta
 import { useRoadRouteTimes } from "./useRoadRouteTimes";
 const AddRouteStopDialog=dynamic(()=>import("./AddRouteStopDialog"));
 import { createRouteSaveQueue } from "./routeSaveQueue";
-import { isOliebollenShopDay, isOliebollenShopStop, newYearVehicleLabel, oliebollenRouteC, oliebollenShopStop, routeCExclusions, routeLoadLineForStops, shopRouteMeta, withNewYearExtraVehicle, withOliebollenRouteC, withOliebollenShopStops, type ShopKey } from "./shopRoutes";
+import { isOliebollenShopDay, isOliebollenShopStop, newYearVehicleLabel, newYearVehicleName, oliebollenRouteC, oliebollenShopStop, routeCExclusions, routeLoadLineForStops, shopRouteMeta, withNewYearExtraVehicle, withOliebollenRouteC, withOliebollenShopStops, type ShopKey } from "./shopRoutes";
 import { buildRouteHistoryModel, deliveryWindow, routeStopDeliveryTime, isPackagingOnlyRound, type RouteHistoryModel } from "./routeHistory";
 import { sinterklaasAcquisitionEndDate } from "./sinterklaasAcquisitionCampaign";
 import { StrikPageHeader, StrikShell, strikIcons } from "../../StrikUI";
@@ -1414,7 +1414,8 @@ function receiptLocationBadge(receipt: ReceiptSummary) {
 
 function receiptBusForRoutes(
   receipt: ReceiptSummary,
-  routeRounds: RouteRound[]
+  routeRounds: RouteRound[],
+  date: string
 ): PlannedBusId | "" {
   if (
     isSpecialSchoolSourceReceipt(receipt) ||
@@ -1436,6 +1437,13 @@ function receiptBusForRoutes(
   if (assignedBus) return assignedBus;
 
   const shopKey = shopKeyForReceipt(receipt);
+  if (date === "2026-12-31") {
+    // On the four-vehicle day the usual shop-to-bus defaults do not apply.
+    const shopRoute = shopKey && routeRounds.find(route =>
+      route.stops.some(stop => stop.sourceId === `shop:${shopKey}`)
+    );
+    return shopRoute ? plannedBusId(shopRoute.vehicle) : "";
+  }
   if (shopKey) return busForShopKey(shopKey);
 
   return busIdFromVehicleName(receipt.route || "") || preferredBusForReceipt(receipt);
@@ -4964,6 +4972,10 @@ function createBusRoutePrintHtml(input: {
   const generatedAt = new Intl.DateTimeFormat("nl-NL", {
     timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit",
   }).format(new Date());
+  const letter = plannedBusId(input.routeGroup.vehicle) ||
+    (input.routeGroup.vehicle === specialSchoolDeliveryVehicle ? "S" : "•");
+  const letterBadge = newYearVehicleLabel(input.plan.date, input.routeGroup.vehicle)
+    ? "" : `<span class="bus-letter">${escapeHtml(letter)}</span>`;
   const title = `${routeGroupDisplayTitle(input.routeGroup.vehicle, input.plan.date)} · ${formatDateLabel(
     input.plan.date
   )}`;
@@ -5063,12 +5075,7 @@ function createBusRoutePrintHtml(input: {
         <section class="route-page" data-route-count="${pageRoutes.length}">
           <header class="sheet-header">
             <div class="bus-heading">
-              <span class="bus-letter">${escapeHtml(
-                plannedBusId(input.routeGroup.vehicle) ||
-                  (input.routeGroup.vehicle === specialSchoolDeliveryVehicle
-                    ? "S"
-                    : "•")
-              )}</span>
+              ${letterBadge}
               <div>
                 <h1>${escapeHtml(routeGroupDisplayTitle(input.routeGroup.vehicle, input.plan.date))}</h1>
                 <p>${escapeHtml(formatDateLabel(input.plan.date))} · ${stopCount} stops totaal</p>
@@ -9272,7 +9279,15 @@ function reconcileRouteDraftRounds(
         if (!stop) return null;
 
         usedSourceKeys.add(sourceKey);
-        return {...stop,location:draftStop.learningTarget===stop.learningTarget?draftStop.location:undefined,serviceMinutes:draftStop.serviceMinutes};
+        // Shop loads belong to this particular trip. Refresh the shop's receipt
+        // counts, but keep the planned crates on the route and its printout.
+        // Business delivery quantities always come from the latest receipt.
+        const sameAddress = draftStop.learningTarget === stop.learningTarget;
+        const savedLoad = sameAddress && routeDraft.date === "2026-12-31" &&
+          sourceKey.startsWith("shop:") && !sourceKey.endsWith(":emballage") &&
+          !oliebollenLoadFromDetail(stop.detail) && oliebollenLoadFromDetail(draftStop.detail);
+        return {...stop,detail:savedLoad ? stop.detail + " · " + savedLoad : stop.detail,
+          location:sameAddress ? draftStop.location : undefined,serviceMinutes:draftStop.serviceMinutes};
       })
       .filter((stop): stop is RouteStop => Boolean(stop));
 
@@ -9780,6 +9795,7 @@ function buildReceiptSummaries(
 }
 
 function learningSignalsFor(
+  date: string,
   feedback: string,
   pressureOverride: LogisticsLoadPressure | "",
   operations?: LogisticsDayOperations
@@ -9795,8 +9811,8 @@ function learningSignalsFor(
   if (operations?.teamMembers?.length) {
     signals.push(`${operations.teamMembers.length} mensen logistiek`);
   }
-  if (operations?.busDepartures?.A) signals.push(`bus A weg ${operations.busDepartures.A}`);
-  if (operations?.busDepartures?.B) signals.push(`bus B weg ${operations.busDepartures.B}`);
+  if (operations?.busDepartures?.A) signals.push(`${newYearVehicleName(date, "Bus A")} weg ${operations.busDepartures.A}`);
+  if (operations?.busDepartures?.B) signals.push(`${newYearVehicleName(date, "Bus B")} weg ${operations.busDepartures.B}`);
   if (text.includes("rustig")) signals.push("rustig label bewaren");
   if (text.includes("druk")) signals.push("drukte hoger wegen");
   if (text.includes("grote") || text.includes("200")) signals.push("grote order = laadtijd");
@@ -10121,11 +10137,12 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
   const learningSignals = useMemo(
     () =>
       learningSignalsFor(
+        selectedPlan.date,
         feedback,
         pressureOverride,
         operationsDraftToPayload(operationsDraft)
       ),
-    [feedback, operationsDraft, pressureOverride]
+    [feedback, operationsDraft, pressureOverride, selectedPlan.date]
   );
   const todayBatch = dateState.selectedDate === dateState.today
     ? activeImportedBatch
@@ -10550,7 +10567,7 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
     setRouteHasUnsavedChanges(true);
     setRouteSaveState("idle");
     setRouteSaveMessage(
-      `vertrektijd Bus ${bus} ingesteld op ${departure}`
+      `vertrektijd ${newYearVehicleName(selectedPlan.date, "Bus " + bus)} ingesteld op ${departure}`
     );
     void saveRouteDraft(nextRoutes, false);
   }
@@ -12972,18 +12989,19 @@ function RoutesPanel({
       <div className={styles.routeToolbar}>
         <h2>Routeplanning</h2>
         <div className={styles.departures} role="group" aria-label="Vertrektijdsuggesties">
-          {plannedBuses.map(bus => (
-            <label key={bus} className={styles.departure} title={`Vertrektijdsuggestie Bus ${bus} aanpassen`}>
+          {plannedBuses.map(bus => {
+            const name = newYearVehicleName(selectedPlan.date, `Bus ${bus}`);
+            return <label key={bus} className={styles.departure} title={`Vertrektijdsuggestie ${name} aanpassen`}>
               <ClockIcon />
-              <span>Bus {bus}</span>
+              <span>{name}</span>
               <input
                 type="time"
-                aria-label={`Vertrektijd Bus ${bus}`}
+                aria-label={`Vertrektijd ${name}`}
                 value={plannedBusDepartures[bus]}
                 onChange={event => onPlannedDepartureChange(bus, event.target.value)}
               />
-            </label>
-          ))}
+            </label>;
+          })}
           <details className={styles.roadInfo}>
             <summary aria-label="Over de rijtijden" title="Over de rijtijden">i</summary>
             <div>
@@ -13083,6 +13101,7 @@ function RoutesPanel({
           const deliveryRoundCount = group.routes.filter(route => route.stops.length > 0 && !isPackagingOnlyRound(route)).length;
           const packagingRoundCount = group.routes.filter(isPackagingOnlyRound).length;
           const busId = plannedBusId(group.vehicle);
+          const vehicleName = newYearVehicleName(selectedPlan.date, group.vehicle);
           const departureOverride = busId ? plannedBusDepartures[busId] : "";
           const routeTimings = routeTimingsByVehicle.get(group.vehicle)!;
 
@@ -13095,18 +13114,18 @@ function RoutesPanel({
               <header className={styles.busHeader}>
                 <a className={styles.busWheel}
                   href={`/bezorgers?dag=${selectedPlan.date}&voorbeeld=${encodeURIComponent(group.routes[0].id)}`}
-                  aria-label={`Bekijk ${group.vehicle} als bezorger`} title="Bekijk als bezorger" />
+                  aria-label={`Bekijk ${vehicleName} als bezorger`} title="Bekijk als bezorger" />
                 <div className="min-w-0">
                   <h3 className={styles.busTitle}>{routeGroupDisplayTitle(group.vehicle, selectedPlan.date)}</h3>
                   <p className={styles.busRounds}>
                     {deliveryRoundCount} bezorgronde{deliveryRoundCount === 1 ? "" : "s"}
                     {packagingRoundCount > 0 ? " + emballage" : ""}
                   </p>
-                  <BusDriverPicker vehicle={group.vehicle} routes={group.routes} disabled={Boolean(routePrintBlockedReason)} />
+                  <BusDriverPicker vehicle={vehicleName} routes={group.routes} disabled={Boolean(routePrintBlockedReason)} />
                 </div>
                 <RoutePrintButton
                   disabled={Boolean(routePrintBlockedReason) || printableRouteCount === 0}
-                  label={`Route printen voor ${group.vehicle}`}
+                  label={`Route printen voor ${vehicleName}`}
                   onClick={() =>
                     openBusRouteSheet(
                       selectedPlan,
@@ -13185,7 +13204,7 @@ function RoutesPanel({
                     </div>
                     {route.stops.length > 0 && <div className="mt-1">
                       <button type="button" className={styles.noteToggle}
-                        aria-expanded={noteRound === route.id} aria-label={`Opmerking voor bezorger · ${group.vehicle} · ${route.title}`}
+                        aria-expanded={noteRound === route.id} aria-label={`Opmerking voor bezorger · ${vehicleName} · ${route.title}`}
                         onClick={() => setNoteRound(noteRound === route.id ? "" : route.id)}>
                         Opmerking voor bezorger
                       </button>
@@ -13352,7 +13371,7 @@ function RoutesPanel({
                     </button>
                     {isOliebollenShopDay(selectedPlan.date) && (
                       <select
-                        aria-label={`Extra oliebollenstop in ${group.vehicle} · ${route.title}`}
+                        aria-label={`Extra oliebollenstop in ${vehicleName} · ${route.title}`}
                         className={styles.olieAdd}
                         value=""
                         disabled={Boolean(routePrintBlockedReason)}
@@ -13372,7 +13391,7 @@ function RoutesPanel({
                     <button
                       type="button"
                       className={styles.addRound}
-                      aria-label={`Ronde toevoegen na ${route.title} · ${group.vehicle}`}
+                      aria-label={`Ronde toevoegen na ${route.title} · ${vehicleName}`}
                       title={`Ronde toevoegen na ${route.title}`}
                       disabled={Boolean(routePrintBlockedReason)}
                       onClick={() => onRouteAdd(route.id)}
@@ -13521,7 +13540,8 @@ function OrdersPanel({
               <ReceiptRow
                 key={receipt.id}
                 active={receipt.id === activeReceiptId}
-                bus={receiptBusForRoutes(receipt, routeRounds)}
+                bus={receiptBusForRoutes(receipt, routeRounds, selectedPlan.date)}
+                date={selectedPlan.date}
                 imageCount={imageMatchesForReceipt(receipt, webshopImages).length}
                 onSelect={() => setSelectedReceiptId(receipt.id)}
                 receipt={receipt}
@@ -13624,12 +13644,14 @@ function OrdersPanel({
 function ReceiptRow({
   active,
   bus,
+  date,
   imageCount,
   onSelect,
   receipt,
 }: Readonly<{
   active: boolean;
   bus: PlannedBusId | "";
+  date: string;
   imageCount: number;
   onSelect: () => void;
   receipt: ReceiptSummary;
@@ -13637,6 +13659,8 @@ function ReceiptRow({
   const time = receiptListTimeLabel(receipt);
   const tone = receiptToneFor(receipt);
   const locationBadge = receiptLocationBadge(receipt);
+  const busName = newYearVehicleName(date, `Bus ${bus}`);
+  const showName = busName !== `Bus ${bus}`;
 
   return (
     <button
@@ -13683,9 +13707,9 @@ function ReceiptRow({
           </span>
           {bus && (
             <span
-              aria-label={`Bus ${bus}`}
-              title={`Bus ${bus}`}
-              className={`flex h-6 w-6 items-center justify-center rounded-full border text-[0.62rem] font-black leading-none ${
+              aria-label={busName}
+              title={busName}
+              className={`flex h-6 ${showName ? "px-1.5" : "w-6"} items-center justify-center rounded-full border text-[0.62rem] font-black leading-none ${
                 bus === "C"
                   ? "border-[#a27a8e] bg-white text-[#1a1815]"
                   : bus === "A"
@@ -13693,7 +13717,7 @@ function ReceiptRow({
                   : "border-[#ead178] bg-[#fff0b8] text-[#6f5212]"
               }`}
             >
-              {bus}
+              {showName ? busName : bus}
             </span>
           )}
         </div>
@@ -14673,7 +14697,7 @@ function LearningPanel({
                   key={bus}
                   className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-2 text-xs font-black tracking-normal text-[#6b645b]"
                 >
-                  Bus {bus}
+                  {newYearVehicleName(selectedPlan.date, `Bus ${bus}`)}
                   <input
                     type="time"
                     value={operationsDraft.busDepartures[bus]}
@@ -14782,7 +14806,7 @@ function LearningPanel({
           <textarea
             value={feedback}
             onChange={(event) => onFeedbackChange(event.target.value)}
-            placeholder="Bijv. bus B moest later weg door ijsvolume..."
+            placeholder={selectedPlan.date === "2026-12-31" ? "Bijv. de Oscar bus vertrok later door de extra lading..." : "Bijv. bus B moest later weg door ijsvolume..."}
             className="mt-3 min-h-24 w-full resize-y border border-[#e8e4de] bg-[#faf8f5] p-3 text-sm font-bold leading-snug tracking-normal text-[#1a1815] outline-none focus:border-[#ef5737]"
           />
           {message && (
@@ -14823,7 +14847,7 @@ function LearningPanel({
                     {stop.label}
                   </p>
                   <p className="truncate text-[0.68rem] font-bold tracking-normal text-[#6b645b]">
-                    {stop.preferredVehicle || "bus check"} · {stop.samples}x
+                    {newYearVehicleName(selectedPlan.date, stop.preferredVehicle || "bus check")} · {stop.samples}x
                   </p>
                 </div>
               ))

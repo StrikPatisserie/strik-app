@@ -72,15 +72,21 @@ export function isGennepRouteDay(date: string) {
   return /^2026-12-(29|30|31)$/.test(date);
 }
 
+// Keep route identifiers stable when displaying the vehicles hired for this day.
+const newYearVehicles = new Map([
+  ["Bus A", { name: "Elektrische bus", capacity: "75 kratten" }],
+  ["Bus B", { name: "Oscar bus", capacity: "voorlopig ±100 kratten" }],
+  ["Bus C", { name: "Caddy", capacity: "24 kratten" }],
+  ["Bus D", { name: "Oude Strik bus", capacity: "48 brood + 8 gebak" }],
+]);
+
+export function newYearVehicleName(date: string, vehicle: string) {
+  return date === "2026-12-31" ? newYearVehicles.get(vehicle)?.name ?? vehicle : vehicle;
+}
+
 export function newYearVehicleLabel(date: string, vehicle: string) {
-  if (date !== "2026-12-31") return "";
-  const labels: Record<string, string> = {
-    "Bus A": "Bus A · Elektrische Strik bus · 75 kratten",
-    "Bus B": "Bus B · Oscar bakwagen · voorlopig ±100 kratten",
-    "Bus C": "Bus C · Caddy · 24 kratten",
-    "Bus D": "Bus D · Oude Strik bus · 48 brood + 8 gebak",
-  };
-  return labels[vehicle] || "";
+  const info = date === "2026-12-31" && newYearVehicles.get(vehicle);
+  return info ? `${info.name} · ${info.capacity}` : "";
 }
 
 // The extra vehicle is reserved for this day. Existing drafts and stop positions

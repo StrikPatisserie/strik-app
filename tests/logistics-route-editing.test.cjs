@@ -31,6 +31,20 @@ const round=(id,stops)=>({id,title:'Ronde 1',vehicle:'Bus B',departure:'08:05',s
 const arend={id:'arend',sourceId:'receipt:arend',learningKind:'receipt',label:'Gasterij de Arend',detail:'Gendt',badges:[]};
 const lent=dashboard.packaging('lent');
 const automatic=[round('bus-B-1',[arend,lent])];
+test('New Year shop loads survive new receipt counts, without freezing B2B quantities',()=>{
+ const date='2026-12-31', load='Oliebollen · 24 kratten · 14 met · 7 zonder · 3 beignets';
+ const shop={...shopRoutes.oliebollenShopStop('lent'),detail:'Lent · 3 afhaal'};
+ const source=[round('bus-B-1',[shop,arend])];
+ const draft={date,routes:[round('bus-B-1',[{...shop,detail:'Lent · 2 afhaal · '+load},{...arend,detail:'Gendt · '+load}])],excludedSourceIds:[]};
+ for(let i=0;i<2;i++){
+   draft.routes=dashboard.serialize(dashboard.reconcile(draft,source,profile));
+   const [pickup,delivery]=draft.routes[0].stops;
+   assert.equal(pickup.detail,'Lent · 3 afhaal · '+load);
+   assert.equal(dashboard.print(pickup).load,load);
+   assert.equal(delivery.detail,arend.detail);
+ }
+ assert.equal(dashboard.reconcile({...draft,date:'2027-01-02'},source,profile)[0].stops[0].detail,shop.detail);
+});
 test('Gasterij de Arend stays after Emballage Lent after saving and reloading',()=>{
  const moved=dashboard.move(automatic,{sourceRouteId:'bus-B-1',targetRouteId:'bus-B-1',stopId:'arend',targetStopId: lent.id,position:'after'},profile);
  const draft={date:'2026-11-04',routes:dashboard.serialize(moved),excludedSourceIds:[]};
