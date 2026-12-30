@@ -2,9 +2,9 @@ import 'server-only';
 
 import { readOperational } from '../../productie/operationalStore.server';
 import { readConfig, readStoreSnapshot } from '../server';
-import { emptyTripBook, tripBookKey, tripDemand, type PickupLabels } from './shopTrips';
+import { emptyTripBook, pickupLabelId, tripBookKey, tripDemand, type PickupLabels } from './shopTrips';
 import { pickupDates, ShopError, validYear } from '../model';
-import { bookKey, emptyBook } from './rounds';
+import { bookKey, emptyBook, PRODUCTS } from './rounds';
 import { packingOrders } from '../logistics.server';
 import { createHash } from 'node:crypto';
 
@@ -13,8 +13,14 @@ export function pickupLabelsKey(year:number, date:string, userId:string) {
   return 'oliebollen:besteld-labels:'+date+':'+userId;
 }
 
-export function readPickupLabels(year:number, date:string, userId:string) {
-  return readOperational<PickupLabels>(pickupLabelsKey(year,date,userId),{revision:0,checked:[]});
+export async function readPickupLabels(year:number, date:string, userId:string):Promise<PickupLabels> {
+  const {revision,checked}=await readOperational<PickupLabels>(pickupLabelsKey(year,date,userId),{revision:0,checked:[]});
+  // An old check covered the entire slot. Expand on read so each kind can be unticked individually.
+  const ids=checked.flatMap(key=>{
+    const [shop,slot,product]=key.split(':');
+    return product ? [key] : PRODUCTS.map(p=>pickupLabelId(shop,slot,p.id));
+  });
+  return {revision,checked:[...new Set(ids)]};
 }
 
 export async function readTripDashboard(year:number, date:string) {

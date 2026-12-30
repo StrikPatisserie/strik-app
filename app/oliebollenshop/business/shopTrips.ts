@@ -1,6 +1,7 @@
 import { beignetStock, fillToHalfCrate, pickupDates, piecesPerCrate, SHOPS, ShopError, slotsForDate, shopPlanForDate, wholeShopCrates, type Product, type StoreState } from '../model';
 import { PICKUP_STARTS } from '../reminders';
 import { openPickupWindows } from '../pickupWindows';
+import type { Amounts } from './rounds';
 
 type Counts = Record<string, number>;
 type ShopPlan = { shop: string; product: string; later: Counts };
@@ -13,7 +14,7 @@ export type TripBook = { revision: number; plans: ShopPlan[]; handoffs: Handoff[
   packedBons?: Record<string,{signature:string; by:string; at:string}> };
 // Personal checklist, independent of the shared shop quantities and deliveries.
 export type PickupLabels = { revision: number; checked: string[] };
-export const pickupLabelId = (shop:string, slot:string) => shop+':'+slot;
+export const pickupLabelId = (shop:string, slot:string, product:keyof Amounts) => shop+':'+slot+':'+product;
 // Neither kind of day registration creates or changes a pickup window.
 export const EXTRA_RUN = 'extra';
 export const DAY_RUN = 'day';

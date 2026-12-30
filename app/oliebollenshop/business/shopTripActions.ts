@@ -5,15 +5,17 @@ import { ProductionStoreError } from '../../productie/documents.server';
 import { saveOperational } from '../../productie/operationalStore.server';
 import { ShopError, SLOTS, validStore } from '../model';
 import { canOpenBusinessDesk } from './access.server';
+import { PRODUCTS, type Amounts } from './rounds';
 import { applyTripChange, pickupLabelId, tripBookKey, type TripChange } from './shopTrips';
 import { pickupLabelsKey, readPickupLabels, readShopTrips, readTripDashboard } from './shopTrips.server';
 
-export async function savePickupLabel(year:number, date:string, shop:string, slot:string, checked:boolean) {
+export async function savePickupLabel(year:number, date:string, shop:string, slot:string, product:keyof Amounts, checked:boolean) {
   const profile=await getCurrentProfile();
   if (!profile || !(await canOpenBusinessDesk(profile))) return {error:'Je hebt geen toegang tot Ritten.'};
   try {
     if (typeof checked!=='boolean' || !SLOTS.some(s=>s.id===slot)) throw new ShopError('Kies een geldig afhaaltijdvak.');
-    const id=pickupLabelId(validStore(shop),slot);
+    if (!PRODUCTS.some(p=>p.id===product)) throw new ShopError('Kies een geldige soort.');
+    const id=pickupLabelId(validStore(shop),slot,product);
     const key=pickupLabelsKey(year,date,profile.id);
     // Merge a simultaneous tick from another device without overwriting other slots.
     for (let attempt=0;attempt<2;attempt++) {

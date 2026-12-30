@@ -14,28 +14,31 @@ export default function ShopPickups({shop,shopId,year,date,windows,initial}:{
   const [error,setError]=useState('');
   if (!windows.length) return null;
   const labels=saved && initial && saved.revision>initial.revision ? saved : initial;
-  const checked=(slot:string)=>pending[slot] ?? !!labels?.checked.includes(pickupLabelId(shopId,slot));
-  const complete=windows.every(w=>checked(w.id));
-  async function toggle(slot:string,label:string,value:boolean) {
+  const checked=(id:string)=>pending[id] ?? !!labels?.checked.includes(id);
+  const required=windows.flatMap(w=>COLUMNS.filter(p=>w.amounts[p.id]>0).map(p=>pickupLabelId(shopId,w.id,p.id)));
+  const complete=required.length>0 && required.every(checked);
+  async function toggle(slot:string,label:string,product:typeof COLUMNS[number],value:boolean) {
+    const id=pickupLabelId(shopId,slot,product.id);
+    const context=label+' · '+product.title+' · ';
     setError('');
-    setPending(prev=>({...prev,[slot]:value}));
+    setPending(prev=>({...prev,[id]:value}));
     try {
-      const result=await savePickupLabel(year,date,shopId,slot,value);
+      const result=await savePickupLabel(year,date,shopId,slot,product.id,value);
       if (result.labels) {
         const next=result.labels;
         setSaved(prev=>prev && prev.revision>next.revision ? prev : next);
-      } else setError(label+' · '+result.error);
+      } else setError(context+result.error);
     } catch {
-      setError(label+' · Opslaan van het vinkje niet bevestigd. Controleer het opnieuw.');
+      setError(context+'Opslaan van het vinkje niet bevestigd. Controleer het opnieuw.');
     } finally {
-      setPending(prev=>({...prev,[slot]:undefined}));
+      setPending(prev=>({...prev,[id]:undefined}));
     }
   }
   const totals=sumAmounts(windows.map(w=>w.amounts));
   return <details className={css.pickups}>
     <summary>
       <span className={css.pickupTitle}>
-        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
+        <svg aria-hidden="true" width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
           <circle cx="10" cy="10" r="8" fill={complete?'currentColor':'none'}/>
           {complete ? <path d="m6 10 3 3 5-6" stroke="white" strokeLinecap="round"/> : <path d="M10 5v5l3 2" strokeLinecap="round"/>}
         </svg>
@@ -51,29 +54,32 @@ export default function ShopPickups({shop,shopId,year,date,windows,initial}:{
         </svg>
       </span>
     </summary>
-    <table aria-label={'Nog af te halen bij '+shop+' per tijdvak in stuks'}>
-      <thead><tr><th scope="col">Afhalen</th>
-        {COLUMNS.map(p=><th key={p.id} scope="col">{p.title}</th>)}
-        <th scope="col">Erbij</th>
-      </tr></thead>
-      <tbody>{windows.map(({id,label,amounts})=>
-        <tr key={id} data-labelled={checked(id)}>
-          <th scope="row">{label}</th>
-          {COLUMNS.map(p=>{
-            const count=amounts[p.id];
-            return <td key={p.id}>{count ? <><b>{count}</b> st.
-              {packing(p.id,count).crates>1 && <small>{crateText(p.id,count)}</small>}
-            </> : '–'}</td>;
-          })}
-          <td><label className={css.pickupCheck}>
-            <input type="checkbox" aria-label={shop+' '+label+' · BESTELD-label erop en bij de winkelkratten gezet'}
-              checked={checked(id)} disabled={!labels || pending[id]!==undefined}
-              onChange={event=>void toggle(id,label,event.target.checked)}/>
-          </label></td>
-        </tr>
-      )}</tbody>
-    </table>
-    {!labels || error ? <small role="alert" className={css.alert}>{error || 'Je vinkjes konden niet worden geladen. Ververs Ritten.'}</small>
-      : <small>Vink aan als de kratten met BESTELD-label erbij staan. De aantallen blijven gelijk.</small>}
+    <div className={css.pickupGrid}>
+      <table aria-label={'Nog af te halen bij '+shop+' per tijdvak in stuks'}>
+        <thead><tr><th scope="col">Afhalen</th>
+          {COLUMNS.map(p=><th key={p.id} scope="col">{p.title}</th>)}
+        </tr></thead>
+        <tbody>{windows.map(({id,label,amounts})=>
+          <tr key={id}>
+            <th scope="row">{label}</th>
+            {COLUMNS.map(p=>{
+              const count=amounts[p.id];
+              if (!count) return <td key={p.id}>–</td>;
+              const key=pickupLabelId(shopId,id,p.id);
+              return <td key={p.id}><label className={css.pickupCheck}>
+                <span>
+                  <input type="checkbox" aria-label={shop+' '+label+' · '+p.title+' · '+count+' stuks met BESTELD-label erbij'}
+                    checked={checked(key)} disabled={!labels || pending[key]!==undefined}
+                    onChange={event=>void toggle(id,label,p,event.target.checked)}/>
+                  <b>{count}</b>
+                </span>
+                {packing(p.id,count).crates>1 && <small>{crateText(p.id,count)}</small>}
+              </label></td>;
+            })}
+          </tr>
+        )}</tbody>
+      </table>
+    </div>
+    {(!labels || error) && <small role="alert" className={css.alert}>{error || 'Je vinkjes konden niet worden geladen. Ververs Ritten.'}</small>}
   </details>;
 }
