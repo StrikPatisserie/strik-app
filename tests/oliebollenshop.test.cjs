@@ -1611,6 +1611,35 @@ test('a prepared AH order is editable, stays out of receipts, and opens exactly 
   assert.throws(()=>action(book,{kind:'reopen',key:second.key}),/vervolgronde/);
 });
 
+test('Ritten separates open pickups by store, date and real slot without changing day targets or preparations',()=>{
+  const t=loader('app/oliebollenshop/business/shopTrips.ts');
+  const date='2026-12-30',stores=m.SHOPS.map(s=>m.emptyStore(2026,s.id));
+  const lent=stores.find(s=>s.store==='lent');
+  const order=orderState({pickupDate:date}).orders[0];
+  lent.orders=[order,{...order,slot:'after12'},{...order,slot:'12-14'},{...order,slot:'after14'},
+    {...order,status:'collected'},{...order,status:'cancelled'},{...order,movedTo:'daalseweg'},
+    {...order,pickupDate:'2026-12-31'}];
+  lent.extraByDate={[date]:{rozijnen:95,appelbeignet:12}};
+  const book=t.emptyTripBook();
+  const read=()=>t.tripDemand(stores,config().products,date,book).shops;
+  const shops=read(),shop=shops.find(s=>s.id==='lent');
+  assert.ok(shops.every(s=>s===shop||!s.pickups.length));
+  assert.deepEqual(Array.from(shop.pickups,w=>w.label),['10:00–12:00','12:00–16:30','12:00–14:00','14:00–16:30']);
+  assert.equal(shop.pickups[0].amounts.rozijnen,6);
+  assert.equal(shop.pickups[0].amounts.appelbeignet,4);
+  assert.equal(shop.pickups[0].count,1);
+  assert.ok(!JSON.stringify(shop.pickups).includes('Jansen'));
+  const plan=t.tripDay(shop,'rozijnen',book).planned;
+  assert.equal(plan,180);
+  book.ready={lent:{rozijnen:{pieces:240,at,by:'Test'}}};
+  assert.equal(JSON.stringify(read().find(s=>s.id==='lent').pickups),JSON.stringify(shop.pickups));
+  lent.orders[0].status='collected';
+  const later=read().find(s=>s.id==='lent');
+  assert.equal(later.pickups.length,3);
+  assert.equal(t.tripDay(later,'rozijnen',book).planned,plan);
+  assert.equal(t.tripDay(later,'rozijnen',book).sent,240);
+});
+
 test('shop windows use outstanding quantities including free pieces and the actual Amsterdam pickup start',()=>{
   const {pickupWindows}=loader('app/oliebollenshop/pickupWindows.ts');
   const o=orderState().orders[0];

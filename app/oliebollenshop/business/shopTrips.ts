@@ -1,5 +1,6 @@
 import { beignetStock, fillToHalfCrate, pickupDates, piecesPerCrate, SHOPS, ShopError, slotsForDate, shopPlanForDate, wholeShopCrates, type Product, type StoreState } from '../model';
 import { PICKUP_STARTS } from '../reminders';
+import { openPickupWindows } from '../pickupWindows';
 
 type Counts = Record<string, number>;
 type ShopPlan = { shop: string; product: string; later: Counts };
@@ -76,7 +77,7 @@ export function tripDemand(states: StoreState[], products: Product[], date: stri
       }
     }
     for (const id of Object.keys(extra)) if (extra[id] > 0) productIds.add(id);
-    return { id: shop.id, name: shop.name.replace(/^Strik /, ''), extra, ordered,
+    return { id: shop.id, name: shop.name.replace(/^Strik /, ''), extra, ordered, pickups:openPickupWindows(orders),
       opening: wholeShopCrates(date) ? beignetStock(state,date) : undefined };
   });
   for (const plan of book.plans) {

@@ -15,11 +15,12 @@ import { sameAmounts, type BonOrder } from './bon';
 import { isGennep, planned, plannedSupplies, requested, supplyLabels, NO_SUPPLIES, ZERO, type Amounts, type Book, type Change, type Round } from './rounds';
 import { CrateStep, CountCells, Packages, RoundDialog, type Load } from './RunControls';
 import { PrintButton } from './RunPrint';
+import ShopPickups from './ShopPickups';
 import css from './runs.module.css';
 
 type Draft = Load & {key:string; revision:number};
 type Popup = {round:Round; revision:number; adding:boolean};
-type Row = { key:string; name:string; target:Amounts; current:Load; revision:number; round?:Round; opening?:number|null };
+type Row = { key:string; name:string; target:Amounts; current:Load; revision:number; round?:Round; opening?:number|null; pickups?:TripDemand['shops'][number]['pickups'] };
 type FixedBon = BonOrder & {signature:string};
 const byCompany=(a:Round,b:Round)=>a.company.localeCompare(b.company,'nl',{sensitivity:'base'}) || a.round-b.round;
 
@@ -50,7 +51,7 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
       target[id]=day.planned;
       amounts[id]=day.sent;
     }
-    return {key:s.id,name:s.name,target,current:{amounts,supplies:NO_SUPPLIES},revision:shops.revision,opening:s.opening};
+    return {key:s.id,name:s.name,target,current:{amounts,supplies:NO_SUPPLIES},revision:shops.revision,opening:s.opening,pickups:s.pickups};
   });
   for (const r of rounds) if (!r.receipt && isAH(r.company)) rows.push({
     key:r.key, name:r.company, target:planned(r), revision:book.revision, round:r,
@@ -150,6 +151,7 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
         {active ? <button type="button" disabled={busy} onClick={clear}>Annuleren</button> :
           r && <button type="button" disabled={locked} onClick={()=>show(r)}>Geleverd</button>}
       </div>
+      {row.pickups && <ShopPickups shop={name} windows={row.pickups}/>}
       {r && <Packages company={name} value={load.supplies} target={packages} disabled={disabled} edit={supplies=>edit(row,{...load,supplies})}/>}
     </section>;
   }
