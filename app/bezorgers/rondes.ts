@@ -1,4 +1,4 @@
-import { assignedDriverId, depotReturn, isPlanningDriverId } from './ritmodel.mjs';
+import { assignedDriverId, depotReturn, isPlanningDriverId, minute } from './ritmodel.mjs';
 import type { AssignmentOverview, Driver, Run, Stats } from './types';
 
 export function busAPair(runs:Run[]) {
@@ -73,13 +73,48 @@ export function pairedPlan(runs:Run[]):Run[] {
   return runs.flatMap(r=>r===sample?rounds:[r]);
 }
 
+function newYearVehicleRounds(runs:Run[],run:Run) {
+  if (run.day !== '2026-12-31') return null;
+  const vehicle = /^bus-([a-d])-/i.exec(run.bus)?.[1].toUpperCase();
+  return vehicle ? runs.filter(round => round.day === run.day &&
+    new RegExp('^bus-' + vehicle + '-', 'i').test(round.bus) && round.state.stops.length > 0) : null;
+}
+
 export function previousRound(runs:Run[],run:Run) {
+  // Four vehicles make multiple independent depot rounds on Oudjaarsdag.
+  // Follow the saved order, including manually inserted intermediate rounds.
+  const rounds = newYearVehicleRounds(runs,run);
+  if (rounds) return rounds[rounds.findIndex(round => round.bus === run.bus) - 1];
   const [first,second]=busAPair(runs);
   return second?.bus===run.bus && first?.state.stops.length ? first : undefined;
 }
 
-export function scheduledRound(run:Run,previous:Run|undefined,stats:Stats,now:number) {
-  if(!previous||run.state.start)return run;
-  const back=depotReturn(previous,stats,now).eta;
+export function nextRound(runs:Run[],run:Run) {
+  const rounds = newYearVehicleRounds(runs,run);
+  const index = rounds?.findIndex(round => round.bus === run.bus) ?? -1;
+  return index < 0 ? undefined : rounds?.[index + 1];
+}
+
+export function scheduledRound(run:Run,previous:Run|undefined,stats:Stats,now:number,runs:Run[] = []):Run {
+  // A driver response already includes the full-chain time computed on the
+  // server, without exposing another driver's stops or personal details.
+  if((run.predecessor && run.predecessor.bus !== previous?.bus) || !previous || run.state.start)return run;
+  const scheduledPrevious = run.day === '2026-12-31' && runs.length
+    ? scheduledRound(previous,previousRound(runs,previous),stats,now,runs) : previous;
+  const back=depotReturn(scheduledPrevious,stats,now).eta + (run.day === '2026-12-31' ? 10 * minute : 0);
   return {...run,plannedStart:run.afterPrevious?back:Math.max(back,run.plannedStart)};
+}
+
+export function driverPlan(runs:Run[],stats:Stats,now:number,driver:string):Run[] {
+  return runs.filter(run => run.state.driver === driver).map(run => {
+    const previous = previousRound(runs,run);
+    return {...scheduledRound(run,previous,stats,now,runs),
+      predecessor:previous ? {bus:previous.bus,title:previous.title,returnedAt:previous.state.returnedAt || 0} : undefined};
+  });
+}
+
+export function waitingForPreviousRound(run:Run,previous:Run|undefined) {
+  if (run.state.start) return false;
+  if (previous && (!run.predecessor || run.predecessor.bus === previous.bus)) return !previous.state.returnedAt;
+  return Boolean(run.predecessor && !run.predecessor.returnedAt);
 }

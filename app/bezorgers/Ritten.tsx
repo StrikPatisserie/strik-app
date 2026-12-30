@@ -5,7 +5,7 @@ import {strikIcons} from '../StrikUI';
 import {oliebollenLoadFromDetail} from '../bakkerij/logistiek/roadRouting';
 import {OliebollenNote} from '../bakkerij/logistiek/SupplyNotice';
 import {isOliebollenShopStop} from '../bakkerij/logistiek/shopRoutes';
-import {assignedDriverName,assignmentGroups,previousRound,scheduledRound} from './rondes';
+import {assignedDriverName,assignmentGroups,previousRound,scheduledRound,waitingForPreviousRound} from './rondes';
 import {dateOf,depotReturn,duration,runStatus,schedule,shops,stopInfo,timeOf} from './ritmodel.mjs';
 import type {Action,Counts,Stop} from './types';
 import KratForm from './KratForm';
@@ -30,8 +30,8 @@ export default function Ritten({day,planner,actor,name,previewRound}:Props){
  const [clock,setClock]=useState(Date.now);
  useEffect(()=>{const timer=setInterval(()=>setClock(Date.now()),15000);return ()=>clearInterval(timer);},[]);
  const now=day===dateOf(clock)?clock:active?.plannedStart||0;
- const run=active&&scheduledRound(active,prev,data?.stats||{},now);
- const locked=Boolean(prev && !prev.state.returnedAt && !run?.state.start);
+ const run=active&&scheduledRound(active,prev,data?.stats||{},now,runs);
+ const locked=Boolean(run && waitingForPreviousRound(run,prev));
  const assignedName=run?assignedDriverName(run,data?.drivers||[]):'';
  function selectRound(id:string){
    setChosen(id);setCrate('');setOther('');setExtra(false);setFeedback('');
@@ -92,7 +92,7 @@ export default function Ritten({day,planner,actor,name,previewRound}:Props){
   {!run.state.start&&first&&<p className={isOliebollenShopStop(first) ? styles.olieShop : undefined}>Eerste stop · {info.name}</p>}
   {first && info.note && info.note !== first.note && <p><OliebollenNote note={info.note}/></p>}
   {first?.note && <p className={styles.note}>{first.note}</p>}
-  {locked&&<p>Ronde 2 begint na de terugkomst van ronde 1 in Malden.</p>}
+  {locked&&<p>Deze ronde begint na terugkomst van de vorige ronde in Malden.</p>}
   <button className={styles.primary} disabled={preview||blocked||locked} onClick={()=>void submit(!run.state.start?'start':!first?'return':first.arr?'leave':'arrive')}>{!run.state.start?'Vertrek uit Malden':!first?'Ik ben terug in Malden':first.arr?'Klaar en vertrekken':'Ik ben aangekomen'}</button>
   {run.state.start>0&&<div className={styles.links}>{first&&info.address&&crateButton(first)}{(!first||info.address)&&<a target="_blank" rel="noopener noreferrer" href={'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(first?info.address:shops.basis.address)}>Navigeren ↗</a>}</div>}</section>}
   {run.state.start>0&&!run.state.returnedAt&&<details className={styles.card}><summary>Route aanpassen</summary>
@@ -105,7 +105,7 @@ export default function Ritten({day,planner,actor,name,previewRound}:Props){
        <button className={styles.primary} disabled={preview}>Toevoegen als volgende stop</button></form>}
   </details>}
   <details className={styles.card}><summary>Mijn stops</summary>
-  <article className={styles.depot}><strong>Vertrek · Bakkerij Malden</strong><p>{shops.basis.address}</p><p>{run.state.start?'Vertrokken '+timeOf(run.state.start):prev?'Na terugkomst van ronde 1':'Gepland '+timeOf(run.plannedStart)}</p></article>
+  <article className={styles.depot}><strong>Vertrek · Bakkerij Malden</strong><p>{shops.basis.address}</p><p>{run.state.start?'Vertrokken '+timeOf(run.state.start):prev || run.predecessor?'Na terugkomst van de vorige ronde · gepland '+timeOf(run.plannedStart):'Gepland '+timeOf(run.plannedStart)}</p></article>
   {schedule(run,data?.stats||{},now).map((s:Stop & {eta:number;travel:number|null;plannedTravel:number;source:string;service:number|null},i:number)=><article className={styles.balance} key={s.id}>
    <div className={styles.stopHeading}><strong className={isOliebollenShopStop(s) ? styles.olieShop : undefined}>{s.done?'✓':i+1+'.'} {stopInfo(s).name}</strong>{stopInfo(s).address&&crateButton(s)}</div><p>{stopInfo(s).address}</p>
    {oliebollenLoadFromDetail(s.custom?.note) && <p className={styles.note}><OliebollenNote note={oliebollenLoadFromDetail(s.custom?.note)}/></p>}

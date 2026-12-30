@@ -63,6 +63,33 @@ test('every shop has one combined delivery and one optional packaging stop, week
   assert(!stops.some(s=>s.sourceId.endsWith(':shelf')));
  }
 });
+test('31 December has a fourth independent vehicle and keeps moved stops and departures after saving',async()=>{
+ const date='2026-12-31';
+ const automatic=dashboard.plan({date,isFuture:true},[],profile,null);
+ assert.deepEqual([...new Set(automatic.map(route=>route.vehicle))],['Bus A','Bus B','Bus C','Bus D']);
+ assert.equal(automatic.find(route=>route.id==='bus-D-1').departure,'vertrek 05:30');
+ for(const otherDay of ['2026-12-30','2027-01-01','2027-12-31']){
+  assert(!dashboard.plan({date:otherDay,isFuture:true},[],profile,null).some(route=>route.vehicle==='Bus D'));
+ }
+ const old=plain(automatic.filter(route=>route.vehicle!=='Bus D'));
+ old[0].departure='vertrek 05:00';
+ const upgraded=dashboard.reconcile({date,routes:old,excludedSourceIds:[]},automatic,profile);
+ assert.deepEqual(plain(upgraded.slice(0,old.length).map(route=>route.stops)),old.map(route=>route.stops));
+ assert.equal(upgraded[0].departure,'vertrek 05:00');
+ const source=upgraded.find(route=>route.stops.some(stop=>stop.sourceId==='shop:heyendaalseweg'));
+ const stop=source.stops.find(stop=>stop.sourceId==='shop:heyendaalseweg');
+ const moved=dashboard.move(upgraded,{sourceRouteId:source.id,targetRouteId:'bus-D-1',stopId:stop.id,position:'end'},profile);
+ const response=await apiHarness().post({date,routes:dashboard.serialize(moved),excludedSourceIds:[],learn:false});
+ assert.equal(response.status,200);
+ const restored=dashboard.reconcile((await response.json()).routeDraft,automatic,profile);
+ assert.equal(restored.find(route=>route.vehicle==='Bus D').stops[0].sourceId,'shop:heyendaalseweg');
+ assert.equal(restored.flatMap(route=>route.stops).filter(stop=>stop.sourceId==='shop:heyendaalseweg').length,1);
+ assert.equal(restored.find(route=>route.vehicle==='Bus D').departure,'vertrek 05:30');
+ assert.equal(shopRoutes.withNewYearExtraVehicle(date,restored),restored);
+ const extra=dashboard.add(restored,'bus-D-1',profile).find(route=>route.id.startsWith('bus-D-extra-'));
+ assert.equal(extra.vehicle,'Bus D');
+ assert.equal(extra.departure,'na vorige ronde');
+});
 test('only 28–31 December get an oliebollen visit per shop, on C from the 29th, separate from delivery and packaging',()=>{
  for(const date of ['2026-12-27','2026-12-28','2026-12-29','2026-12-30','2026-12-31','2027-01-01','2027-12-28']){
   const routes=dashboard.plan({date,isFuture:true},[],profile,null);

@@ -72,6 +72,29 @@ export function isGennepRouteDay(date: string) {
   return /^2026-12-(29|30|31)$/.test(date);
 }
 
+export function newYearVehicleLabel(date: string, vehicle: string) {
+  if (date !== "2026-12-31") return "";
+  const labels: Record<string, string> = {
+    "Bus A": "Bus A · Elektrische Strik bus · 75 kratten",
+    "Bus B": "Bus B · Oscar XL · 75 kratten",
+    "Bus C": "Bus C · Caddy · 24 kratten",
+    "Bus D": "Bus D · Oude Strik bus · 48 brood + 8 gebak",
+  };
+  return labels[vehicle] || "";
+}
+
+// The extra vehicle is reserved for this day. Existing drafts and stop positions
+// stay intact; the empty round gives the planner a fourth independent vehicle.
+export function withNewYearExtraVehicle(date: string, routes: LogisticsRouteDraftRound[]) {
+  if (date !== "2026-12-31" || routes.some(route => route.vehicle === "Bus D")) return routes;
+  return [...routes, {
+    id: "bus-D-1", title: "Ronde 1", vehicle: "Bus D", departure: "vertrek 05:30",
+    badge: "0 stops", tone: "border-[#a27a8e] bg-white", stops: [],
+    reason: "Extra voertuig voor Oudjaarsdag: oude Strik bus, 48 broodkratten en 8 gebakskratten.",
+    load: "48 broodkratten + 8 gebakskratten",
+  }];
+}
+
 // Reserve only the first oliebollen delivery. Other receipts at the same
 // address and later rounds have their own delivery windows.
 function ahOliebollenStop(branch: "gennep" | "malden", date: string, receipts: LogisticsReceipt[], definitive: boolean): LogisticsRouteDraftStop {

@@ -93,6 +93,28 @@ test('screen print buttons stay disabled until the latest order data has loaded'
   assert.equal(festive.match(/<option[^>]*disabled=""[^>]*>Lent<\/option>/g)?.length, 1);
   assert.match(festive, /Oliebollen · Lent/);
 });
+test('Oudjaarsdag shows four named vehicles with separate departure controls and prints the D vehicle',()=>{
+ const React=require('react');
+ const {renderToStaticMarkup}=require('react-dom/server');
+ const {Panel}=load(dashboard,{react:React,'react/jsx-runtime':require('react/jsx-runtime')},{},'exports.Panel=RoutesPanel;');
+ const {withNewYearExtraVehicle}=load('app/bakkerij/logistiek/shopRoutes.ts');
+ const date='2026-12-31';
+ const routes=withNewYearExtraVehicle(date,['A','B','C'].map(vehicle=>({
+  ...routeInput().routeGroup.routes[0],id:`bus-${vehicle}-1`,vehicle:`Bus ${vehicle}`,stops:[],departure:'vertrek 05:00',
+ })));
+ const html=renderToStaticMarkup(React.createElement(Panel,{
+  acquisitionMessage:'',acquisitionSuggestions:[],acquisitionUpdatingStopId:'',deletedRouteStopLabel:'',
+  routeCanSave:false,routeSaveMessage:'',routeSaveState:'idle',routesEdited:false,routeRounds:routes,
+  selectedPlan:{date},routePrintBlockedReason:'',
+ }));
+ for(const vehicle of ['A','B','C','D'])assert.match(html,new RegExp(`aria-label="Vertrektijd Bus ${vehicle}"`));
+ assert.match(html,/Elektrische Strik bus/);assert.match(html,/Oscar XL/);assert.match(html,/Caddy/);assert.match(html,/Oude Strik bus/);
+ assert.match(html,/aria-label="Vertrektijd Bus D" value="05:30"/);
+ const d={...routes.find(route=>route.vehicle==='Bus D'),stops:[stop('Winkel Heyendaalseweg','manual:hey')]};
+ const print=render({plan:{date},routeGroup:{vehicle:'Bus D',routes:[d]}});
+ assert.match(print,/class="bus-letter">D</);
+ assert.match(print,/Oude Strik bus/);assert.match(print,/05:30/);assert.match(print,/Winkel Heyendaalseweg/);
+});
 test('all ten screen stops, including the four business addresses, appear on the route print', () => {
   const input = routeInput();
   const html = render(input);

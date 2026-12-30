@@ -7,7 +7,7 @@ import type { Json,UserProfile } from "@/app/lib/supabase/types";
 import { correctPendingClinicStops,currentPlan,fromRound } from "@/app/bezorgers/planning";
 import { driverRoutes } from "@/app/bezorgers/gennep.server";
 import { apply,dateOf,drivingRevision,observations } from "@/app/bezorgers/ritmodel.mjs";
-import { assignmentOverview,busAPair,driverChoices,pairedPlan,previousRound } from "@/app/bezorgers/rondes";
+import { assignmentOverview,busAPair,driverChoices,driverPlan,nextRound,pairedPlan,previousRound } from "@/app/bezorgers/rondes";
 import type { DeliveryDatabase } from "@/app/bezorgers/database";
 import type { Action,Driver,Run,Snapshot } from "@/app/bezorgers/types";
 
@@ -72,12 +72,13 @@ export async function GET(request:Request){
   try{
     if(view==='kratten')return json(await balances());
     const office=view==='planning'||assignmentView,db=createAdminClient<DeliveryDatabase>();
-    const [runs,drivers,history]=await Promise.all([routes(day,office,profile.id),
+    const [allRuns,drivers,history]=await Promise.all([routes(day,office || day === '2026-12-31',profile.id),
       office?availableDrivers(db):[],
       assignmentView?Promise.resolve({data:[],error:null}):db.from('bezorg_ritten').select('rit').lt('dag',day).order('dag',{ascending:false}).limit(150)]);
     if(history.error)throw history.error;
-    if (assignmentView) return json(assignmentOverview(runs, drivers));
+    if (assignmentView) return json(assignmentOverview(allRuns, drivers));
     const stats=observations((history.data||[]).map(r=>r.rit));
+    const runs = !office && day === '2026-12-31' ? driverPlan(allRuns,stats,Date.now(),profile.id) : allRuns;
     if(!office){
       const known=new Set(['basis',...runs.flatMap(r=>r.state.stops.map(s=>s.place))]);
       for(const key of Object.keys(stats)){
@@ -104,7 +105,9 @@ export async function POST(request:Request){
   const db=createAdminClient<DeliveryDatabase>();
   try{
     for(let i=0;i<3;i++){
-      const available=await routes(day,office,profile.id);
+      // Check the whole vehicle chain internally even when successive rounds
+      // have different drivers. The ownership check below still limits writes.
+      const available=await routes(day,office || day === '2026-12-31',profile.id);
       const run=available.find(r=>r.bus===input.bus);
       if(!run || (!office && run.state.driver!==profile.id))return fail('Deze rit is niet aan jou toegewezen of bestaat niet meer.',403);
       const pair=busAPair(available);
@@ -115,7 +118,9 @@ export async function POST(request:Request){
         return fail('De rondes zijn gewijzigd of al gestart. Bekijk de actuele planning.',409);
       const prev=previousRound(available,run);
       if(e.kind==='start' && prev && (!prev.state.returnedAt || prev.state.returnedAt>e.at))
-        return fail('Meld eerst de terugkomst van ronde 1 in Malden.',422);
+        return fail('Meld eerst de terugkomst van de vorige ronde in Malden.',422);
+      if(e.kind==='undo' && run.state.returnedAt && nextRound(available,run)?.state.start)
+        return fail('De volgende ronde is al gestart.',422);
       if(e.kind==='undo' && run.state.returnedAt && pair[0]===run && pair[1]?.state.start)
         return fail('Ronde 2 is al gestart.',422);
       const stop=run.state.stops.find(s=>s.id===e.stop);

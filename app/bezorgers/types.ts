@@ -12,6 +12,7 @@ export type Event = Action & {driverName?:string; name:string; actor:string; mes
 export type State = {driver:string|null; planningDriver?:string; start:number; returnedAt?:number; stops:Stop[]};
 export type Run = {
   id:string; bus:string; title:string; day:string; afterPrevious?:boolean; roundNote?:string; roadSeconds?:Record<string,number>; plannedStart:number; initial:Stop[];
+  predecessor?:{bus:string;title:string;returnedAt:number};
   state:State; events:Event[]; rev:number; undo:null|{actor:string;id:string;state:State;message:string}
 };
 export type Driver = {id:string; full_name:string};

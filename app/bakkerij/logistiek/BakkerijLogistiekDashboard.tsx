@@ -11,7 +11,7 @@ import {isMaartenskliniekCustomer,maartenskliniekLocation,oliebollenLoadFromDeta
 import { useRoadRouteTimes } from "./useRoadRouteTimes";
 const AddRouteStopDialog=dynamic(()=>import("./AddRouteStopDialog"));
 import { createRouteSaveQueue } from "./routeSaveQueue";
-import { isOliebollenShopDay, isOliebollenShopStop, oliebollenRouteC, oliebollenShopStop, routeCExclusions, routeLoadLineForStops, shopRouteMeta, withOliebollenRouteC, withOliebollenShopStops, type ShopKey } from "./shopRoutes";
+import { isOliebollenShopDay, isOliebollenShopStop, newYearVehicleLabel, oliebollenRouteC, oliebollenShopStop, routeCExclusions, routeLoadLineForStops, shopRouteMeta, withNewYearExtraVehicle, withOliebollenRouteC, withOliebollenShopStops, type ShopKey } from "./shopRoutes";
 import { buildRouteHistoryModel, deliveryWindow, routeStopDeliveryTime, isPackagingOnlyRound, type RouteHistoryModel } from "./routeHistory";
 import { sinterklaasAcquisitionEndDate } from "./sinterklaasAcquisitionCampaign";
 import { StrikPageHeader, StrikShell, strikIcons } from "../../StrikUI";
@@ -219,7 +219,7 @@ type RouteStopDeleteChoice = {
 };
 
 type BusId = "A" | "B";
-type PlannedBusId = BusId | "C";
+type PlannedBusId = BusId | "C" | "D";
 type NijmegenRouteZone = "city-red" | "outside-blue" | "flex-yellow";
 type ReceiptTone =
   | "neutral"
@@ -4964,7 +4964,7 @@ function createBusRoutePrintHtml(input: {
   const generatedAt = new Intl.DateTimeFormat("nl-NL", {
     timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit",
   }).format(new Date());
-  const title = `${routeGroupDisplayTitle(input.routeGroup.vehicle)} · ${formatDateLabel(
+  const title = `${routeGroupDisplayTitle(input.routeGroup.vehicle, input.plan.date)} · ${formatDateLabel(
     input.plan.date
   )}`;
   const routeTimings = buildRouteGroupTimings(
@@ -5070,7 +5070,7 @@ function createBusRoutePrintHtml(input: {
                     : "•")
               )}</span>
               <div>
-                <h1>${escapeHtml(routeGroupDisplayTitle(input.routeGroup.vehicle))}</h1>
+                <h1>${escapeHtml(routeGroupDisplayTitle(input.routeGroup.vehicle, input.plan.date))}</h1>
                 <p>${escapeHtml(formatDateLabel(input.plan.date))} · ${stopCount} stops totaal</p>
               </div>
             </div>
@@ -6319,9 +6319,9 @@ function busIdFromVehicleName(vehicle: string): BusId | "" {
   return "";
 }
 
-// C is a reserved trip, never an option for the automatic A/B allocator.
+// C and D are reserved vehicles, never options for the automatic A/B allocator.
 function plannedBusId(vehicle: string): PlannedBusId | "" {
-  return vehicle === "Bus C" ? "C" : busIdFromVehicleName(vehicle);
+  return vehicle === "Bus C" ? "C" : vehicle === "Bus D" ? "D" : busIdFromVehicleName(vehicle);
 }
 
 function learnedBusForReceipt(
@@ -8669,7 +8669,7 @@ function buildRouteRounds(
     stops: placeLentEmballageAfterLastAreaStop([...route.stops, ...(packagingByRoute.get(route.id) || [])]),
   }, loadProfile), reason: route.reason }));
   const planned = applyRouteHistory(complete, plan.date, loadProfile, routeLearning);
-  return busC ? [...planned, busC] : withOliebollenShopStops(plan.date, planned);
+  return withNewYearExtraVehicle(plan.date, busC ? [...planned, busC] : withOliebollenShopStops(plan.date, planned));
 }
 
 function buildBaseRouteRounds(
@@ -9033,7 +9033,7 @@ function isPrimaryRouteRound(route: RouteRound) {
 
 function isStandardRouteRound(route: RouteRound) {
   return (
-    /^bus-[ab]-[12](?:-saturday)?$/i.test(route.id) || route.id === "bus-C-1" ||
+    /^bus-[ab]-[12](?:-saturday)?$/i.test(route.id) || route.id === "bus-C-1" || route.id === "bus-D-1" ||
     route.id === specialSchoolDeliveryRouteId
   );
 }
@@ -10529,7 +10529,7 @@ export default function BakkerijLogistiekDashboard({initialDate, initialPanel, s
 
   function updatePlannedBusDeparture(bus: PlannedBusId, value: string) {
     const currentRoutes = routeRounds;
-    const departure = value || (bus === "C" ? "08:00" : formatClockMinute(defaultRouteDepartureMinute));
+    const departure = value || (bus === "D" ? "05:30" : bus === "C" ? "08:00" : formatClockMinute(defaultRouteDepartureMinute));
     const departureLabel = `vertrek ${departure}`;
     let firstRouteUpdated = false;
     const nextRoutes = currentRoutes.map((route) => {
@@ -12701,10 +12701,13 @@ function routeGroupsFor(routeRounds: RouteRound[]): RouteGroup[] {
     }));
 }
 
-function routeGroupDisplayTitle(vehicle: string) {
+function routeGroupDisplayTitle(vehicle: string, date = "") {
+  const newYearLabel = newYearVehicleLabel(date, vehicle);
+  if (newYearLabel) return newYearLabel;
   if (vehicle === "Bus A") return "Bus A · Stadroute";
   if (vehicle === "Bus B") return "Bus B · Buitenroute";
   if (vehicle === "Bus C") return "Bus C · Oliebollen";
+  if (vehicle === "Bus D") return "Bus D · Extra bus";
   if (vehicle === specialSchoolDeliveryVehicle) {
     return "Extra bezorger · Scholenroute";
   }
@@ -12855,6 +12858,7 @@ function RoutesPanel({
   )), [routeGroups]);
   const plannedBuses: PlannedBusId[] = ["A", "B"];
   if (routeRounds.some(route => route.vehicle === "Bus C")) plannedBuses.push("C");
+  if (routeRounds.some(route => route.vehicle === "Bus D")) plannedBuses.push("D");
   const plannedBusDepartures = plannedBuses.reduce(
     (departures, bus) => {
       const firstRoute = routeRounds.find(
@@ -12866,7 +12870,7 @@ function RoutesPanel({
       );
       return departures;
     },
-    { A: "08:05", B: "08:05", C: "08:00" } as Record<PlannedBusId, string>
+    { A: "08:05", B: "08:05", C: "08:00", D: "05:30" } as Record<PlannedBusId, string>
   );
 
   function handleStopDragStart(
@@ -13093,7 +13097,7 @@ function RoutesPanel({
                   href={`/bezorgers?dag=${selectedPlan.date}&voorbeeld=${encodeURIComponent(group.routes[0].id)}`}
                   aria-label={`Bekijk ${group.vehicle} als bezorger`} title="Bekijk als bezorger" />
                 <div className="min-w-0">
-                  <h3 className={styles.busTitle}>{routeGroupDisplayTitle(group.vehicle)}</h3>
+                  <h3 className={styles.busTitle}>{routeGroupDisplayTitle(group.vehicle, selectedPlan.date)}</h3>
                   <p className={styles.busRounds}>
                     {deliveryRoundCount} bezorgronde{deliveryRoundCount === 1 ? "" : "s"}
                     {packagingRoundCount > 0 ? " + emballage" : ""}

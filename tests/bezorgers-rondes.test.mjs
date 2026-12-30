@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assignmentOverview,busAPair,driverChoices,pairedPlan,previousRound,scheduledRound} from '../app/bezorgers/rondes.ts';
+import {assignmentOverview,busAPair,driverChoices,driverPlan,nextRound,pairedPlan,previousRound,scheduledRound,waitingForPreviousRound} from '../app/bezorgers/rondes.ts';
 import {apply,depotReturn,minute,observations,runStatus} from '../app/bezorgers/ritmodel.mjs';
 
 const day='2026-12-17', start=Date.parse(day+'T07:05Z');
@@ -112,4 +112,54 @@ test('een tussenronde van Bus A houdt de geplande plek bij het koppelen van de v
  const ordered=pairedPlan([first,extra,second]);
  assert.deepEqual(ordered.map(r=>r.bus), [first.bus,extra.bus,second.bus]);
  assert.deepEqual(ordered.map(r=>r.state.driver), ['ton','jaap','ton']);
+});
+
+test('Oudjaarsdag volgt voor alle vier voertuigen de opgeslagen rondes met laden na terugkomst',()=>{
+ const date='2026-12-31';
+ for(const bus of ['A','B','C','D']){
+  const first={...round(`bus-${bus}-1`),day:date};
+  const middle={...round(`bus-${bus}-extra-123`),day:date,afterPrevious:true};
+  const last={...round(`bus-${bus}-2`),day:date};
+  const other={...round('bus-X-1'),day:date};
+  const empty={...round(`bus-${bus}-extra-empty`,null),day:date};
+  const runs=[first,other,middle,empty,last];
+  assert.equal(previousRound(runs,first),undefined);
+  assert.equal(previousRound(runs,middle),first);
+  assert.equal(previousRound(runs,last),middle);
+  assert.equal(nextRound(runs,first),middle);
+  assert.equal(nextRound(runs,middle),last);
+  assert.equal(nextRound(runs,last),undefined);
+  const returned={...first,state:{...first.state,start,returnedAt:start+30*minute}};
+  assert.equal(scheduledRound(middle,returned,{},start+31*minute).plannedStart,start+40*minute);
+  assert.equal(scheduledRound({...middle,afterPrevious:false,plannedStart:start+60*minute},returned,{},start+31*minute).plannedStart,start+60*minute);
+  const chain=[returned,middle,empty,last];
+  const scheduledMiddle=scheduledRound(middle,returned,{},start+31*minute,chain);
+  const expectedLast=depotReturn(scheduledMiddle,{},start+31*minute).eta+10*minute;
+  assert.equal(scheduledRound(last,middle,{},start+31*minute,chain).plannedStart,expectedLast);
+ }
+ // Other planning days keep the established A1/A2 pairing and separate B routes.
+ const b1=round('bus-B-1'),b2=round('bus-B-2');
+ assert.equal(previousRound([b1,b2],b2),undefined);
+});
+
+test('een bezorger krijgt alleen de eigen stops en veilige wachttijdinformatie over de vorige ronde',()=>{
+ const date='2026-12-31';
+ const first={...round('bus-D-1','hey','other'),day:date};
+ const next={...round('bus-D-extra-123','lent','sam'),day:date,afterPrevious:true};
+ const [visible]=driverPlan([first,next],{},start,'sam');
+ assert.deepEqual(visible.predecessor,{bus:first.bus,title:first.title,returnedAt:0});
+ assert.deepEqual(visible.state.stops,next.state.stops);
+ assert.equal(waitingForPreviousRound(visible,undefined),true);
+ assert.equal(scheduledRound(visible,undefined,{},start).plannedStart,visible.plannedStart);
+ const returned={...first,state:{...first.state,start,returnedAt:start+30*minute}};
+ const [unlocked]=driverPlan([returned,next],{},start+31*minute,'sam');
+ assert.equal(waitingForPreviousRound(unlocked,undefined),false);
+ assert.equal(unlocked.plannedStart,start+40*minute);
+ assert.equal(driverPlan([first,next],{},start,'unknown').length,0);
+ const cached={...visible,predecessor:{...visible.predecessor}};
+ assert.equal(waitingForPreviousRound(cached,returned),false,'Een lokale terugmelding werkt ook vóór synchronisatie');
+ assert.equal(scheduledRound(cached,returned,{},start+31*minute,[returned,cached]).plannedStart,start+40*minute);
+ const unrelated={...returned,bus:'bus-D-earlier'};
+ assert.equal(waitingForPreviousRound(cached,unrelated),true,'Een andere zichtbare ronde heft de echte afhankelijkheid niet op');
+ assert.equal(scheduledRound(cached,unrelated,{},start+31*minute,[unrelated,cached]).plannedStart,cached.plannedStart);
 });
