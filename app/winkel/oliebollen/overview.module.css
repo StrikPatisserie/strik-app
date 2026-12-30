@@ -21,7 +21,16 @@
 .store small {color:#80501f}
 .store .done {color:#285c45}
 .list>div:last-child {background:#e8edde}
+.forecast {width:100%;table-layout:fixed;border-collapse:collapse;font-weight:750}
+.forecast th,.forecast td {padding:9px 12px;border-bottom:1px solid #deded3;text-align:right;vertical-align:top}
+.forecast th:first-child {text-align:left}
+.forecast thead,.forecast small {font-size:12px}
+.forecast small {color:#56524c}
+.explanation {font-size:13px;line-height:1.45;padding:10px 12px}
 @media(max-width:720px) {
+  .forecast th,.forecast td {padding:7px 4px;font-size:13px}
+  .forecast thead th,.forecast small {font-size:10px}
+  .forecast th:first-child {width:28%;padding-left:6px;overflow-wrap:anywhere}
   .overview nav {display:grid;width:100%;grid-template-columns:repeat(4,1fr);gap:4px}
   .overview button {padding:6px;font-size:13px}
   .overview small {font-size:11px}

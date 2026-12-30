@@ -1309,6 +1309,81 @@ test('feedback respects Amsterdam 21:00 cutoff, protects manual changes and only
   const manual=m.applyCommand(before,{kind:'extra',pickupDate:d30,quantities:{appelbeignet:345},revision:before.revision},config(),randomUUID(),d28+'T16:30:00Z','Test');
   assert.equal(logCount(manual,{appelbeignet:null}).extraByDate[d30].appelbeignet,345);
 });
+test('30 Dec: a sold-out top-up lifts the 31st above the original forecast despite earlier returns',()=>{
+  const s = heyendaal();
+  s.extraByDate[d30].naturel = 170;
+  s.orders.push({status:'open',pickupDate:d30,lines:[{productId:'naturel',quantity:104}]});
+  s.feedback = {days:{
+    [d28]:{naturel:{base:94,ordered:22,delivered:120,returned:21,short:0}},
+    [d29]:{naturel:{base:193,ordered:19,delivered:240,returned:123,short:0}},
+  },adjustments:{[d31]:{naturel:{base:2244,applied:1908}}}};
+  s.extra.naturel = 1908;
+  const when=d30+'T19:59:59Z', id=randomUUID(), delivered={naturel:{pieces:480,source:'Klaargezet'}};
+  const counts={naturel:{delivered:480,returned:0,short:0}};
+  const preview=forecast.projectCounts(s,d30,counts,delivered,new Date(when));
+  const saved=forecast.saveCounts(s,d30,counts,delivered,s.revision,id,when,'Test');
+  // 300 planned with crate rounding, 180 extra. 40% × -15% + 60% × 15% + 3pp = +6%.
+  assert.equal(saved.feedback.days[d30].naturel.planned,300);
+  assert.equal(saved.feedback.adjustments[d31].naturel.extraSold,180);
+  assert.equal(saved.feedback.adjustments[d31].naturel.weather,true);
+  assert.equal(saved.extra.naturel,2379);
+  assert.equal(preview.next.extra.naturel,saved.extra.naturel);
+  assert.equal(forecast.saveCounts(saved,d30,counts,delivered,s.revision,id,when,'Test'),saved);
+  assert.equal(logCount(saved,counts,when,d30).extra.naturel,2379);
+  assert.equal(saved.extra.rozijnen,s.extra.rozijnen);
+  assert.deepEqual(saved.orders,s.orders);
+  assert.equal(s.extra.naturel,1908);
+  const corrected=logCount(saved,{naturel:{...counts.naturel,returned:180}},when,d30);
+  assert.equal(corrected.feedback.adjustments[d31].naturel.extraSold,0);
+  assert.equal(corrected.feedback.adjustments[d31].naturel.weather,false);
+  assert.equal(corrected.extra.naturel,2109);
+  assert.equal(logCount(corrected,{naturel:null},when,d30).extra.naturel,1908);
+  const manual={...saved,extra:{...saved.extra,naturel:2400}};
+  assert.equal(logCount(manual,{naturel:{...counts.naturel,returned:190}},when,d30).extra.naturel,2400);
+});
+test('30 Dec: normal crate fill is neutral, partial extra sales count net, weather requires shortage or sold-out extra',()=>{
+  const s=heyendaal(), when=d30+'T18:00:00Z';
+  s.extraByDate[d30].naturel=95; s.extra.naturel=1000;
+  function count(delivered,returned,short=0) {
+    return logCount(s,{naturel:{delivered,returned,short}},when,d30);
+  }
+  assert.equal(count(120,0).extra.naturel,1000);
+  assert.equal(count(120,25).extra.naturel,1000);
+  assert.equal(count(120,31).extra.naturel,950);
+  assert.equal(count(120,0,6).extra.naturel,1080);
+  const partial=count(180,54);
+  assert.equal(partial.extra.naturel,1050);
+  assert.equal(partial.feedback.adjustments[d31].naturel.extraSold,6);
+  assert.equal(partial.feedback.adjustments[d31].naturel.weather,false);
+  assert.equal(count(180,0,100).extra.naturel,1150);
+  assert.equal(count(180,180).extra.naturel,850);
+  const ordinary=logCount(s,{naturel:{delivered:180,returned:0,short:0}},d29+'T18:00:00Z',d29);
+  assert.equal(ordinary.extra.naturel,1000);
+  assert.equal(ordinary.feedback.adjustments[d31].naturel.weather,undefined);
+});
+test('30 Dec: beignet carry-over and reservations stay separate from actual extra sales and freeze at 21:00',()=>{
+  const s=heyendaal();
+  s.extraByDate[d30].appelbeignet=0; s.extra.appelbeignet=1000;
+  s.feedback={days:{[d29]:{appelbeignet:{ordered:0,base:90,delivered:180,returned:90,short:0}}},adjustments:{}};
+  s.orders.push({status:'open',pickupDate:d30,lines:[{productId:'appelbeignet',quantity:19}]},
+    {status:'open',pickupDate:d31,lines:[{productId:'appelbeignet',quantity:100}]});
+  const change=(state,returned,hour='19')=>logCount(state,{appelbeignet:{delivered:180,returned,short:0}},d30+'T'+hour+':00:00Z',d30);
+  const out=change(s,0);
+  assert.equal(out.feedback.days[d30].appelbeignet.opening,90);
+  assert.equal(out.feedback.days[d30].appelbeignet.planned,90);
+  assert.equal(out.feedback.adjustments[d31].appelbeignet.extraSold,90);
+  assert.equal(out.extra.appelbeignet,1120);
+  const returned=change(out,90);
+  assert.equal(returned.extra.appelbeignet,1000);
+  const stock=forecast.countRows(returned,d31).find(r=>r.id==='appelbeignet');
+  assert.equal(stock.ordered,100); assert.equal(stock.opening,90);
+  assert.equal(stock.planned,1080); // 100 reserved + 910 fresh loose, rounded up to 12 crates.
+  const late=change(returned,0,'20');
+  assert.equal(late.feedback.days[d30].appelbeignet.returned,0);
+  assert.equal(late.extra.appelbeignet,1000);
+  assert.equal(m.beignetStock(late,d31),90);
+  assert.equal(late.feedback.adjustments[d31].appelbeignet.extraSold,0);
+});
 test('future counts, stale updates, changing deliveries, fractional pieces and impossible returns do not alter the plan',()=>{
   const s=heyendaal(), at=d28+'T10:00:00Z', count={delivered:90,returned:50,short:0};
   assert.throws(()=>logCount(s,{appelbeignet:count},at,d29),/vandaag/);

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { localDate, pickupDateLabel, SHOPS, type StoreState } from '../../oliebollenshop/model';
-import { countRows, projectCounts, shopTrend, type CountInput } from '../../oliebollenshop/shopForecast';
+import { countRows, EVE_2026, projectCounts, shopTrend, type CountInput } from '../../oliebollenshop/shopForecast';
 import type { ShopDelivery } from '../../oliebollenshop/shopDelivery.server';
 import styles from './count.module.css';
 
@@ -80,9 +80,10 @@ function CountForm({state,date,ready,busy,onSave}: Props & {state:StoreState}) {
   }
   return <>
     <p>{future ? 'Je kunt op de leverdag tellen.' : 'Vul de eindstand in stuks in. Leeg is nog niet geteld. Vul 0 in als alles precies opging.'}</p>
-    {rows.map(({id,name,ordered,delivered,returned,short,loose,buffer,opening}) => {
+    {rows.map(({id,name,ordered,delivered,returned,short,loose,buffer,opening,planned}) => {
       const feedback = preview?.next.feedback ?? state.feedback;
-      const trend = feedback && shopTrend(feedback,id);
+      const eve = date === EVE_2026.countDate;
+      const trend = feedback && shopTrend(feedback,id,eve ? EVE_2026.target : undefined);
       const source = delivery[id]?.source ?? (state.feedback?.days[date]?.[id] ? 'Telling' : 'Planning');
       return <section className={styles.product} key={id}>
         <div><strong>{name}</strong>{trend && trend.days > 0 && <b>Trend {trend.rate.toLocaleString('nl-NL',{style:'percent',maximumFractionDigits:1,signDisplay:'exceptZero'})}</b>}</div>
@@ -91,7 +92,9 @@ function CountForm({state,date,ready,busy,onSave}: Props & {state:StoreState}) {
           {field(id,name,'returned','Retour',returned)}
           {field(id,name,'short','Tekort',short)}
         </div>
-        <small>{source}{opening > 0 && ' · '+opening+' van gisteren'} · {ordered} besteld · {Math.max(0,loose)} los{buffer > 0 && ' (waarvan '+buffer+' extra)'}</small>
+        <small>{source}{opening > 0 && ' · '+opening+' van gisteren'} · {ordered} besteld · {Math.max(0,loose)} los{eve
+          ? Number(delivered) > planned && ' · '+(Number(delivered)-planned)+' boven de ritplanning'
+          : buffer > 0 && ' (waarvan '+buffer+' extra)'}</small>
       </section>;
     })}
     {rows.some(r => !delivery[r.id]) && <p>Controleer het meegegeven aantal waar de planning is ingevuld.</p>}
@@ -106,6 +109,7 @@ function CountForm({state,date,ready,busy,onSave}: Props & {state:StoreState}) {
       }) : <p>{preview.dates.length ? 'De aantallen blijven gelijk.' : 'Alle volgende dagen zijn al afgesloten.'}</p>}
     </section>}
     {!future && <>
+      {date === EVE_2026.countDate && <p>Voor 31 dec telt vandaag voor 60% en 28 en 29 dec samen voor 40%. Bij tekort of als de extra levering op is, rekenen we 3 procentpunt extra voor beter weer.</p>}
       <p>Alleen retour boven de extra stuks verlaagt de prognose. Maximaal 15% erbij of eraf per soort. De lijst voor morgen sluit om 21.00 uur.</p>
       <div className={styles.actions}>
         <button type="button" disabled={busy} onClick={reload}>Levering verversen</button>

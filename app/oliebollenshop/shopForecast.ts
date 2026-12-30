@@ -3,30 +3,52 @@ import { beignetStock, inventory, localDate, pickupDates, ShopError, shopPlanFor
 import type { ShopDelivery } from './shopDelivery.server';
 
 type Count = { delivered: number; returned: number; short: number };
-type Result = Count & { ordered: number; base: number; opening?: number };
+type Result = Count & { ordered: number; base: number; opening?: number; planned?: number };
+type Adjustment = { base: number; applied: number; extraSold?: number; weather?: boolean };
 export type CountInput = Partial<Record<string, Count | null>>;
 export type ShopFeedback = {
   opening?: Record<string, number | null>;
   days: Record<string, Record<string, Result>>;
-  adjustments: Record<string, Record<string, { base: number; applied: number }>>;
+  adjustments: Record<string, Record<string, Adjustment>>;
 };
 
+// One-off assumption for New Year's Eve, based on the shop team's weather outlook.
+export const EVE_2026 = { countDate:'2026-12-30', target:'2026-12-31', weight:0.6, weather:0.03 } as const;
+const limitRate = (rate: number) => Math.max(-0.15, Math.min(0.15, rate));
+
+function balance(row: Result) {
+  // Returns first absorb stock above the loose forecast, including crate rounding.
+  const surplus = Math.max(0, row.delivered - row.ordered + (row.opening ?? 0) - row.base);
+  return row.short - Math.max(0, row.returned - surplus);
+}
+
 // Keep a single result per shop, date and product. Blank is unknown, 0 is a real count.
-export function shopTrend(feedback: ShopFeedback, product: string) {
+export function shopTrend(feedback: ShopFeedback, product: string, target?: string) {
   let base = 0, difference = 0, days = 0;
-  for (const day of Object.values(feedback.days)) {
+  const eve = target === EVE_2026.target;
+  for (const [date, day] of Object.entries(feedback.days)) {
+    if (eve && date >= EVE_2026.countDate) continue;
     const row = day[product];
     if (!row) continue;
-    // The top-up to a half crate isn't ordinary demand. Returning those
-    // extra pieces is neutral, selling them isn't a reported shortage either.
-    const loose = row.delivered - row.ordered + (row.opening ?? 0);
-    const surplus = Math.max(0, loose - row.base);
     base += row.base;
-    difference += row.short - Math.max(0, row.returned - surplus);
+    difference += balance(row);
     days++;
   }
-  const rate = base ? difference / base : difference > 0 ? 0.15 : 0;
-  return { days, base, difference, rate: Math.max(-0.15, Math.min(0.15, rate)) };
+  const history = limitRate(base ? difference / base : difference > 0 ? 0.15 : 0);
+  const latest = eve ? feedback.days[EVE_2026.countDate]?.[product] : undefined;
+  if (!latest) return { days, base, difference, rate:history };
+
+  // The plan already includes all orders and the fill to whole crates, net of
+  // yesterday's beignets. Only pieces beyond that load can be a new delivery.
+  const planned = latest.planned ?? latest.delivered;
+  const extraSold = Math.max(0, latest.delivered - planned - latest.returned);
+  const change = balance(latest) + extraSold;
+  const expected = Math.max(1, latest.base, planned - latest.ordered + (latest.opening ?? 0));
+  const daily = limitRate(change / expected);
+  const weight = days ? EVE_2026.weight : 1;
+  const weather = latest.short > 0 || (extraSold > 0 && latest.returned === 0);
+  const rate = limitRate(history * (1 - weight) + daily * weight + (weather ? EVE_2026.weather : 0));
+  return { days:days + 1, base:base + latest.base, difference:difference + change, rate, extraSold, weather };
 }
 
 export function openForecastDates(year: number, now: Date) {
@@ -73,7 +95,7 @@ export function projectCounts(state: StoreState, date: string, input: CountInput
   const next = { ...state, feedback, extra: {...state.extra}, extraByDate: {...state.extraByDate} };
   const dates = openForecastDates(state.year, now);
   const changes = [];
-  for (const { id, name, ordered, base, opening } of countRows(state, date)) {
+  for (const { id, name, ordered, base, opening, planned } of countRows(state, date)) {
     const count = input[id];
     if (count === undefined) continue;
     // A correction after the mail cutoff must not change an issued packing list.
@@ -92,19 +114,25 @@ export function projectCounts(state: StoreState, date: string, input: CountInput
       if (delivered < ordered) throw new ShopError(name + ' heeft minder meegegeven stuks dan klantbestellingen. Controleer de levering.');
       const available = delivered - ordered + opening;
       if (returned > available) throw new ShopError(name + ' heeft maar ' + available + ' stuks voor losse verkoop.');
-      day[id] = { delivered, ordered, returned, short, base: base || available, ...(opening ? { opening } : {}) };
+      // Remember the original rounded load when the count is made, even when
+      // there is no loose forecast (e.g. beignets left from the previous day).
+      const eve = date === EVE_2026.countDate;
+      const reference = eve ? Math.min(delivered, planned) - ordered + opening : available;
+      day[id] = { delivered, ordered, returned, short, base: base || reference,
+        ...(opening ? { opening } : {}), ...(eve ? { planned } : {}) };
     }
-    const trend = shopTrend(feedback,id);
     for (const target of dates) {
       const current = storeForDate(state,target).extra[id];
       const previous = feedback.adjustments[target]?.[id];
       // Respect an explicitly changed shop quantity after an earlier automatic adjustment.
       if (current === undefined || (previous && previous.applied !== current)) continue;
+      const trend = shopTrend(feedback,id,target);
       const base = previous?.base ?? current;
       const limit = Math.floor(base * 15 / 100);
       const delta = Math.min(limit, Math.round(base * Math.abs(trend.rate)));
       const applied = Math.min(100000, base + Math.sign(trend.rate) * delta);
-      (feedback.adjustments[target] ??= {})[id] = {base, applied};
+      (feedback.adjustments[target] ??= {})[id] = {base, applied,
+        ...(trend.extraSold !== undefined ? {extraSold:trend.extraSold, weather:trend.weather} : {})};
       if (applied === current) continue;
       if (target.endsWith('-12-31')) next.extra[id] = applied;
       else next.extraByDate[target] = {...next.extraByDate[target], [id]: applied};
