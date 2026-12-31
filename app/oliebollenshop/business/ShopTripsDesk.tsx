@@ -7,13 +7,13 @@ import { COLUMNS } from '../crateOverview';
 import { saveShopTrip, type PackBon } from './shopTripActions';
 import { saveRounds } from './actions';
 import { gennepSupplyQuestion } from './supplyPreferences';
-import { tripDay, type PickupLabels, type TripBook, type TripDemand } from './shopTrips';
+import { loadLabel, tripDay, type PickupLabels, type TripBook, type TripDemand } from './shopTrips';
 import { isAH, orderNote, samePackages } from './runStatus';
 import CustomerIcon from './CustomerIcon';
 import { customerGroups } from './deliveryTotals';
 import { sameAmounts, type BonOrder } from './bon';
-import { isGennep, planned, plannedSupplies, requested, supplyLabels, NO_SUPPLIES, ZERO, type Amounts, type Book, type Change, type Round } from './rounds';
-import { CrateStep, CountCells, Packages, RoundDialog, type Load } from './RunControls';
+import { isGennep, planned, plannedSupplies, requested, supplyLabels, NO_SUPPLIES, SUPPLIES, ZERO, type Amounts, type Book, type Change, type Round } from './rounds';
+import { CrateStep, CountCells, Modal, Packages, RoundDialog, type Load } from './RunControls';
 import { PrintButton } from './RunPrint';
 import ShopPickups from './ShopPickups';
 import css from './runs.module.css';
@@ -23,6 +23,32 @@ type Popup = {round:Round; revision:number; adding:boolean};
 type Row = { key:string; name:string; target:Amounts; current:Load; revision:number; round?:Round; opening?:number|null; pickups?:TripDemand['shops'][number]['pickups'] };
 type FixedBon = BonOrder & {signature:string};
 const byCompany=(a:Round,b:Round)=>a.company.localeCompare(b.company,'nl',{sensitivity:'base'}) || a.round-b.round;
+
+function ConfirmAll({row,latest,date,busy,close,confirm}:{
+  row:Row;latest?:Row;date:string;busy:boolean;close:()=>void;confirm:(load:Load)=>void;
+}) {
+  const {name,round,current,target,revision}=row;
+  const changed=latest?.revision!==revision || !sameAmounts(latest.target,target);
+  const amounts={...current.amounts}, supplies={...current.supplies};
+  const packages=round && plannedSupplies(round);
+  for(const {id} of COLUMNS) amounts[id]=Math.max(amounts[id],target[id]);
+  for(const {id} of SUPPLIES) supplies[id]=Math.max(supplies[id],packages?.[id] ?? 0);
+  return <Modal title="Alles klaarzetten?" busy={busy} close={close}>
+    <p><strong>{name}</strong>{round && ' · Ronde '+round.round} · {date.slice(-2)} december</p>
+    {changed ? <p role="alert" className={css.warning}>De aantallen zijn intussen gewijzigd. Controleer de nieuwe stand.</p> :
+      <div className={css.fixedSummary}>
+        {COLUMNS.map(({id,title})=>amounts[id]>current.amounts[id] &&
+          <div key={id}><strong>{title}</strong> · {loadLabel(id,current.amounts[id])} → <strong>{loadLabel(id,amounts[id])}</strong></div>)}
+        {SUPPLIES.map(({id,name,unit,plural})=>supplies[id]>current.supplies[id] &&
+          <div key={id}><strong>{name}</strong> · {current.supplies[id]} → <strong>{supplies[id]} {supplies[id]===1?unit:plural}</strong></div>)}
+      </div>}
+    <div className={css.buttons}>
+      <button type="button" onClick={close}>{changed?'Terug':'Annuleren'}</button>
+      {!changed && <button type="button" className={css.primary} disabled={busy}
+        onClick={()=>confirm({amounts,supplies})}>Ja, alles klaarzetten</button>}
+    </div>
+  </Modal>;
+}
 
 export default function ShopTripsDesk({ year, dates, demand, initial, initialBusiness, navigation, today, labels, bons=[], checks=[] }: {
   labels:PickupLabels|null;
@@ -35,6 +61,7 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
   const shops=initial.revision>=saved.revision ? initial : saved;
   const book=initialBusiness.revision>=business.revision ? initialBusiness : business;
   const [draft,setDraft]=useState<Draft|null>(null);
+  const [pendingAll,setPendingAll]=useState<Row|null>(null);
   const [popup,setPopup]=useState<Popup|null>(null);
   const [busy,setBusy]=useState(false);
   const inFlight=useRef(false);
@@ -119,6 +146,10 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
       <span>Actie</span>
     </div>;
   }
+  function prepare(row:Row,{amounts,supplies}:Load,revision:number){
+    void save(revision,row.name+' · Klaargezet',row.round?
+      {kind:'prepare',key:row.key,amounts,supplies} : {kind:'ready',shop:row.key,amounts});
+  }
   function counters(row:Row) {
     const {key,name,target,current,round:r,opening}=row;
     const active=draft?.key===key;
@@ -129,15 +160,6 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
     const complete=COLUMNS.every(p=>load.amounts[p.id]>=target[p.id]) &&
       (!packages || Object.keys(packages).every(k=>load.supplies[k as keyof typeof packages]>=packages[k as keyof typeof packages]));
     const note=r ? orderNote(r,rounds) : '';
-    function prepare(){
-      const amounts={...load.amounts}, supplies={...load.supplies};
-      if(!active){
-        for(const p of COLUMNS) amounts[p.id]=Math.max(amounts[p.id],target[p.id]);
-        for(const id of Object.keys(supplies) as (keyof typeof supplies)[]) supplies[id]=Math.max(supplies[id],packages?.[id] ?? 0);
-      }
-      void save(active?draft.revision:row.revision,name+' · Klaargezet',r?
-        {kind:'prepare',key,amounts,supplies} : {kind:'ready',shop:key,amounts});
-    }
     return <section className={css.row} aria-label={name+(r?' ronde '+r.round:'')} key={key} data-active={active}>
       <div className={css.name}><strong>{r?'Ronde '+r.round:<><CustomerIcon shop/>{name}</>}</strong>
         {r && !locked && <PrintButton rounds={[r]} label={name+' ronde '+r.round}/>}
@@ -148,7 +170,8 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
         edit={amounts=>edit(row,{...load,amounts})}/>
       <div className={css.actions}>
         {!active && complete ? <span className={css.ready}>✓ Klaargezet</span> :
-          <button type="button" className={css.primary} disabled={disabled} onClick={prepare}>{active?'Opslaan':'Alles klaarzetten'}</button>}
+          <button type="button" className={css.primary} disabled={disabled}
+            onClick={()=>active?prepare(row,draft,draft.revision):setPendingAll(row)}>{active?'Opslaan':'Alles klaarzetten'}</button>}
         {active ? <button type="button" disabled={busy} onClick={clear}>Annuleren</button> :
           r && <button type="button" disabled={locked} onClick={()=>show(r)}>Geleverd</button>}
       </div>
@@ -245,6 +268,8 @@ export default function ShopTripsDesk({ year, dates, demand, initial, initialBus
     <div className={css.total}><strong>Nog klaarzetten · stuks{draft && <small> · na opslaan</small>}</strong>
       {COLUMNS.map(({id,title})=><span key={id}><b>{title}</b> {remaining[id]}</span>)}
     </div>
+    {pendingAll && <ConfirmAll row={pendingAll} latest={rows.find(item=>item.key===pendingAll.key)} date={date} busy={busy}
+      close={()=>setPendingAll(null)} confirm={load=>{setPendingAll(null);prepare(pendingAll,load,pendingAll.revision);}}/>}
     {popup && <RoundDialog initialHalf={half} above={!!orderNote(popup.round,rounds)} round={popup.round} adding={popup.adding} close={clear} busy={busy} error={error}
       save={({amounts,supplies},recipient,carryRemainder)=>{
         const key=popup.round.key;
