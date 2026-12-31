@@ -15,6 +15,7 @@ import {
   normalizeRevenueCashDeposit,
   normalizeRevenueCashRecord,
   normalizeRevenueDayRecord,
+  normalizeRevenueRecord,
   normalizeRevenueData,
   preserveArchivedCashDeposits,
   type RevenueCashDeposit,
@@ -160,6 +161,16 @@ export async function saveRevenueData(data: RevenueData) {
   }
   const incoming = normalizeRevenueData(data);
   incoming.cashDeposits = preserveArchivedCashDeposits(incoming.cashDeposits || [], stored.data.cashDeposits || []);
+  // A stale cash count or monthly report may not undo a confirmed deposit.
+  const byId = new Map(incoming.cashDeposits.map(d => [d.id, d]));
+  for (const previous of stored.data.cashDeposits || []) {
+    const next = byId.get(previous.id);
+    if ((previous.patisserieReportedAt && next?.patisserieReportedAt !== previous.patisserieReportedAt) ||
+        (previous.iceReportedAt && next?.iceReportedAt !== previous.iceReportedAt)) {
+      return { ok: false as const, status: 409,
+        message: "Een storting is intussen bevestigd. Vernieuw het overzicht en probeer opnieuw." };
+    }
+  }
   // An older open month or week view must not undo the completed day correction.
   const corrected = stored.data.cashRecords?.find(record =>
     record.checkedBy === "Management · dagcorrectie");
@@ -176,6 +187,79 @@ export async function saveRevenueData(data: RevenueData) {
     incoming.cashRecords = rows;
   }
   return writeRevenueData(incoming);
+}
+
+type DepositSelection = {
+  year: number; week: number; shop: string; kind: "patisserie" | "ice"; amount: number;
+};
+
+// Patch the weekly rows in the original document. Never send the browser's
+// copy of all revenues and daily counts just to confirm a deposit.
+export async function confirmCashDeposits(
+  entries: DepositSelection[],
+  notify?: () => Promise<void>
+) {
+  const conflict = (message: string) => ({ ok: false as const, status: 409, message });
+  const response = await fetchWordPressRevenueResponse();
+  type RawRow = Record<string, unknown>;
+  const raw = await readJson(response) as { records: RawRow[]; cashDeposits?: RawRow[] } | null;
+  if (!response.ok || !raw || !Array.isArray(raw.records) ||
+      (raw.cashDeposits != null && !Array.isArray(raw.cashDeposits))) {
+    return conflict("De actuele stortingen konden niet worden opgehaald.");
+  }
+  const deposits = normalizeRevenueData(raw).cashDeposits || [];
+  const updates = new Map<RawRow, RawRow>();
+  const now = new Date().toISOString();
+  const by = notify ? "Management" : "Management · zonder mail";
+  if (!entries.length) return conflict("Selecteer een storting.");
+  for (const entry of entries) {
+    const matches = (row: RawRow) => Number(row.year) === entry.year &&
+      Number(row.week) === entry.week && row.shop === entry.shop;
+    const found = deposits.filter(matches);
+    const d = found[0];
+    const ice = entry.kind === "ice";
+    if (found.length !== 1 || !(ice ? isIceDepositLocked(d) : isPatisserieDepositLocked(d)) ||
+        (ice ? d.iceDepositAmount : d.actualAmount ?? d.amount) !== entry.amount ||
+        (ice && d.iceSeasonOpen === false)) {
+      return conflict("De selectie of het bedrag is gewijzigd. Controleer de stortingen opnieuw.");
+    }
+    if (d.cashbookBookedAt || (ice ? d.iceReportedAt || d.iceCashbookBookedAt :
+      d.patisserieReportedAt || d.patisserieCashbookBookedAt)) {
+      return conflict("Deze storting is al verwerkt. Vernieuw het overzicht.");
+    }
+    Object.assign(d, ice ? { iceReportedAt: now, iceReportedBy: by } :
+      { patisserieReportedAt: now, patisserieReportedBy: by }, { updatedAt: now });
+    const rows = raw.records.filter(matches);
+    const direct = (raw.cashDeposits || []).filter(matches);
+    const week = rows.length === 1 && normalizeRevenueRecord(rows[0]);
+    if (!week || direct.length > 1) return conflict("De weekregel kon niet eenduidig worden gevonden.");
+    const note = embedRevenueCashDataInNotes({records: [week], cashDeposits: [d]}).records[0].note;
+    if (!note || Buffer.byteLength(note) > 1200) return conflict("De weekregel is te lang om veilig op te slaan.");
+    updates.set(rows[0], { ...rows[0], note });
+    if (direct.length) updates.set(direct[0], { ...direct[0], ...updates.get(direct[0]),
+      ...(ice ? {iceReportedAt: now, iceReportedBy: by} : {patisserieReportedAt: now, patisserieReportedBy: by}),
+      updatedAt: now });
+  }
+  const replace = (row: RawRow) => updates.get(row) ?? row;
+  const next = { ...raw, records: raw.records.map(replace),
+    ...(raw.cashDeposits ? { cashDeposits: raw.cashDeposits.map(replace) } : {}) };
+  if (notify) await notify();
+  const latest = await fetchWordPressRevenueResponse();
+  if (!latest.ok || JSON.stringify(await readJson(latest)) !== JSON.stringify(raw)) {
+    return conflict("De kasgegevens zijn intussen gewijzigd. Vernieuw het overzicht.");
+  }
+  const write = await writeRevenuePayload(next);
+  if (!write.ok) return write;
+  const saved = await getStoredRevenueData();
+  const result = saved.data.cashDeposits || [];
+  for (const entry of entries) {
+    const d = result.find(row => row.year === entry.year && row.week === entry.week && row.shop === entry.shop);
+    if (!d || (entry.kind === "ice" ? d.iceReportedAt : d.patisserieReportedAt) !== now ||
+        (entry.kind === "ice" ? d.iceDepositAmount : d.actualAmount ?? d.amount) !== entry.amount) {
+      return conflict("De stortingsstatus kon na opslaan niet worden bevestigd. Vernieuw het overzicht.");
+    }
+  }
+  return { ok: true as const, cashDeposits: result };
 }
 
 async function writeRevenueData(data: RevenueData) {

@@ -13,16 +13,30 @@ const builder = load('app/lib/cashDepositMail.ts');
 const entry = (overrides = {}) => ({ key: 'patisserie-42-lent', year: 2026, week: 42, weekLabel: '12 t/m 18 oktober', shop: 'Lent', label: 'Patisserie Lent', kind: 'patisserie', amount: 1200.1, ...overrides });
 const date = new Date('2026-10-21T22:30:00Z');
 const readable = value => value.replace(/\s/g, ' ');
-function route(result = { sent: [true], skipped: [], failed: [] }) {
+function route(result = { sent: [true], skipped: [], failed: [] }, allow = true) {
   const messages = [];
   const endpoint = load('app/api/management-revenue/cash-deposit-mail/route.ts', {
     'node:crypto': crypto,
     'next/server': { NextResponse: { json: (body, options) => Response.json(body, options) } },
     '@/app/lib/cashDepositMail': builder,
+    '@/app/management/revenueServer': { confirmCashDeposits: async (entries, notify) => {
+      if (!allow) return { ok: false, status: 409, message: 'Al verwerkt' };
+      if (notify) await notify();
+      return { ok: true, cashDeposits: entries };
+    } },
     '@/app/strik-agenda/personnelMailOrders': { sendPersonnelMailOrders: async orders => { messages.push(...orders); return result; } },
   });
-  return { messages, post: input => endpoint.POST(new Request('https://app.strik-patisserie.nl/api/management-revenue/cash-deposit-mail', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })) };
+  const call = method => input => endpoint[method](new Request('https://app.strik-patisserie.nl/api/management-revenue/cash-deposit-mail', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }));
+  return { messages, post: call('POST'), patch: call('PATCH') };
 }
+test('recording an existing deposit and retrying an already processed report never send mail', async () => {
+  const manual = route(), stale = route(undefined, false);
+  const input = {entries:[entry()]};
+  assert.equal((await manual.patch(input)).status,200);
+  assert.equal((await manual.patch({entries:[entry(),entry({amount:null})]})).status,400);
+  assert.equal((await stale.post(input)).status,409);
+  assert.equal(manual.messages.length + stale.messages.length, 0);
+});
 test('selected patisserie and ice deposits appear together and split, per shop, week and overall', () => {
   const result = builder.createCashDepositMail([entry(), entry({ kind: 'ice', amount: 300.2 }), entry({ week: 43, weekLabel: '19 t/m 25 oktober', shop: 'Heyendaal', amount: 500.3 })], date);
   for (const output of [result.body, result.htmlBody]) {

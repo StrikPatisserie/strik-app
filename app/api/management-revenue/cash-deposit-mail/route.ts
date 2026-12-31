@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createCashDepositMail, type CashDepositMailEntry } from "@/app/lib/cashDepositMail";
+import { confirmCashDeposits } from "@/app/management/revenueServer";
 import {
   sendPersonnelMailOrders,
   type PersonnelMailOrder,
@@ -143,7 +144,7 @@ function normalizeReportEntries(entries: unknown) {
     const weekLabel = cleanText(source?.weekLabel, 80);
 
     if (
-      !source ||
+      !source || typeof source.amount !== "number" || !Number.isFinite(source.amount) || source.amount < 0 ||
       year < 2020 ||
       year > 2100 ||
       week < 1 ||
@@ -169,6 +170,16 @@ function normalizeReportEntries(entries: unknown) {
   });
 }
 
+// A bank deposit already made outside the app only needs its local status.
+export async function PATCH(request: Request) {
+  const input = await request.json().catch(() => null);
+  const entries = normalizeReportEntries(input?.entries);
+  if (!entries.length || entries.length !== input.entries.length) return jsonError("Controleer de selectie.");
+  const result = await confirmCashDeposits(entries);
+  if (!result.ok) return jsonError(result.message, result.status);
+  return NextResponse.json({ ...result, message: "Als gestort geregistreerd. Er is geen mail verzonden." });
+}
+
 export async function POST(request: Request) {
   try {
     const input = (await request.json().catch(() => null)) as
@@ -177,6 +188,9 @@ export async function POST(request: Request) {
     const reportEntries = normalizeReportEntries(input?.entries);
     const reportedAt = new Date();
 
+    if (Array.isArray(input?.entries) && reportEntries.length !== input.entries.length) {
+      return jsonError("Controleer de selectie.");
+    }
     if (reportEntries.length) {
       const totalDeposit = reportEntries.reduce(
         (total, entry) => total + entry.amount,
@@ -211,19 +225,25 @@ export async function POST(request: Request) {
         deliveryTimeLabel: "",
         note: "Gezamenlijke stortingsmelding geld tellen",
       };
-      const result = await sendPersonnelMailOrders([order]);
-
-      if (result.failed.length) {
-        return jsonError("Stortingsmelding mailen is mislukt.", 502);
-      }
+      let sent = 0, skipped = 0;
+      const saved = await confirmCashDeposits(reportEntries, async () => {
+        const result = await sendPersonnelMailOrders([order]);
+        if (result.failed.length || !(result.sent.length || result.skipped.length)) {
+          throw new Error("Stortingsmelding mailen is mislukt.");
+        }
+        sent = result.sent.length;
+        skipped = result.skipped.length;
+      });
+      if (!saved.ok) return jsonError((sent || skipped ? "De melding is al gemaild. " : "") + saved.message, saved.status);
 
       return NextResponse.json({
         ok: true,
-        message: result.sent.length
+        cashDeposits: saved.cashDeposits,
+        message: sent
           ? "Storting naar administratie gemaild, met een kopie naar Eva."
           : "Deze stortingsmelding was al eerder gemaild.",
-        sent: result.sent.length,
-        skipped: result.skipped.length,
+        sent,
+        skipped,
       });
     }
 

@@ -648,6 +648,7 @@ export default function CashCountManager({ initialView }: { initialView?: CashCo
   const [iceDepositNotes, setIceDepositNotes] = useState<Record<string, string>>({});
   const [state, setState] = useState<LoadState>("loading");
   const [mailState, setMailState] = useState<"idle" | "sending">("idle");
+  const [reportError, setReportError] = useState("");
   const [depositReportOpen, setDepositReportOpen] = useState(false);
   const [depositReportSelection, setDepositReportSelection] = useState<string[]>([]);
   const [status, setStatus] = useState("");
@@ -1348,6 +1349,8 @@ export default function CashCountManager({ initialView }: { initialView?: CashCo
   const unreportedDepositOptions = depositReportOptions.filter(
     (option) => !option.reported
   );
+  const weekOptions = depositReportOptions.filter(item => item.year === selectedWeek.year && item.week === selectedWeek.week);
+  const weekDeposited = weekOptions.filter(item => item.reported).length;
   const selectedDepositReportOptions = depositReportOptions.filter(
     (option) =>
       !option.reported && depositReportSelection.includes(option.key)
@@ -1886,6 +1889,7 @@ export default function CashCountManager({ initialView }: { initialView?: CashCo
   }
 
   function openDepositReport() {
+    setReportError("");
     const currentWeekOptions = unreportedDepositOptions.filter(
       (option) =>
         option.year === selectedWeek.year && option.week === selectedWeek.week
@@ -1902,101 +1906,39 @@ export default function CashCountManager({ initialView }: { initialView?: CashCo
     );
   }
 
-  async function reportSelectedDeposits() {
-    if (!selectedDepositReportOptions.length || mailState === "sending") return;
-    if (
-      !window.confirm(
-        `${selectedDepositReportOptions.length} locatie${selectedDepositReportOptions.length === 1 ? "" : "s"} met totaal ${formatMoney(selectedDepositReportTotal)} als gestort melden aan administratie?`
-      )
-    ) {
-      return;
-    }
+  async function reportSelectedDeposits(withMail: boolean) {
+    if (!selectedDepositReportOptions.length || mailState === "sending" || state === "saving") return;
+    const entries = selectedDepositReportOptions;
+    const total = formatMoney(selectedDepositReportTotal);
+    const selection = entries.map(option =>
+      `Week ${option.week} · ${option.label} · ${formatMoney(option.amount)}`
+    ).join("\n");
+    const question = withMail
+      ? `Storting van ${total} bevestigen en mailen aan de administratie en Eva?`
+      : `Is ${total} al gestort? Je registreert dit zonder mail aan de administratie of Eva.`;
+    if (!window.confirm(question + "\n\n" + selection)) return;
 
-    setMailState("sending");
+    setState("saving");
+    if (withMail) setMailState("sending");
+    setReportError("");
     try {
       const response = await fetch("/api/management-revenue/cash-deposit-mail", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          entries: selectedDepositReportOptions.map((option) => ({
-            key: option.key,
-            year: option.year,
-            week: option.week,
-            weekLabel: option.weekLabel,
-            shop: option.shop,
-            kind: option.kind,
-            label: option.label,
-            amount: option.amount,
-          })),
-        }),
+        method: withMail ? "POST" : "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entries }),
       });
-      const data = (await response.json().catch(() => null)) as
-        | { message?: string }
-        | null;
-      if (!response.ok) {
-        throw new Error(data?.message || "Stortingsmelding mailen is mislukt.");
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(result?.cashDeposits)) {
+        throw new Error(result?.message || "De stortingsstatus kon niet worden bevestigd. Vernieuw het overzicht.");
       }
-
-      const reportedKeys = new Set(
-        selectedDepositReportOptions.map((option) => option.key)
-      );
-      const now = new Date().toISOString();
-      const nextDeposits = cashDeposits.map((deposit) => {
-        const patisserieKey = depositReportKey(
-          deposit.year,
-          deposit.week,
-          "patisserie",
-          deposit.shop
-        );
-        const iceKey = depositReportKey(
-          deposit.year,
-          deposit.week,
-          "ice",
-          deposit.shop
-        );
-        let next = deposit;
-
-        if (reportedKeys.has(patisserieKey)) {
-          next = {
-            ...next,
-            patisserieReportedAt: now,
-            patisserieReportedBy: "Management",
-            updatedAt: now,
-          };
-        }
-        if (reportedKeys.has(iceKey)) {
-          next = {
-            ...next,
-            iceReportedAt: now,
-            iceReportedBy: "Management",
-            updatedAt: now,
-          };
-        }
-
-        return next;
-      });
-      const saved = await saveCash(nextDeposits);
-      if (!saved) {
-        setStatus(
-          "De mail is verstuurd, maar de status ‘gestort’ kon niet worden opgeslagen. Open ‘Storting melden’ en probeer opnieuw."
-        );
-        return;
-      }
-
+      setCashDeposits(result.cashDeposits);
       setDepositReportSelection([]);
       setDepositReportOpen(false);
-      setStatus(
-        `${selectedDepositReportOptions.length} storting${selectedDepositReportOptions.length === 1 ? "" : "en"} gemeld. ${data?.message || "Mail naar administratie verstuurd."}`
-      );
+      setStatus(`${total} · ${result.message}`);
     } catch (error) {
-      setStatus(
-        error instanceof Error
-          ? error.message
-          : "Stortingsmelding mailen is mislukt."
-      );
+      setReportError(error instanceof Error ? error.message : "Storting opslaan is mislukt.");
     } finally {
+      setState("ready");
       setMailState("idle");
     }
   }
@@ -2078,7 +2020,7 @@ export default function CashCountManager({ initialView }: { initialView?: CashCo
     const deposit = selectedShopRow.deposit;
     if (isSelectedCashLocationReported) {
       setStatus(
-        "Deze storting is al gemeld aan administratie en kan niet meer worden heropend."
+        "Deze storting is al geregistreerd en kan niet meer worden heropend."
       );
       return;
     }
@@ -2363,12 +2305,12 @@ export default function CashCountManager({ initialView }: { initialView?: CashCo
             <summary aria-label="Kies weeknummer" className="flex h-12 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-[#cad9c5] bg-[#eef6eb] px-2.5 text-[#1f4f35] shadow-sm [&::-webkit-details-marker]:hidden">
               <span className="text-[0.52rem] font-black uppercase tracking-[0.06em]">Weeknr.</span>
               <strong className="text-2xl font-black leading-none tabular-nums">{selectedWeek.week}</strong>
-              {isSelectedCashLocationReported && <span title="Storting gemeld" className="rounded bg-[#1f4f35] px-1.5 py-0.5 text-xs font-black text-white">S</span>}
+              {isSelectedCashLocationReported && <span title="Gestort" className="rounded bg-[#1f4f35] px-1.5 py-0.5 text-xs font-black text-white">S</span>}
               <span className="ml-auto text-[0.52rem] font-bold text-[#71806d]">{selectedWeek.year}</span>
               <span aria-hidden="true" className="text-xs">▾</span>
             </summary>
             <div className="absolute left-0 top-full z-30 mt-1 max-h-80 w-full min-w-44 overflow-y-auto rounded-xl border border-[#cad9c5] bg-white p-1 shadow-xl">
-              <p className="px-2 py-1 text-[0.6rem] text-[#71806d]">S = storting gemeld · gekozen locatie</p>
+              <p className="px-2 py-1 text-[0.6rem] text-[#71806d]">S = gestort · gekozen locatie</p>
               {availableWeeks.map((week) => {
                 const deposit = cashDeposits.find((item) => item.year === week.year && item.week === week.week && item.shop === selectedShop);
                 const reported = selectedCashLocationKind === "ice" ? isIceDepositReported(deposit) : isPatisserieDepositReported(deposit);
@@ -2384,7 +2326,7 @@ export default function CashCountManager({ initialView }: { initialView?: CashCo
                   className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-[#eef6eb] ${reported ? "font-black text-[#1f6b35]" : "font-semibold text-[#49342d]"} ${week.key === depositWeekKey ? "bg-[#eef6eb]" : ""}`}
                 >
                   <span>Week {week.week}</span>
-                  {reported && <span title="Storting gemeld" className="rounded bg-[#e0efdc] px-1.5 py-0.5 text-xs font-black">S</span>}
+                  {reported && <span title="Gestort" className="rounded bg-[#e0efdc] px-1.5 py-0.5 text-xs font-black">S</span>}
                   <span className="ml-auto text-[0.6rem] font-normal text-[#71806d]">{week.year}</span>
                 </button>;
               })}
@@ -2580,7 +2522,7 @@ export default function CashCountManager({ initialView }: { initialView?: CashCo
               }
               title={
                 isSelectedCashLocationReported
-                  ? "Deze storting is al gemeld aan administratie"
+                  ? "Deze storting is al geregistreerd"
                   : isSelectedCashLocationClosed
                   ? "Alleen deze locatie heropenen"
                   : isSelectedCashLocationComplete
@@ -2614,13 +2556,13 @@ export default function CashCountManager({ initialView }: { initialView?: CashCo
               {selectedWeekClosedAtLabel
                 ? ` op ${selectedWeekClosedAtLabel.slice(0, 10)}`
                 : ""}
-              . De oorspronkelijke kasgegevens blijven bewaard.
+              {weekOptions.length > 0 && ` · ${weekDeposited} van ${weekOptions.length} gestort`}
             </span>
             <button
               type="button"
               onClick={() => void reopenWeek()}
               disabled={state === "saving" || mailState === "sending" || isSelectedWeekCashbookBooked || isSelectedWeekReported}
-              title={isSelectedWeekReported ? "Er zijn al stortingen gemeld" : isSelectedWeekCashbookBooked ? "Deze week is al in het kasboek geboekt" : "Week na twee bevestigingen heropenen"}
+              title={isSelectedWeekReported ? "Er zijn al stortingen geregistreerd" : isSelectedWeekCashbookBooked ? "Deze week is al in het kasboek geboekt" : "Week na twee bevestigingen heropenen"}
               className="rounded-xl border border-[#1f4f35] bg-white px-3 py-2 text-[0.68rem] font-black disabled:cursor-not-allowed disabled:opacity-50"
             >
               Week heropenen
@@ -2629,7 +2571,7 @@ export default function CashCountManager({ initialView }: { initialView?: CashCo
         ) : isSelectedCashLocationReported ? (
           <p className="mt-3 rounded-2xl border border-[#a8c4a6] bg-[#eef8ef] px-3 py-2.5 text-xs font-bold text-[#1f4f35]">
             {cashLocationLabel(selectedCashLocationKind, selectedShop)} is als
-            gestort gemeld aan administratie.
+            gestort geregistreerd.
           </p>
         ) : isSelectedCashLocationClosed ? (
           <p className="mt-3 rounded-2xl border border-[#cbdcc5] bg-[#f6fbf5] px-3 py-2.5 text-xs font-bold text-[#1f4f35]">
@@ -3515,6 +3457,7 @@ export default function CashCountManager({ initialView }: { initialView?: CashCo
               {unreportedDepositOptions.length > 0 && (
                 <button
                   type="button"
+                  disabled={state === "saving"}
                   onClick={() =>
                     setDepositReportSelection((current) =>
                       current.length === unreportedDepositOptions.length
@@ -3552,7 +3495,7 @@ export default function CashCountManager({ initialView }: { initialView?: CashCo
                         <input
                           type="checkbox"
                           checked={allPendingSelected}
-                          disabled={!pendingKeys.length}
+                          disabled={!pendingKeys.length || state === "saving"}
                           onChange={() =>
                             setDepositReportSelection((current) =>
                               allPendingSelected
@@ -3589,7 +3532,7 @@ export default function CashCountManager({ initialView }: { initialView?: CashCo
                                 option.reported ||
                                 depositReportSelection.includes(option.key)
                               }
-                              disabled={option.reported}
+                              disabled={option.reported || state === "saving"}
                               onChange={() =>
                                 toggleDepositReportOption(option.key)
                               }
@@ -3629,7 +3572,8 @@ export default function CashCountManager({ initialView }: { initialView?: CashCo
               )}
             </div>
 
-            <footer className="grid gap-2 border-t border-[#e7e0d8] bg-white px-4 py-3 sm:grid-cols-[1fr_auto_auto] sm:items-center sm:px-5">
+            {reportError && <p role="alert" className="bg-[#fff0e8] px-4 py-2 text-sm font-bold text-[#872e21]">{reportError}</p>}
+            <footer className="grid grid-cols-2 items-center gap-2 border-t border-[#e7e0d8] bg-white px-4 py-3 sm:grid-cols-[1fr_auto_auto_auto] sm:px-5">
               <div>
                 <p className="text-[0.54rem] font-black uppercase tracking-[0.06em] text-[#8b8278]">
                   Geselecteerd
@@ -3648,17 +3592,25 @@ export default function CashCountManager({ initialView }: { initialView?: CashCo
               </button>
               <button
                 type="button"
+                disabled={!selectedDepositReportOptions.length || state === "saving"}
+                onClick={() => void reportSelectedDeposits(false)}
+                className="min-h-10 rounded-full border border-[#d9d2c9] bg-white px-3 text-xs font-black text-[#4a4540] disabled:opacity-50"
+              >
+                {state === "saving" && mailState === "idle" ? "Opslaan…" : "Gestort zonder mail"}
+              </button>
+              <button
+                type="button"
                 disabled={
                   !selectedDepositReportOptions.length ||
                   mailState === "sending" ||
                   state === "saving"
                 }
-                onClick={() => void reportSelectedDeposits()}
+                onClick={() => void reportSelectedDeposits(true)}
                 className="h-10 rounded-full bg-[#1f4f35] px-5 text-xs font-black text-white disabled:bg-[#cbd8c7] disabled:text-[#71806d]"
               >
                 {mailState === "sending"
                   ? "Mail versturen..."
-                  : "Definitief melden"}
+                  : "Bevestigen en mailen"}
               </button>
             </footer>
           </section>

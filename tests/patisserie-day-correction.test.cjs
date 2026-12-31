@@ -35,12 +35,14 @@ function setup(legacy) {
   if (legacy) { delete raw.cashRecords; delete raw.cashDeposits; }
   const original = structuredClone(raw);
   let writes = 0;
-  const server = load('app/management/revenueServer.ts', { 'server-only': {}, './revenueSeed': { excelRevenueSeed: [] },
-    './revenueData': rev, './patisserieDayCorrection': correction }, { process: {env:{}}, fetch: async (_url, options) => {
+  const fetchStaffWordPressUrl = async (_url, options) => {
       if (options.method === 'PUT') { raw = JSON.parse(options.body); writes++; }
       const body = structuredClone(raw);
       return { ok: true, status: 200, json: async () => body };
-    } });
+  };
+  const server = load('app/management/revenueServer.ts', { 'server-only': {}, './revenueSeed': { excelRevenueSeed: [] },
+    '@/app/nieuws/wordpress.server': {fetchStaffWordPressUrl},
+    './revenueData': rev, './patisserieDayCorrection': correction }, { process: {env:{}} });
   return { server, record, original, raw: () => raw, writes: () => writes };
 }
 

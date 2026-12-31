@@ -57,7 +57,7 @@ export async function PUT(request: Request) {
   if (!result.ok) {
     return NextResponse.json(
       { message: result.message, wordpressStatus: result.status },
-      { status: result.status === 403 ? 403 : 502 }
+      { status: result.status === 403 || result.status === 409 ? result.status : 502 }
     );
   }
 
